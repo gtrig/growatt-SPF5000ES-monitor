@@ -54,10 +54,24 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
     }
 }
 
+static void mqtt_client_release(mqtt_client_t *client)
+{
+    if (!client || !client->handle) return;
+    esp_mqtt_client_stop(client->handle);
+    esp_mqtt_client_disconnect(client->handle);
+    esp_mqtt_client_destroy(client->handle);
+    client->handle = NULL;
+    client->connected = false;
+}
+
 void mqtt_client_init(mqtt_client_t *client)
 {
     if (!client) return;
+    /* Connect/save used to memset the live handle away, leaving the old
+     * client running. A second client with the same ID then fought it. */
+    mqtt_client_release(client);
     int saved_port = client->port;
+    bool saved_tls = client->use_tls;
     memset(client, 0, sizeof(*client));
     if (g_state) {
         strncpy(client->host, g_state->mqtt_host, sizeof(client->host) - 1);
@@ -69,7 +83,7 @@ void mqtt_client_init(mqtt_client_t *client)
     if (!client->jk_topic_base[0]) strncpy(client->jk_topic_base, "jk-bms", sizeof(client->jk_topic_base) - 1);
     if (!client->topic_base[0]) strncpy(client->topic_base, "growatt", sizeof(client->topic_base) - 1);
     client->port = saved_port > 0 ? saved_port : 1883;
-    client->use_tls = false;
+    client->use_tls = saved_tls;
     client->enabled = false;
     client->connected = false;
     s_mqtt = client;
@@ -78,11 +92,7 @@ void mqtt_client_init(mqtt_client_t *client)
 esp_err_t mqtt_client_start(mqtt_client_t *client)
 {
     if (!client || !client->host[0]) return ESP_ERR_INVALID_ARG;
-    if (client->handle) {
-        esp_mqtt_client_disconnect(client->handle);
-        esp_mqtt_client_destroy(client->handle);
-        client->handle = NULL;
-    }
+    mqtt_client_release(client);
     esp_mqtt_client_config_t config = {0};
     config.broker.address.hostname = client->host;
     config.broker.address.port = client->port;
@@ -110,12 +120,7 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
 esp_err_t mqtt_client_stop(mqtt_client_t *client)
 {
     if (!client) return ESP_OK;
-    if (client->handle) {
-        esp_mqtt_client_stop(client->handle);
-        esp_mqtt_client_disconnect(client->handle);
-        esp_mqtt_client_destroy(client->handle);
-        client->handle = NULL;
-    }
+    mqtt_client_release(client);
     client->enabled = false;
     client->connected = false;
     if (g_state) g_state->mqtt_enabled = false;
@@ -174,7 +179,8 @@ void mqtt_client_publish_status(mqtt_client_t *client)
     memcpy(in, g->input, sizeof(in));
     app_state_give_lock();
 
-    char buf[4096];
+    /* 4 KB cannot live on the 4 KB polling-task stack. */
+    static char buf[4096];
     snprintf(buf, sizeof(buf),
         "{\"System_Status\":%.2f,"
         "\"Vpv1\":%.2f,\"Ppv1_H\":%.2f,\"Ppv1_L\":%.2f,"

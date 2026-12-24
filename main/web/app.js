@@ -4,6 +4,7 @@ let pollBusy = false;
 let fetchFailed = false;
 let wifiOpenNetwork = false;
 let wifiScanKey = '';
+let mqttLogHold = false;
 
 const NAMES = {0:'System Status',1:'PV1 voltage',2:'PV2 voltage',3:'PV1 power high',4:'PV1 power low',5:'PV2 power high',6:'PV2 power low',7:'PV1 current',8:'PV2 current',9:'Load power high',10:'Load power low',11:'Output VA high',12:'Output VA low',13:'AC charge power high',14:'AC charge power low',17:'Battery voltage',18:'Battery SOC',20:'Grid voltage',21:'Grid frequency',22:'Output voltage',23:'Output frequency',24:'Output DC voltage',25:'Inverter temperature',26:'DC-DC temperature',27:'Load percent',30:'Runtime high',31:'Runtime low',32:'Buck1 temperature',34:'AC output current',35:'Inverter current',36:'AC input power high',37:'AC input power low',40:'Fault bit',41:'Warning bit',42:'Fault value',43:'Warning value',44:'Constant power OK',48:'PV today high',49:'PV today low',50:'PV total high',51:'PV total low',68:'AC charge current',77:'Battery power high',78:'Battery power low',81:'MPPT fan',82:'Inverter fan'};
 const UNITS = {1:'V',2:'V',7:'A',8:'A',17:'V',18:'%',20:'V',21:'Hz',22:'V',23:'Hz',24:'V',25:'°C',26:'°C',27:'%',32:'°C',34:'A',35:'A',68:'A'};
@@ -325,8 +326,12 @@ function renderTables(){
 function renderJk(){
   const j = state.jk || {};
   if (!$('jk-summary-status')) return;
-  setText('jk-summary-status', j.online ? 'Connected' : 'Not connected');
+  const jkStatus = j.enabled === false ? 'Disabled' : (j.online ? 'Connected' : (j.connected ? 'Connecting' : 'Not connected'));
+  setText('jk-summary-status', jkStatus);
   setText('jk-summary-mac', j.mac || '—');
+  const disconnectBtn = $('btn-jk-disconnect');
+  if (disconnectBtn) disconnectBtn.disabled = j.enabled === false && !j.connected;
+  if ($('jk-mac') && j.mac && !editing('jk-form') && !$('jk-mac').value) $('jk-mac').value = j.mac;
   setText('jk-summary-cells', j.cell_count ?? '—');
   setText('jk-summary-soc', j.online ? ((j.soc ?? '—') + '%') : '—');
   setText('jk-summary-power', j.online ? `${(j.battery_voltage || 0).toFixed(2)} V · ${(j.battery_current || 0).toFixed(2)} A` : '—');
@@ -337,7 +342,9 @@ function renderJk(){
   const tbody = $('jk-cells');
   if (tbody) {
     if (!j.online || !cells.length) {
-      tbody.innerHTML = '<tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr>';
+      tbody.innerHTML = j.enabled === false
+        ? '<tr><td colspan="6">JK-BMS monitoring is disabled. Connect a BMS to turn it back on.</td></tr>'
+        : '<tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr>';
     } else {
       const maxC = cells.reduce((a, c, i) => c.voltage > a.v ? {i:i+1, v:c.voltage} : a, {i:1, v:0});
       const minC = cells.reduce((a, c, i) => c.voltage < a.v ? {i:i+1, v:c.voltage} : a, {i:1, v:999});
@@ -350,8 +357,12 @@ function renderJk(){
 function renderMqtt(){
   const m = state.mqtt || {};
   if (!$('mqtt-host')) return;
-  setText('mqtt-status', m.connected ? 'Connected' : (m.enabled ? 'Configured' : 'Not configured'));
-  setHtml('mqtt-card-status', 'MQTT: <b>' + (m.connected ? 'Connected' : (m.enabled ? 'Configured' : 'Not configured')) + '</b>');
+  const mqttLabel = m.connected ? 'Connected' : (m.enabled ? 'Connecting' : 'Not configured');
+  setText('mqtt-status', mqttLabel);
+  setHtml('mqtt-card-status', 'MQTT: <b>' + mqttLabel + '</b>');
+  if ($('mqtt-log') && !mqttLogHold) {
+    setText('mqtt-log', m.connected ? 'Connected to the broker.' : (m.enabled ? 'Connecting to the broker…' : 'MQTT is disconnected.'));
+  }
   if (!editing('mqtt-form')) {
     if (m.host) $('mqtt-host').value = m.host;
     if (m.port) $('mqtt-port').value = m.port;
@@ -415,10 +426,9 @@ async function pollAll(){
       if (wifi) state.wifi = wifi;
     }
     if ($('wifi-scan-results')) await renderWifiScan();
-    if ($('diag-version')) {
-      const ver = await fetchJson('/version');
-      if (ver) setText('diag-version', ver.version + ' · ' + ver.partition);
-    }
+    const ver = await fetchJson('/version');
+    if (ver && ver.ui) document.querySelectorAll('.fw-version').forEach(el => { el.textContent = ver.ui; });
+    if ($('diag-version') && ver) setText('diag-version', (ver.ui || ver.version) + ' · ' + ver.partition);
     if ($('jk-scan-devices')) await renderScan();
     renderAll();
   } finally {
@@ -555,13 +565,27 @@ async function saveMqtt(){
   };
   if ($('mqtt-pass').value) params.password = $('mqtt-pass').value;
   await fetch('/mqtt_config?' + new URLSearchParams(params), {method:'POST'});
+  mqttLogHold = true;
   setText('mqtt-log', 'MQTT settings saved.');
   pollAll();
+  setTimeout(() => { mqttLogHold = false; }, 4000);
 }
 if ($('mqtt-form')) $('mqtt-form').addEventListener('submit', e => { e.preventDefault(); saveMqtt(); });
 if ($('btn-mqtt-save')) $('btn-mqtt-save').addEventListener('click', saveMqtt);
-if ($('btn-mqtt-connect')) $('btn-mqtt-connect').addEventListener('click', async () => { await post('/mqtt_connect'); setText('mqtt-log', 'Connecting to the broker…'); pollAll(); });
-if ($('btn-mqtt-disconnect')) $('btn-mqtt-disconnect').addEventListener('click', async () => { await post('/mqtt_disconnect'); setText('mqtt-log', 'MQTT disconnected.'); pollAll(); });
+if ($('btn-mqtt-connect')) $('btn-mqtt-connect').addEventListener('click', async () => {
+  mqttLogHold = false;
+  setText('mqtt-log', 'Connecting to the broker…');
+  const ok = await post('/mqtt_connect');
+  if (!ok) setText('mqtt-log', 'Could not start the MQTT connection.');
+  pollAll();
+});
+if ($('btn-mqtt-disconnect')) $('btn-mqtt-disconnect').addEventListener('click', async () => {
+  await post('/mqtt_disconnect');
+  mqttLogHold = true;
+  setText('mqtt-log', 'MQTT disconnected.');
+  pollAll();
+  setTimeout(() => { mqttLogHold = false; }, 4000);
+});
 
 if ($('wifi-form')) $('wifi-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -600,6 +624,11 @@ if ($('btn-jk-scan-stop')) $('btn-jk-scan-stop').addEventListener('click', async
 if ($('jk-form')) $('jk-form').addEventListener('submit', async e => {
   e.preventDefault();
   await fetch('/jk_bms_connect?mac=' + encodeURIComponent($('jk-mac').value), {method:'POST'});
+  pollAll();
+});
+if ($('btn-jk-disconnect')) $('btn-jk-disconnect').addEventListener('click', async () => {
+  await post('/jk_bms_disconnect');
+  setText('jk-action', 'JK-BMS disconnected and disabled. Connect again to turn monitoring back on.');
   pollAll();
 });
 if ($('btn-jk-settings')) $('btn-jk-settings').addEventListener('click', async () => { await post('/jk_settings'); pollAll(); });

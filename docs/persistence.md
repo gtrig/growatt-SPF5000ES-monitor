@@ -49,8 +49,8 @@ Fallbacks: `wifi_channel` -> `AP_CHANNEL`, `wifi_max_sta` -> `AP_MAX_STA`,
 - `settings_save_mqtt()` — on `mqtt_client_start()` / `stop()` and
   `POST /mqtt_config`.
 - `settings_save_polling()` — on `polling_start()` / `polling_stop()`.
-- `settings_save_jk_bms()` — on `jk_bms_ble_connect_by_mac()` and
-  `POST /jk_bms_connect`.
+- `settings_save_jk_bms()` — on JK connect, and on
+  `POST /jk_bms_disconnect` which stores `jk_bms_enabled=0`.
 - `settings_save_wifi()` — on `POST /wifi_config` (followed by `esp_restart()`).
 
 All `settings_save_*()` delegate to `settings_save_internal()` (opens,

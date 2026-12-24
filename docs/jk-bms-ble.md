@@ -9,7 +9,8 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
 - Command header: `AA 55 90 EB`, response header: `55 AA EB 90`.
 - 20-byte commands, 300-byte response frames.
 - CRC = sum8 of all bytes except the CRC byte.
-- Commands: `0x96` settings, `0x97` device info, `0x02` cell info (auto-stream).
+- Commands: `0x96` settings, `0x97` device info. After both, cell info (`0x02`) streams on its own.
+- The BMS beeps when it accepts a command write. A stable session beeps for the startup requests, then stays quiet.
 
 ## Implementation
 
@@ -22,10 +23,10 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
   on `BLE_GAP_EVENT_DISC`, if advertised UUID16 `0xFFE0` matches,
   cancel scan and `ble_gap_connect`.
 - On connect: `ble_gattc_disc_svc_by_uuid(0xFFE0)` ->
-  `ble_gattc_disc_all_chrs` -> `ble_gattc_disc_all_dscs` (CCCD `0x29CC`)
-  -> enable notify, then request `0x96` + `0x97`.
-- Notify (`BLE_GAP_EVENT_NOTIFY_RX`): `ble_hs_mbuf_to_flat` into a
-  300-byte frame; validate header + CRC, then parse:
+  `ble_gattc_disc_all_chrs` -> `ble_gattc_disc_all_dscs` (CCCD `0x2902`)
+  -> enable notify, then request `0x96` + `0x97` once.
+- Notify (`BLE_GAP_EVENT_NOTIFY_RX`): reassemble the 300-byte frame
+  across notifications; validate header + CRC, then parse:
   - `0x01` settings: max charge/discharge current, cell UVP/OVP, cell
     count, nominal capacity
   - `0x02` cell info: cell voltages (0.001 V, offsets 6-69), avg/delta,
@@ -42,10 +43,13 @@ syssi docs — re-verify before relying on settings/device fields.
 - MAC persisted in NVS `settings` (`jk_bms_mac`, `jk_bms_enabled`).
   `jk_bms_ble_connect_by_mac()` parses `AA:BB:CC:DD:EE:FF`, persists,
   and connects.
-- HTTP: `POST /jk_bms_connect?mac=AA:BB:CC:DD:EE:FF`, `GET /jk_bms`
-  (JSON: connected, online, mac, name, hw, sw, cell_count, soc,
-  battery voltage/current, avg/delta, mos_temp, errors, charge/discharge,
-  max charge/discharge, uvp/ovp, nominal capacity, last_update_ms).
+- HTTP: `POST /jk_bms_connect?mac=AA:BB:CC:DD:EE:FF` enables monitoring and
+  connects. `POST /jk_bms_disconnect` drops the BLE link, persists
+  `jk_bms_enabled=0`, and stops automatic reconnect until the next connect.
+  `GET /jk_bms` JSON: enabled, connected, online, mac, name, hw, sw,
+  cell_count, soc, battery voltage/current, avg/delta, mos_temp, errors,
+  charge/discharge, max charge/discharge, uvp/ovp, nominal capacity,
+  last_update_ms.
 
 ## Config
 

@@ -373,13 +373,13 @@ void app_main(void)
     web_ui_init();
     tcp_debug_start();
 
-    xTaskCreate(polling_task, "polling", 4096, NULL, 10, NULL);
+    xTaskCreate(polling_task, "polling", 8192, NULL, 10, NULL);
 
     // JK-BMS BLE (Bluetooth only, syssi/esphome-jk-bms protocol)
     // NimBLE host task runs nimble_port_run(); jk_bms_ble_task does scan / re-request.
     nimble_port_init();
     nimble_port_freertos_init(jk_bms_host_task);
-    xTaskCreate(jk_bms_ble_task, "jk_bms_ble", 4096, &g_state->jk_bms, 8, NULL);
+    xTaskCreate(jk_bms_ble_task, "jk_bms_ble", 6144, &g_state->jk_bms, 8, NULL);
 
     // MQTT client: auto-start on boot if persisted enabled (settings_load in
     // app_state_init). mqtt_client_init is done there; start is non-blocking.

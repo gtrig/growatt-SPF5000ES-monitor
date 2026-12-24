@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -27,8 +28,24 @@ static jk_bms_scan_entry_t s_scan_devices[JK_BMS_MAX_SCAN_DEVICES];
 static uint8_t s_scan_count = 0;
 
 static ble_uuid16_t JK_SVC_UUID = BLE_UUID16_INIT(0xFFE0);
-static ble_uuid16_t JK_CHR_UUID = BLE_UUID16_INIT(0xFFE1);
-static ble_uuid16_t CCCD_UUID = BLE_UUID16_INIT(0x29CC);
+
+static volatile bool s_connecting = false;
+static volatile bool s_notify_ready = false;
+static volatile bool s_handshake_sent = false;
+static uint8_t s_handshake_tries = 0;
+static uint16_t s_write_handle = 0;
+static uint16_t s_notify_handle = 0;
+static uint16_t s_svc_end = 0;
+static uint8_t s_frame[320];
+static size_t s_frame_len = 0;
+static uint32_t s_handshake_ms = 0;
+static bool s_dsc_started = false;
+/* Parse off the NimBLE host task. Cell frames arrive often, and the host
+ * stack is only 4 KB. */
+static uint8_t s_ready[3][300];
+static volatile uint8_t s_ready_count = 0;
+static uint32_t s_last_cell_log_ms = 0;
+static portMUX_TYPE s_ready_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static int jk_bms_gap_event(struct ble_gap_event *event, void *arg);
 static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_svc *svc, void *arg);
@@ -118,7 +135,11 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
     }
     bms.last_frame_type = 2;
     jk_bms_store_bms(ble, &bms);
-    jk_bms_log("Cell info: SOC=%u%% V=%.2fV I=%.2fA avg=%.3fV delta=%.3fV errors=0x%08x", bms.soc, bms.battery_voltage, bms.battery_current, bms.avg_cell_voltage, bms.delta_cell_voltage, (uint32_t)bms.errors_bitmask);
+    uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+    if (now - s_last_cell_log_ms >= 5000) {
+        s_last_cell_log_ms = now;
+        jk_bms_log("Cell info: SOC=%u%% V=%.2fV I=%.2fA avg=%.3fV delta=%.3fV errors=0x%08x", bms.soc, bms.battery_voltage, bms.battery_current, bms.avg_cell_voltage, bms.delta_cell_voltage, (uint32_t)bms.errors_bitmask);
+    }
 }
 
 static void jk_bms_parse_settings(jk_bms_ble_t *ble, const uint8_t *f, size_t len)
@@ -167,9 +188,105 @@ void jk_bms_ble_parse_frame(const uint8_t *data, size_t len)
 static void jk_bms_addr_to_mac(const ble_addr_t *addr, char *out, size_t size)
 {
     if (!addr || !out || size < 18) return;
+    /* NimBLE stores the address least-significant byte first. */
     snprintf(out, size, "%02X:%02X:%02X:%02X:%02X:%02X",
-             addr->val[0], addr->val[1], addr->val[2],
-             addr->val[3], addr->val[4], addr->val[5]);
+             addr->val[5], addr->val[4], addr->val[3],
+             addr->val[2], addr->val[1], addr->val[0]);
+}
+
+static void jk_bms_reverse_mac(const char *in, char *out, size_t size)
+{
+    unsigned b[6] = {0};
+    if (!in || !out || size < 18) return;
+    if (sscanf(in, "%02x:%02x:%02x:%02x:%02x:%02x", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6) {
+        out[0] = '\0';
+        return;
+    }
+    snprintf(out, size, "%02X:%02X:%02X:%02X:%02X:%02X", b[5], b[4], b[3], b[2], b[1], b[0]);
+}
+
+static bool jk_bms_mac_matches(const char *configured, const char *seen)
+{
+    char reversed[18] = {0};
+    if (!configured || !configured[0] || !seen || !seen[0]) return false;
+    if (strcasecmp(configured, seen) == 0) return true;
+    jk_bms_reverse_mac(configured, reversed, sizeof(reversed));
+    return reversed[0] && strcasecmp(reversed, seen) == 0;
+}
+
+static void jk_bms_reset_session(void)
+{
+    s_notify_ready = false;
+    s_handshake_sent = false;
+    s_handshake_tries = 0;
+    s_write_handle = 0;
+    s_notify_handle = 0;
+    s_svc_end = 0;
+    s_frame_len = 0;
+    portENTER_CRITICAL(&s_ready_mux);
+    s_ready_count = 0;
+    portEXIT_CRITICAL(&s_ready_mux);
+    s_handshake_ms = 0;
+    s_dsc_started = false;
+    if (s_ble) {
+        s_ble->char_handle = 0;
+        s_ble->cccd_handle = 0;
+    }
+}
+
+static void jk_bms_feed_notify(const uint8_t *data, uint16_t len)
+{
+    if (!data || len == 0) return;
+    for (uint16_t i = 0; i < len; i++) {
+        if (s_frame_len < sizeof(s_frame)) {
+            s_frame[s_frame_len++] = data[i];
+        } else {
+            memmove(s_frame, s_frame + 1, sizeof(s_frame) - 1);
+            s_frame[sizeof(s_frame) - 1] = data[i];
+            s_frame_len = sizeof(s_frame);
+        }
+
+        /* Frames are 300 bytes and usually arrive split across notifications.
+         * Drop leading bytes, AT keepalives, and 20-byte command acks until
+         * the JK header is at the front of the buffer. */
+        while (s_frame_len >= 4 &&
+               !(s_frame[0] == 0x55 && s_frame[1] == 0xAA && s_frame[2] == 0xEB && s_frame[3] == 0x90)) {
+            size_t start = 1;
+            for (; start + 3 < s_frame_len; start++) {
+                if (s_frame[start] == 0x55 && s_frame[start + 1] == 0xAA &&
+                    s_frame[start + 2] == 0xEB && s_frame[start + 3] == 0x90) {
+                    break;
+                }
+            }
+            if (start + 3 < s_frame_len) {
+                memmove(s_frame, s_frame + start, s_frame_len - start);
+                s_frame_len -= start;
+            } else {
+                size_t keep = s_frame_len < 3 ? s_frame_len : 3;
+                memmove(s_frame, s_frame + (s_frame_len - keep), keep);
+                s_frame_len = keep;
+                break;
+            }
+        }
+
+        if (s_frame_len >= 300 &&
+            s_frame[0] == 0x55 && s_frame[1] == 0xAA && s_frame[2] == 0xEB && s_frame[3] == 0x90) {
+            if (jk_bms_crc8(s_frame, 299) == s_frame[299]) {
+                portENTER_CRITICAL(&s_ready_mux);
+                if (s_ready_count < 3) {
+                    memcpy(s_ready[s_ready_count], s_frame, 300);
+                    s_ready_count++;
+                }
+                portEXIT_CRITICAL(&s_ready_mux);
+            } else {
+                ESP_LOGW(TAG, "Frame CRC mismatch");
+            }
+            if (s_frame_len > 300) {
+                memmove(s_frame, s_frame + 300, s_frame_len - 300);
+            }
+            s_frame_len -= 300;
+        }
+    }
 }
 
 static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, const ble_addr_t *addr, int8_t rssi)
@@ -226,6 +343,9 @@ static void jk_bms_scan(void)
         ESP_LOGW(TAG, "Failed to infer own address type");
         return;
     }
+    if (ble_gap_disc_active()) {
+        return;
+    }
     ble_gap_disc(own_addr_type, BLE_HS_FOREVER, &params, jk_bms_gap_event, NULL);
 }
 
@@ -247,31 +367,53 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
                 jk_bms_record_scan_device(&fields, &event->disc.addr, event->disc.rssi);
                 break;
             }
-            if (has_ffe0) {
+            if (has_ffe0 && !s_connecting && s_ble && s_ble->enabled && !s_ble->connected) {
+                char seen[18] = {0};
+                jk_bms_addr_to_mac(&event->disc.addr, seen, sizeof(seen));
+                if (s_ble->mac[0] && !jk_bms_mac_matches(s_ble->mac, seen)) {
+                    break;
+                }
+                if (strcasecmp(s_ble->mac, seen) != 0) {
+                    strncpy(s_ble->mac, seen, sizeof(s_ble->mac) - 1);
+                    s_ble->mac[sizeof(s_ble->mac) - 1] = '\0';
+                    settings_save_jk_bms();
+                }
                 uint8_t own_addr_type;
                 ble_hs_id_infer_auto(0, &own_addr_type);
+                s_connecting = true;
                 ble_gap_disc_cancel();
-                ble_gap_connect(own_addr_type, &event->disc.addr, 30000, NULL, jk_bms_gap_event, NULL);
+                if (ble_gap_connect(own_addr_type, &event->disc.addr, 30000, NULL, jk_bms_gap_event, NULL) != 0) {
+                    s_connecting = false;
+                }
             }
             break;
         }
         case BLE_GAP_EVENT_DISC_COMPLETE:
-            if (s_ble && !s_ble->connected && !s_manual_scan) {
-                /* scan expired / cancelled; re-scan if enabled */
-                if (s_ble->enabled) jk_bms_scan();
+            /* Cancelling discovery to start a connection also raises this event.
+             * Restarting the scan here races the connection and makes the BMS beep. */
+            if (s_ble && !s_ble->connected && !s_connecting && !s_manual_scan) {
+                if (s_ble->enabled && s_ble->mac[0]) jk_bms_scan();
             }
             break;
         case BLE_GAP_EVENT_CONNECT:
-            if (event->connect.status != 0) break;
+            s_connecting = false;
+            if (event->connect.status != 0) {
+                ESP_LOGW(TAG, "Connect failed status=%d", event->connect.status);
+                break;
+            }
             ESP_LOGI(TAG, "Connected conn_handle=%d", event->connect.conn_handle);
             if (s_ble) {
+                jk_bms_reset_session();
                 s_ble->conn_handle = event->connect.conn_handle;
                 s_ble->connected = true;
+                ble_gattc_exchange_mtu(event->connect.conn_handle, NULL, NULL);
                 ble_gattc_disc_svc_by_uuid(event->connect.conn_handle, (ble_uuid_t *)&JK_SVC_UUID, jk_bms_disc_svc_cb, NULL);
             }
             break;
         case BLE_GAP_EVENT_DISCONNECT:
             ESP_LOGI(TAG, "Disconnected conn_handle=%d reason=%d", event->disconnect.conn.conn_handle, event->disconnect.reason);
+            s_connecting = false;
+            jk_bms_reset_session();
             if (s_ble) {
                 s_ble->conn_handle = 0xFFFF;
                 s_ble->connected = false;
@@ -279,18 +421,10 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             }
             break;
         case BLE_GAP_EVENT_NOTIFY_RX: {
-            uint8_t buf[320] = {0};
+            uint8_t buf[256] = {0};
             uint16_t len = 0;
             ble_hs_mbuf_to_flat(event->notify_rx.om, buf, sizeof(buf), &len);
-            if (len < 5) break;
-            if (buf[0] == 0x55 && buf[1] == 0xAA && buf[2] == 0xEB && buf[3] == 0x90) {
-                /* Complete 300-byte frame in one notification (MTU 512) */
-                if (len >= 300 && jk_bms_crc8(buf, len - 1) == buf[len - 1]) {
-                    jk_bms_ble_parse_frame(buf, len);
-                } else if (len >= 300) {
-                    ESP_LOGW(TAG, "Frame CRC mismatch len=%d", len);
-                }
-            }
+            jk_bms_feed_notify(buf, len);
             break;
         }
         case BLE_GAP_EVENT_MTU:
@@ -301,63 +435,86 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
     return 0;
 }
 
+static int jk_bms_cccd_write_cb(uint16_t conn_handle, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg)
+{
+    (void)conn_handle;
+    (void)attr;
+    (void)arg;
+    if (error && error->status == 0) {
+        s_notify_ready = true;
+        ESP_LOGI(TAG, "Notifications enabled");
+    } else {
+        ESP_LOGE(TAG, "Enable notify failed status=%d", error ? error->status : -1);
+    }
+    return 0;
+}
+
 static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_svc *svc, void *arg)
 {
     (void)arg;
-    if (svc == NULL || error->status != 0) {
-        ESP_LOGE(TAG, "Service discovery failed status=%d", error ? error->status : -1);
+    if (svc != NULL && error && error->status == 0) {
+        ESP_LOGI(TAG, "Service discovered start=%u end=%u", svc->start_handle, svc->end_handle);
+        s_svc_end = svc->end_handle;
+        ble_gattc_disc_all_chrs(conn_handle, svc->start_handle, svc->end_handle, jk_bms_disc_chr_cb, NULL);
         return 0;
     }
-    ESP_LOGI(TAG, "Service discovered start=%u end=%u", svc->start_handle, svc->end_handle);
-    ble_gattc_disc_all_chrs(conn_handle, svc->start_handle, svc->end_handle, jk_bms_disc_chr_cb, NULL);
+    if (error && error->status != 0 && error->status != BLE_HS_EDONE) {
+        ESP_LOGE(TAG, "Service discovery failed status=%d", error->status);
+    }
     return 0;
 }
 
 static int jk_bms_disc_chr_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_chr *chr, void *arg)
 {
     (void)arg;
-    (void)error;
-    if (chr == NULL) return 0;
-    if (ble_uuid_u16(&chr->uuid.u) == 0xFFE1) {
-        ESP_LOGI(TAG, "Found 0xFFE1 char handle=%u", chr->val_handle);
-        if (s_ble) {
-            s_ble->char_handle = chr->val_handle;
-            /* CCCD is handle+1 for the notify char; discover descriptors
-             * starting at the characteristic value handle. */
-            ble_gattc_disc_all_dscs(conn_handle, chr->val_handle, chr->val_handle + 2, jk_bms_disc_dsc_cb, NULL);
+    if (chr != NULL && ble_uuid_u16(&chr->uuid.u) == 0xFFE1) {
+        /* JK exposes two 0xFFE1 characteristics: write for commands, notify for frames. */
+        if (chr->properties & (BLE_GATT_CHR_PROP_WRITE | BLE_GATT_CHR_PROP_WRITE_NO_RSP)) {
+            s_write_handle = chr->val_handle;
+            if (s_ble) s_ble->char_handle = chr->val_handle;
+            ESP_LOGI(TAG, "Found write handle=%u", chr->val_handle);
         }
+        if (chr->properties & BLE_GATT_CHR_PROP_NOTIFY) {
+            s_notify_handle = chr->val_handle;
+            ESP_LOGI(TAG, "Found notify handle=%u", chr->val_handle);
+        }
+    }
+    if (!s_dsc_started && (chr == NULL || (error && error->status == BLE_HS_EDONE))) {
+        if (s_notify_handle == 0 || s_write_handle == 0) {
+            ESP_LOGE(TAG, "JK characteristics missing write=%u notify=%u", s_write_handle, s_notify_handle);
+            return 0;
+        }
+        s_dsc_started = true;
+        uint16_t end = s_svc_end ? s_svc_end : (uint16_t)(s_notify_handle + 2);
+        ble_gattc_disc_all_dscs(conn_handle, s_notify_handle, end, jk_bms_disc_dsc_cb, NULL);
     }
     return 0;
 }
 
 static int jk_bms_disc_dsc_cb(uint16_t conn_handle, const struct ble_gatt_error *error, uint16_t chr_val_handle, const struct ble_gatt_dsc *dsc, void *arg)
 {
-    (void)error;
     (void)chr_val_handle;
     (void)arg;
-    if (dsc == NULL) return 0;
-    if (ble_uuid_u16(&dsc->uuid.u) == 0x29CC) {
+    if (dsc != NULL && ble_uuid_u16(&dsc->uuid.u) == 0x2902) {
         ESP_LOGI(TAG, "Found CCCD handle=%u, enabling notify", dsc->handle);
         if (s_ble) s_ble->cccd_handle = dsc->handle;
-        uint8_t value[2] = {1, 0};
-        ble_gattc_write_flat(conn_handle, dsc->handle, value, sizeof(value), NULL, NULL);
-        /* After subscribe, request settings + device info */
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-        jk_bms_ble_request_settings();
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-        jk_bms_ble_request_device_info();
+        uint8_t value[2] = {0x01, 0x00};
+        ble_gattc_write_flat(conn_handle, dsc->handle, value, sizeof(value), jk_bms_cccd_write_cb, NULL);
+    } else if (dsc == NULL && s_ble && s_ble->cccd_handle == 0) {
+        ESP_LOGE(TAG, "CCCD 0x2902 not found status=%d", error ? error->status : -1);
     }
     return 0;
 }
 
 esp_err_t jk_bms_ble_send_cmd(uint8_t cmd)
 {
-    if (!s_ble || !s_ble->connected || s_ble->char_handle == 0) {
+    uint16_t handle = s_write_handle ? s_write_handle : (s_ble ? s_ble->char_handle : 0);
+    if (!s_ble || !s_ble->connected || handle == 0) {
         return ESP_ERR_INVALID_STATE;
     }
     uint8_t frame[20] = {0xAA, 0x55, 0x90, 0xEB, cmd, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s_counter++, 0x00, 0x00, 0x00};
     frame[19] = jk_bms_crc8(frame, 19);
-    esp_err_t err = ble_gattc_write_no_rsp_flat(s_ble->conn_handle, s_ble->char_handle, frame, sizeof(frame));
+    esp_err_t err = ble_gattc_write_no_rsp_flat(s_ble->conn_handle, handle, frame, sizeof(frame));
     if (err != 0) {
         ESP_LOGE(TAG, "Write cmd 0x%02x failed: %d", cmd, err);
         return err;
@@ -381,29 +538,63 @@ bool jk_bms_ble_is_connected(void)
     return s_ble && s_ble->connected;
 }
 
+static void jk_bms_connect_addr(const ble_addr_t *addr, const char *mac)
+{
+    if (!addr) return;
+    if (s_ble) {
+        s_ble->enabled = true;
+    }
+    if (s_ble && mac && mac[0]) {
+        strncpy(s_ble->mac, mac, sizeof(s_ble->mac) - 1);
+        s_ble->mac[sizeof(s_ble->mac) - 1] = '\0';
+        if (g_state) {
+            strncpy(g_state->jk_bms.mac, mac, sizeof(g_state->jk_bms.mac) - 1);
+            g_state->jk_bms.mac[sizeof(g_state->jk_bms.mac) - 1] = '\0';
+            g_state->jk_bms.enabled = true;
+            settings_save_jk_bms();
+        }
+    } else if (g_state) {
+        g_state->jk_bms.enabled = true;
+        settings_save_jk_bms();
+    }
+    if (s_ble && s_ble->connected && s_ble->conn_handle != 0xFFFF) {
+        ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+    }
+    ble_gap_disc_cancel();
+    s_connecting = true;
+    uint8_t own_addr_type = BLE_OWN_ADDR_PUBLIC;
+    ble_hs_id_infer_auto(0, &own_addr_type);
+    if (ble_gap_connect(own_addr_type, addr, 30000, NULL, jk_bms_gap_event, NULL) != 0) {
+        s_connecting = false;
+    }
+}
+
 void jk_bms_ble_connect_by_mac(const char *mac)
 {
     if (!mac || !strlen(mac)) return;
     ble_addr_t addr = {0};
-    addr.type = BLE_ADDR_PUBLIC;
-    /* Parse "AA:BB:CC:DD:EE:FF" into 6 bytes (sscanf %x needs a
-     * non-uint8_t pointer; use uint16_t temporaries). */
     uint16_t tmp[6] = {0};
     if (sscanf(mac, "%hx:%hx:%hx:%hx:%hx:%hx", &tmp[0], &tmp[1], &tmp[2], &tmp[3], &tmp[4], &tmp[5]) != 6) {
         ESP_LOGW(TAG, "Invalid MAC format: %s", mac);
         return;
     }
-    for (int i = 0; i < 6; i++) addr.val[i] = tmp[i] & 0xFF;
-    if (s_ble) {
-        strncpy(s_ble->mac, mac, sizeof(s_ble->mac) - 1);
-        /* Persist the configured MAC so it survives reboot / power loss */
-        if (g_state) {
-            strncpy(g_state->jk_bms.mac, mac, sizeof(g_state->jk_bms.mac) - 1);
-            settings_save_jk_bms();
+
+    /* Prefer the address captured during scan, including its public/random type. */
+    for (uint8_t i = 0; i < s_scan_count; i++) {
+        if (jk_bms_mac_matches(mac, s_scan_devices[i].mac)) {
+            jk_bms_connect_addr(&s_scan_devices[i].addr, s_scan_devices[i].mac);
+            return;
         }
     }
-    ble_gap_disc_cancel();
-    ble_gap_connect(BLE_OWN_ADDR_PUBLIC, &addr, 30000, NULL, jk_bms_gap_event, NULL);
+
+    addr.val[5] = tmp[0] & 0xFF;
+    addr.val[4] = tmp[1] & 0xFF;
+    addr.val[3] = tmp[2] & 0xFF;
+    addr.val[2] = tmp[3] & 0xFF;
+    addr.val[1] = tmp[4] & 0xFF;
+    addr.val[0] = tmp[5] & 0xFF;
+    addr.type = ((addr.val[5] & 0xC0) == 0xC0) ? BLE_ADDR_RANDOM : BLE_ADDR_PUBLIC;
+    jk_bms_connect_addr(&addr, mac);
 }
 
 void jk_bms_ble_start_scan(void)
@@ -452,7 +643,7 @@ esp_err_t jk_bms_ble_connect_scan_index(int index)
     s_manual_scan = false;
     s_scan_state = 0;
     ble_gap_disc_cancel();
-    jk_bms_ble_connect_by_mac(entry.mac);
+    jk_bms_connect_addr(&entry.addr, entry.mac);
     return ESP_OK;
 }
 
@@ -466,11 +657,24 @@ void jk_bms_ble_clear_scan(void)
 
 void jk_bms_ble_disconnect(void)
 {
+    /* Disable first so the scan task and discovery callback cannot reconnect. */
+    if (s_ble) {
+        s_ble->enabled = false;
+        s_ble->bms.online = false;
+    }
+    if (g_state) {
+        g_state->jk_bms.enabled = false;
+        settings_save_jk_bms();
+    }
     s_manual_scan = false;
     s_scan_state = 0;
+    s_connecting = false;
+    ble_gap_disc_cancel();
+    ble_gap_conn_cancel();
     if (s_ble && s_ble->conn_handle != 0xFFFF) {
         ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
     }
+    jk_bms_log("JK-BMS disconnected and disabled");
 }
 
 void jk_bms_host_task(void *arg)
@@ -483,20 +687,48 @@ void jk_bms_ble_task(void *arg)
 {
     (void)arg;
     while (true) {
-        // Re-request settings/device info every 5s if connected but no fresh frame
+        while (true) {
+            uint8_t frame[300];
+            bool have = false;
+            portENTER_CRITICAL(&s_ready_mux);
+            if (s_ready_count > 0) {
+                memcpy(frame, s_ready[0], 300);
+                if (s_ready_count > 1) {
+                    memmove(s_ready[0], s_ready[1], 300 * (s_ready_count - 1));
+                }
+                s_ready_count--;
+                have = true;
+            }
+            portEXIT_CRITICAL(&s_ready_mux);
+            if (!have) break;
+            jk_bms_ble_parse_frame(frame, 300);
+        }
         if (s_ble && s_ble->connected) {
             uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
-            if (now - s_ble->bms.last_update_ms > 5000) {
+            /* JK beeps on every command write. Send the startup pair once
+             * notifications are on; cell info then streams by itself. */
+            if (s_notify_ready && !s_handshake_sent) {
                 jk_bms_ble_request_settings();
-                vTaskDelay(1000 / portTICK_PERIOD_MS);
+                vTaskDelay(400 / portTICK_PERIOD_MS);
                 jk_bms_ble_request_device_info();
+                s_handshake_sent = true;
+                s_handshake_tries++;
+                s_handshake_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            } else if (s_handshake_sent && !s_ble->bms.online &&
+                       (now - s_handshake_ms) > 15000 && s_handshake_tries < 2) {
+                s_handshake_sent = false;
+            } else if (s_handshake_sent && !s_ble->bms.online &&
+                       (now - s_handshake_ms) > 20000 && s_handshake_tries >= 2) {
+                ESP_LOGW(TAG, "No JK frames after handshake, reconnecting");
+                if (s_ble->conn_handle != 0xFFFF) {
+                    ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+                }
             }
-        } else if (!s_manual_scan) {
+        } else if (!s_manual_scan && !s_connecting) {
             /* Auto-scan only when a BMS MAC is configured. Scanning with no
              * target keeps the shared 2.4 GHz radio off the SoftAP. */
             if (s_ble && s_ble->enabled && s_ble->mac[0] && !s_ble->connected) {
                 jk_bms_scan();
-                vTaskDelay(5000 / portTICK_PERIOD_MS);
             }
         }
         vTaskDelay(1000 / portTICK_PERIOD_MS);

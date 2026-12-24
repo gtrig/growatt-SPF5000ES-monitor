@@ -64,7 +64,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
 <div class="card metric"><div class="label">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Charge: <span id="m-charge-config">—</span></div></div>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -118,7 +118,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -194,7 +194,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -249,7 +249,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -309,7 +309,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -360,10 +360,12 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <form class="jk-form" id="jk-form" style="margin-top:12px">
 <label>MAC address <input id="jk-mac" placeholder="AA:BB:CC:DD:EE:FF"></label>
 <button type="submit" class="btn primary">Connect by MAC</button>
+<button type="button" class="btn danger" id="btn-jk-disconnect">Disconnect</button>
 <button type="button" class="btn" id="btn-jk-settings">Request settings</button>
 <button type="button" class="btn" id="btn-jk-info">Request device info</button>
 <button type="button" class="btn" id="btn-jk-refresh">Refresh</button>
 </form>
+<p class="small muted" id="jk-action">Disconnect stops JK-BMS monitoring and keeps it off after a reboot. Connect again to turn it back on.</p>
 <dl class="kv" style="margin-top:16px">
 <dt>Status</dt><dd id="jk-summary-status">—</dd>
 <dt>MAC</dt><dd id="jk-summary-mac">—</dd>
@@ -379,7 +381,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -441,7 +443,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.0</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -816,17 +818,25 @@ static esp_err_t jk_bms_connect_handler(httpd_req_t *req)
     return httpd_resp_send(req, "Missing mac", 10);
 }
 
+static esp_err_t jk_bms_disconnect_handler(httpd_req_t *req)
+{
+    jk_bms_ble_disconnect();
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "JK-BMS disconnected", 19);
+}
+
 static esp_err_t jk_bms_handler(httpd_req_t *req)
 {
     char buf[2048];
     app_state_take_lock();
     snprintf(buf, sizeof(buf),
-        "{\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
+        "{\"enabled\":%s,\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
         "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,"
         "\"avg_cell_voltage\":%.3f,\"delta_cell_voltage\":%.3f,\"mos_temp\":%.1f,\"errors\":%lu,"
         "\"charge_mosfet\":%s,\"discharge_mosfet\":%s,\"max_charge_current\":%.2f,\"max_discharge_current\":%.2f,"
         "\"cell_uvp\":%.3f,\"cell_ovp\":%.3f,\"nominal_capacity_ah\":%.1f,\"last_update_ms\":%lu,"
         "\"cell_voltages\":[",
+        g_state->jk_bms.enabled ? "true" : "false",
         g_state->jk_bms.connected ? "true" : "false",
         g_state->jk_bms.bms.online ? "true" : "false",
         g_state->jk_bms.mac,
@@ -1179,8 +1189,8 @@ static esp_err_t version_handler(httpd_req_t *req)
     char buf[256];
     if (running && desc) {
         snprintf(buf, sizeof(buf),
-                 "{\"version\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu}",
-                 desc->version, running->label, (uint32_t)running->address, (uint32_t)running->size);
+                 "{\"version\":\"%s\",\"ui\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu}",
+                 desc->version, ESPGROWATT_VERSION, running->label, (uint32_t)running->address, (uint32_t)running->size);
     } else {
         snprintf(buf, sizeof(buf), "{\"version\":\"unknown\",\"partition\":\"unknown\"}");
     }
@@ -1360,6 +1370,8 @@ void web_ui_register_handlers(void)
     httpd_register_uri_handler(s_server, &jk_info);
 
     httpd_uri_t jk_connect = { .uri = "/jk_bms_connect", .method = HTTP_POST, .handler = jk_bms_connect_handler };
+    httpd_uri_t jk_disconnect = { .uri = "/jk_bms_disconnect", .method = HTTP_POST, .handler = jk_bms_disconnect_handler };
+    httpd_register_uri_handler(s_server, &jk_disconnect);
 
     httpd_uri_t jk_bms_scan = { .uri = "/jk_bms_scan", .method = HTTP_GET, .handler = jk_bms_scan_handler };
     httpd_register_uri_handler(s_server, &jk_bms_scan);
