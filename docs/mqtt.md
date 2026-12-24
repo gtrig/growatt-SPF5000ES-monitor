@@ -58,20 +58,16 @@ Register mapping (input 0-97):
 |---|---|---|
 | System_Status | 0 | 0.1 |
 | Vpv1 | 1 | 0.1 |
-| Ppv1_H | 3 | 0.1 |
-| Ppv1_L | 3 | 25.6 (duplicate of H, see H/L note) |
+| Ppv1_H / Ppv1_L | 3-4 | pair * 0.1, then L = H * 256 |
 | Buck1Curr | 7 | 0.1 |
-| OP_Watt_H | 9 | 0.1 |
-| OP_Watt_L | 9 | 25.6 |
-| OP_VA_H | 11 | 0.1 |
-| OP_VA_L | 11 | 25.6 |
-| ACChr_Watt_H | 13 | 0.1 |
-| ACChr_Watt_L | 13 | 25.6 |
-| ACChr_VA_H | 13 | 0.1 |
-| ACChr_VA_L | 14 | 0.1 |
+| OP_Watt_H / OP_Watt_L | 9-10 | pair * 0.1, then L = H * 256 |
+| OP_VA_H / OP_VA_L | 11-12 | pair * 0.1, then L = H * 256 |
+| ACChr_Watt_H / ACChr_Watt_L | 13-14 | pair * 0.1, then L = H * 256 |
+| ACChr_VA_H | 15-16 | pair * 0.1 |
+| ACChr_VA_L | 17 | 0.1 (legacy payload, tracks battery voltage * 10) |
 | Bat_Volt | 17 | 0.01 |
 | BatterySOC | 18 | 1 |
-| Bus_Volt | 20 | 0.1 |
+| Bus_Volt | 19 | 0.1 |
 | Grid_Volt | 20 | 0.1 |
 | Line_Freq | 21 | 0.01 |
 | OutputVolt | 22 | 0.1 |
@@ -84,39 +80,38 @@ Register mapping (input 0-97):
 | Buck1_NTC | 32 | 0.1 |
 | OP_Curr | 34 | 0.1 |
 | Inv_Curr | 35 | 0.1 |
-| AC_InWatt_H | 36 | 0.1 |
-| AC_InWatt_L | 36 | 25.6 |
-| AC_InVA_H | 36 | 0.1 |
-| AC_InVA_L | 36 | 25.6 |
+| AC_InWatt_H / AC_InWatt_L | 36-37 | pair * 0.1, then L = H * 256 |
+| AC_InVA_H / AC_InVA_L | 38-39 | pair * 0.1, then L = H * 256 |
 | FaultBit | 40 | 1 |
 | WarningBit | 41 | 1 |
 | FaultValue | 42 | 1 |
-| WarningValue | 43 | 1 |
-| ConstantPowerOKFlag | 44 | 1 |
-| Epv1_today_H/L | 48 | 0.1 / 25.6 |
-| Epv1_Total_H/L | 50 | 0.1 / 25.6 |
-| Eac_chrToday_H/L | 56 | 0.1 / 25.6 |
-| Eac_chrTotal_H/L | 58 | 0.1 / 25.6 |
-| Ebat_dischrToday_H/L | 60 | 0.1 / 25.6 |
-| Ebat_dischrTotal_H/L | 62 | 0.1 / 25.6 |
-| Eac_dischrToday_H/L | 64 | 0.1 / 25.6 |
-| Eac_dischrTotal_H/L | 66 | 0.1 / 25.6 |
+| WarningValue | 44 | 1 (legacy payload publishes the DTC here) |
+| ConstantPowerOKFlag | 47 | 1 |
+| Epv1_today_H/L | 48-49 | H = ((high << 8) \| low) * 0.1, L = low * 25.6 |
+| Epv1_Total_H/L | 50-51 | same energy combine |
+| Eac_chrToday_H/L | 56-57 | same energy combine |
+| Eac_chrTotal_H/L | 58-59 | same energy combine |
+| Ebat_dischrToday_H/L | 60-61 | same energy combine |
+| Ebat_dischrTotal_H/L | 62-63 | same energy combine |
+| Eac_dischrToday_H/L | 64-65 | same energy combine |
+| Eac_dischrTotal_H/L | 66-67 | same energy combine |
 | ACChrCurr | 68 | 0.1 |
-| AC_DisChrWatt_H/L | 69 | 0.1 / 25.6 |
-| AC_DisChrVA_H/L | 69 | 0.1 / 25.6 (H=69, L=70 for VA) |
-| Bat_DisChrWatt_H/L | 77 | 0.1 / 25.6 |
-| Bat_DisChrVA_H/L | 77 | 0.1 / 25.6 (H=77, L=78 for VA) |
-| Bat_Watt_H/L | 77 | 0.1 / 25.6 |
+| AC_DisChrWatt_H/L | 69-70 | pair * 0.1, then L = H * 256 |
+| AC_DisChrVA_H / AC_DisChrVA_L | 71-72 | pair * 0.1, then L = H * 256 |
+| Bat_DisChrWatt_H/L | 73-74 | pair * 0.1, then L = H * 256 |
+| Bat_DisChrVA_H | 75-76 | pair * 0.1 |
+| Bat_DisChrVA_L | 77 | 0.1 |
+| Bat_Watt_H | 77-78 | signed pair * 0.1 |
+| Bat_Watt_L | 77-78 | H * 65536 |
 | BatOverCharge | 80 | 0.1 |
 | MpptFanSpeed | 81 | 1 |
 | InvFanSpeed | 82 | 1 |
 
-**H/L note:** The legacy firmware published both `_H` and `_L` from the
-same high register: `H = raw * 0.1`, `L = raw * 25.6` (ratio 256:1,
-as observed on the wire). This implementation reproduces that exactly —
-the `_L` values are NOT the low word of a 32-bit pair. Energy pairs use
-the same duplicate scaling from their high register. Marked "verify" in
-the UI mockup, not guessed.
+**H/L note:** Power `_H` is the 32-bit register pair scaled by 0.1.
+Power `_L` is `_H * 256`. `Bat_Watt_L` is `_H * 65536`. Energy `_H`
+keeps the old combine `((high << 8) | low) * 0.1`, and energy `_L` is
+the low word `* 25.6`. These are the values observed on the previous
+device, including the legacy placement of the DTC in `WarningValue`.
 
 ### `<growatt>/holding` and `<growatt>/controls`
 

@@ -30,4 +30,4 @@
 #define WEB_PORT 80
 
 /* Shown in the page footer. Bump this whenever the firmware or UI changes. */
-#define ESPGROWATT_VERSION "1.0.0"
+#define ESPGROWATT_VERSION "1.0.1"

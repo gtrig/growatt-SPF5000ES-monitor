@@ -8,9 +8,39 @@
 
 static const char *TAG = "mqtt";
 static mqtt_client_t *s_mqtt = NULL;
-/* H/L duplicate-scaled helpers: H = raw*0.1, L = raw*25.6 */
-#define H(x) ((double)((float)(x) * 0.1f))
-#define L(x) ((double)((float)(x) * 25.6f))
+/* Legacy growatt/metrics scaling, matched to the old dongle payload.
+ * Power H is the 32-bit pair * 0.1. Power L is that same value * 256.
+ * Energy H uses the old (high << 8) | low combine, then * 0.1.
+ * Energy L is the low word * 25.6. */
+static uint32_t pair_u32(uint16_t hi, uint16_t lo)
+{
+    return ((uint32_t)hi << 16) | lo;
+}
+
+static double power_h(uint16_t hi, uint16_t lo)
+{
+    return (double)pair_u32(hi, lo) * 0.1;
+}
+
+static double power_l(uint16_t hi, uint16_t lo)
+{
+    return power_h(hi, lo) * 256.0;
+}
+
+static double energy_h(uint16_t hi, uint16_t lo)
+{
+    return (double)(((uint32_t)hi << 8) | lo) * 0.1;
+}
+
+static double energy_l(uint16_t lo)
+{
+    return (double)lo * 25.6;
+}
+
+static double signed_power_h(uint16_t hi, uint16_t lo)
+{
+    return (double)(int32_t)pair_u32(hi, lo) * 0.1;
+}
 
 static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data)
 {
@@ -153,12 +183,8 @@ static void mqtt_publish_value(const char *topic, float value, int decimals, int
     mqtt_publish_text(topic, buf, retain);
 }
 
-/* Build the growatt/metrics payload exactly as the legacy octal-ip
- * firmware published it (keys observed on 192.168.8.200:1883).
- * H/L pairs use the high register scaled by 0.1 for H and by 25.6 for
- * L (the ratio observed on the wire is 256:1). Energy pairs use the
- * same duplicate scaling from their high register. See
- * docs/mqtt.md for the register table. */
+/* Build the growatt/metrics payload as the previous dongle published it
+ * (keys and values observed on 192.168.8.200:1883). See docs/mqtt.md. */
 void mqtt_client_publish_status(mqtt_client_t *client)
 {
     if (!client) return;
@@ -214,38 +240,38 @@ void mqtt_client_publish_status(mqtt_client_t *client)
         "\"Bat_DisChrVA_H\":%.2f,\"Bat_DisChrVA_L\":%.2f,"
         "\"Bat_Watt_H\":%.2f,\"Bat_Watt_L\":%.2f,"
         "\"BatOverCharge\":%.2f,\"MpptFanSpeed\":%.2f,\"InvFanSpeed\":%.2f}",
-        H(in[0]),
-        H(in[1]), H(in[3]), L(in[3]),
-        H(in[7]),
-        H(in[9]), L(in[9]),
-        H(in[11]), L(in[11]),
-        H(in[13]), L(in[13]),
-        H(in[13]), H(in[14]),
-        (double)(in[17] * 0.01f), (double)in[18],
-        H(in[20]), H(in[20]), (double)(in[21] * 0.01f),
-        H(in[22]), (double)(in[23] * 0.01f), H(in[24]),
-        H(in[25]), H(in[26]), H(in[27]),
-        (double)in[30], (double)in[31], H(in[32]),
-        H(in[34]), H(in[35]),
-        H(in[36]), L(in[36]),
-        H(in[36]), L(in[36]),
-        (double)in[40], (double)in[41], (double)in[42], (double)in[43],
-        (double)in[44],
-        H(in[48]), L(in[48]),
-        H(in[50]), L(in[50]),
-        H(in[56]), L(in[56]),
-        H(in[58]), L(in[58]),
-        H(in[60]), L(in[60]),
-        H(in[62]), L(in[62]),
-        H(in[64]), L(in[64]),
-        H(in[66]), L(in[66]),
-        H(in[68]),
-        H(in[69]), L(in[69]),
-        H(in[69]), H(in[70]),
-        H(in[77]), L(in[77]),
-        H(in[77]), H(in[78]),
-        H(in[77]), H(in[78]),
-        H(in[80]),
+        (double)in[0] * 0.1,
+        (double)in[1] * 0.1, power_h(in[3], in[4]), power_l(in[3], in[4]),
+        (double)in[7] * 0.1,
+        power_h(in[9], in[10]), power_l(in[9], in[10]),
+        power_h(in[11], in[12]), power_l(in[11], in[12]),
+        power_h(in[13], in[14]), power_l(in[13], in[14]),
+        power_h(in[15], in[16]), (double)in[17] * 0.1,
+        (double)in[17] * 0.01, (double)in[18],
+        (double)in[19] * 0.1, (double)in[20] * 0.1, (double)in[21] * 0.01,
+        (double)in[22] * 0.1, (double)in[23] * 0.01, (double)in[24] * 0.1,
+        (double)in[25] * 0.1, (double)in[26] * 0.1, (double)in[27] * 0.1,
+        (double)in[30], (double)in[31], (double)in[32] * 0.1,
+        (double)in[34] * 0.1, (double)in[35] * 0.1,
+        power_h(in[36], in[37]), power_l(in[36], in[37]),
+        power_h(in[38], in[39]), power_l(in[38], in[39]),
+        (double)in[40], (double)in[41], (double)in[42], (double)in[44],
+        (double)in[47],
+        energy_h(in[48], in[49]), energy_l(in[49]),
+        energy_h(in[50], in[51]), energy_l(in[51]),
+        energy_h(in[56], in[57]), energy_l(in[57]),
+        energy_h(in[58], in[59]), energy_l(in[59]),
+        energy_h(in[60], in[61]), energy_l(in[61]),
+        energy_h(in[62], in[63]), energy_l(in[63]),
+        energy_h(in[64], in[65]), energy_l(in[65]),
+        energy_h(in[66], in[67]), energy_l(in[67]),
+        (double)in[68] * 0.1,
+        power_h(in[69], in[70]), power_l(in[69], in[70]),
+        power_h(in[71], in[72]), power_l(in[71], in[72]),
+        power_h(in[73], in[74]), power_l(in[73], in[74]),
+        power_h(in[75], in[76]), (double)in[77] * 0.1,
+        signed_power_h(in[77], in[78]), signed_power_h(in[77], in[78]) * 65536.0,
+        (double)in[80] * 0.1,
         (double)in[81], (double)in[82]);
     snprintf(topic, sizeof(topic), "%s/metrics", client->topic_base);
     mqtt_publish_json(topic, buf);

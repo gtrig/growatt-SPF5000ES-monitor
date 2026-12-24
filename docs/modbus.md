@@ -54,6 +54,7 @@ require polling enabled (and `ENABLE_WRITE_TEST` for toggle).
 | 14 | AC charge power low | 0.1 W |
 | 17 | Battery voltage | 0.01 V |
 | 18 | Battery SOC | 1 % |
+| 19 | Bus voltage | 0.1 V |
 | 20 | Grid voltage | 0.1 V |
 | 21 | Grid frequency | 0.01 Hz |
 | 22 | Output voltage | 0.1 V |
@@ -74,7 +75,8 @@ require polling enabled (and `ENABLE_WRITE_TEST` for toggle).
 | 41 | Warning bit | 1 |
 | 42 | Fault value | 1 |
 | 43 | Warning value | 1 |
-| 44 | Constant power OK flag | 1 |
+| 44 | DTC | 1 |
+| 47 | Constant power OK flag | 1 |
 
 ### Input 45-97 (energy counters, polled but H/L unverified)
 
@@ -112,8 +114,9 @@ require polling enabled (and `ENABLE_WRITE_TEST` for toggle).
 | 39 | Battery type (0 AGM, 1 Flooded, 2 User-defined, 3 Lithium, 4 User-defined 2) |
 | 18/19 | Output voltage / frequency — unverified |
 
-See [mqtt.md](mqtt.md) for the H/L pair handling used in the legacy
-`growatt/metrics` payload (duplicate scaling from the high register).
+See [mqtt.md](mqtt.md) for the pair handling used in the legacy
+`growatt/metrics` payload. Power uses the 32-bit pair. Energy keeps the
+previous `((high << 8) | low)` combine.
 
 ## Diagnostics
 

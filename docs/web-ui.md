@@ -13,7 +13,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
 | `/reset` | POST | `esp_restart()` |
-| `/version` | GET | `{"version": ..., "ui": "1.0.0", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.1", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/raw` | POST | Raw RX capture |
 | `/raw_all` / `/raw_baud_all` | POST | Exhaustive raw capture |
