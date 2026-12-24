@@ -27,16 +27,22 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
   -> enable notify, then request `0x96` + `0x97` once.
 - Notify (`BLE_GAP_EVENT_NOTIFY_RX`): reassemble the 300-byte frame
   across notifications; validate header + CRC, then parse:
-  - `0x01` settings: max charge/discharge current, cell UVP/OVP, cell
-    count, nominal capacity
+  - `0x01` settings: charge/discharge/balancer/heating switches, cell
+    count, capacity, current limits, and the JK02_32S voltage limits
   - `0x02` cell info: cell voltages (0.001 V, offsets 6-69), avg/delta,
     cell resistances, mos temp, battery voltage/current, errors,
     balancing, SOC, remaining/nominal capacity, cycle count, SOH,
     charge/discharge MOSFETs
   - `0x03` device info: name, HW, SW version
 
-Parsing offsets in the current code are unverified against the
-syssi docs — re-verify before relying on settings/device fields.
+JK02_32S settings offsets follow the syssi protocol notes: UVP at byte
+10, charge switch at 118, capacity at 130, balance start at 138,
+controls bitmask at bytes 282-283, heating temperatures at 284-285, and
+discharge undertemperature at 296-297. Request charge/float times and
+emergency duration come from the device info frame. Writes use the same
+20-byte command frame as `0x96`, with the register at byte 4, length 1
+or 4, and the value little-endian at byte 6. Configuration writes are
+accepted for software 11 and newer.
 
 ## Configuration
 
@@ -48,8 +54,11 @@ syssi docs — re-verify before relying on settings/device fields.
   `jk_bms_enabled=0`, and stops automatic reconnect until the next connect.
   `GET /jk_bms` JSON: enabled, connected, online, mac, name, hw, sw,
   cell_count, soc, battery voltage/current, avg/delta, mos_temp, errors,
-  charge/discharge, max charge/discharge, uvp/ovp, nominal capacity,
+  charge/discharge MOSFETs, grouped settings and controls, supported
+  command mask, voltage/current/temperature limits, nominal capacity,
   last_update_ms.
+- `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register and
+  requests the settings frame again. The `/jk-bms` page edits those values.
 
 ## Config
 

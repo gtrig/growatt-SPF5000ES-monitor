@@ -133,6 +133,10 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
         bms.charge_mosfet = f[198] != 0;
         bms.discharge_mosfet = f[199] != 0;
     }
+    if (len > 219) {
+        bms.emergency_countdown_s = (uint16_t)f[218] | ((uint16_t)f[219] << 8);
+        bms.emergency_enabled = bms.emergency_countdown_s > 0;
+    }
     bms.last_frame_type = 2;
     jk_bms_store_bms(ble, &bms);
     uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
@@ -142,16 +146,74 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
     }
 }
 
+static uint32_t jk_u32(const uint8_t *f, int off)
+{
+    return (uint32_t)f[off] | ((uint32_t)f[off + 1] << 8) | ((uint32_t)f[off + 2] << 16) | ((uint32_t)f[off + 3] << 24);
+}
+
+static int32_t jk_i32(const uint8_t *f, int off)
+{
+    return (int32_t)jk_u32(f, off);
+}
+
 static void jk_bms_parse_settings(jk_bms_ble_t *ble, const uint8_t *f, size_t len)
 {
     if (len < 300) return;
     jk_bms_state_t bms = ble->bms;
-    bms.max_charge_current = (uint32_t)(f[50] | ((uint32_t)f[51] << 8) | ((uint32_t)f[52] << 16) | ((uint32_t)f[53] << 24)) * 0.001f;
-    bms.max_discharge_current = (uint32_t)(f[62] | ((uint32_t)f[63] << 8) | ((uint32_t)f[64] << 16) | ((uint32_t)f[65] << 24)) * 0.001f;
-    bms.cell_uvp = (uint32_t)(f[10] | ((uint32_t)f[11] << 8) | ((uint32_t)f[12] << 16) | ((uint32_t)f[13] << 24)) * 0.001f;
-    bms.cell_ovp = (uint32_t)(f[18] | ((uint32_t)f[19] << 8) | ((uint32_t)f[20] << 16) | ((uint32_t)f[21] << 24)) * 0.001f;
-    if (len > 114) bms.cell_count = f[114];
-    if (len > 130) bms.nominal_capacity_ah = (uint32_t)(f[130] | ((uint32_t)f[131] << 8) | ((uint32_t)f[132] << 16) | ((uint32_t)f[133] << 24)) * 0.001f;
+    bms.smart_sleep_voltage = jk_u32(f, 6) * 0.001f;
+    bms.cell_uvp = jk_u32(f, 10) * 0.001f;
+    bms.cell_uvpr = jk_u32(f, 14) * 0.001f;
+    bms.cell_ovp = jk_u32(f, 18) * 0.001f;
+    bms.cell_ovpr = jk_u32(f, 22) * 0.001f;
+    bms.balance_trigger = jk_u32(f, 26) * 0.001f;
+    bms.soc100_voltage = jk_u32(f, 30) * 0.001f;
+    bms.soc0_voltage = jk_u32(f, 34) * 0.001f;
+    bms.request_charge_voltage = jk_u32(f, 38) * 0.001f;
+    bms.request_float_voltage = jk_u32(f, 42) * 0.001f;
+    bms.power_off_voltage = jk_u32(f, 46) * 0.001f;
+    bms.max_charge_current = jk_u32(f, 50) * 0.001f;
+    bms.charge_ocp_delay_s = (float)jk_u32(f, 54);
+    bms.charge_ocp_recovery_s = (float)jk_u32(f, 58);
+    bms.max_discharge_current = jk_u32(f, 62) * 0.001f;
+    bms.discharge_ocp_delay_s = (float)jk_u32(f, 66);
+    bms.discharge_ocp_recovery_s = (float)jk_u32(f, 70);
+    bms.scp_recovery_s = (float)jk_u32(f, 74);
+    bms.max_balance_current = jk_u32(f, 78) * 0.001f;
+    bms.charge_otp = jk_u32(f, 82) * 0.1f;
+    bms.charge_otpr = jk_u32(f, 86) * 0.1f;
+    bms.discharge_otp = jk_u32(f, 90) * 0.1f;
+    bms.discharge_otpr = jk_u32(f, 94) * 0.1f;
+    bms.charge_utp = jk_i32(f, 98) * 0.1f;
+    bms.charge_utpr = jk_i32(f, 102) * 0.1f;
+    bms.mosfet_otp = jk_i32(f, 106) * 0.1f;
+    bms.mosfet_otpr = jk_i32(f, 110) * 0.1f;
+    bms.cell_count = f[114];
+    bms.charge_enabled = f[118] != 0;
+    bms.discharge_enabled = f[122] != 0;
+    bms.balancer_enabled = f[126] != 0;
+    bms.nominal_capacity_ah = jk_u32(f, 130) * 0.001f;
+    bms.scp_delay_us = (float)jk_u32(f, 134);
+    bms.balance_start = jk_u32(f, 138) * 0.001f;
+    bms.precharge_time_s = (float)jk_u32(f, 274);
+    bms.heating_enabled = (f[282] & 0x01) != 0;
+    bms.disable_temp_sensors = (f[282] & 0x02) != 0;
+    bms.display_always_on = (f[282] & 0x10) != 0;
+    bms.smart_sleep_enabled = (f[282] & 0x40) != 0;
+    bms.disable_pcl_module = (f[282] & 0x80) != 0;
+    bms.timed_stored_data = (f[283] & 0x01) != 0;
+    bms.charging_float_mode = (f[283] & 0x02) != 0;
+    bms.emergency_button_trigger = (f[283] & 0x04) != 0;
+    bms.dry_contact_intermittent = (f[283] & 0x08) != 0;
+    bms.discharge_ocp2_enabled = (f[283] & 0x10) != 0;
+    bms.discharge_ocp3_enabled = (f[283] & 0x20) != 0;
+    bms.gps_locked_charging = (f[283] & 0x40) != 0;
+    bms.gps_locked_discharging = (f[283] & 0x80) != 0;
+    bms.heating_start_temp = (float)(int8_t)f[284];
+    bms.heating_stop_temp = (float)(int8_t)f[285];
+    bms.smart_sleep_hours = (float)f[286];
+    bms.discharge_utp = (float)(int8_t)f[296];
+    bms.discharge_utpr = (float)(int8_t)f[297];
+    bms.settings_valid = true;
     bms.last_frame_type = 1;
     jk_bms_store_bms(ble, &bms);
     jk_bms_log("Settings: cells=%u, maxChg=%.2fA maxDis=%.2fA UVP=%.3fV OVP=%.3fV nom=%.1fAh", bms.cell_count, bms.max_charge_current, bms.max_discharge_current, bms.cell_uvp, bms.cell_ovp, bms.nominal_capacity_ah);
@@ -170,6 +232,12 @@ static void jk_bms_parse_device_info(jk_bms_ble_t *ble, const uint8_t *f, size_t
     strncpy(bms.name, name, sizeof(bms.name) - 1);
     strncpy(bms.hw_version, hw, sizeof(bms.hw_version) - 1);
     strncpy(bms.sw_version, sw, sizeof(bms.sw_version) - 1);
+    memcpy(bms.supported_commands, f + 150, sizeof(bms.supported_commands));
+    bms.request_charge_time_h = f[266] * 0.1f;
+    bms.request_float_time_h = f[267] * 0.1f;
+    bms.emergency_duration_min = (float)f[269];
+    bms.rebulk_soc = (float)f[278];
+    bms.device_info_valid = true;
     bms.last_frame_type = 3;
     jk_bms_store_bms(ble, &bms);
     jk_bms_log("Device info: name=%s hw=%s sw=%s", bms.name, bms.hw_version, bms.sw_version);
@@ -418,6 +486,8 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
                 s_ble->conn_handle = 0xFFFF;
                 s_ble->connected = false;
                 s_ble->bms.online = false;
+                s_ble->bms.settings_valid = false;
+                s_ble->bms.device_info_valid = false;
             }
             break;
         case BLE_GAP_EVENT_NOTIFY_RX: {
@@ -531,6 +601,37 @@ esp_err_t jk_bms_ble_request_settings(void)
 esp_err_t jk_bms_ble_request_device_info(void)
 {
     return jk_bms_ble_send_cmd(0x97);
+}
+
+esp_err_t jk_bms_ble_write_register(uint8_t address, uint32_t value, uint8_t length)
+{
+    uint16_t handle = s_write_handle ? s_write_handle : (s_ble ? s_ble->char_handle : 0);
+    if (!s_ble || !s_ble->connected || handle == 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (length != 1 && length != 4) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint8_t frame[20] = {0xAA, 0x55, 0x90, 0xEB, address, length, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s_counter++, 0x00, 0x00, 0x00};
+    frame[6] = (uint8_t)(value & 0xFF);
+    if (length == 4) {
+        frame[7] = (uint8_t)((value >> 8) & 0xFF);
+        frame[8] = (uint8_t)((value >> 16) & 0xFF);
+        frame[9] = (uint8_t)((value >> 24) & 0xFF);
+    }
+    frame[19] = jk_bms_crc8(frame, 19);
+    esp_err_t err = ble_gattc_write_no_rsp_flat(s_ble->conn_handle, handle, frame, sizeof(frame));
+    if (err != 0) {
+        ESP_LOGE(TAG, "Write register 0x%02x failed: %d", address, err);
+        return err;
+    }
+    ESP_LOGI(TAG, "Wrote register 0x%02x value=%lu length=%u", address, (unsigned long)value, length);
+    return ESP_OK;
+}
+
+esp_err_t jk_bms_ble_write_u32(uint8_t address, uint32_t value)
+{
+    return jk_bms_ble_write_register(address, value, 4);
 }
 
 bool jk_bms_ble_is_connected(void)
@@ -661,6 +762,8 @@ void jk_bms_ble_disconnect(void)
     if (s_ble) {
         s_ble->enabled = false;
         s_ble->bms.online = false;
+        s_ble->bms.settings_valid = false;
+        s_ble->bms.device_info_valid = false;
     }
     if (g_state) {
         g_state->jk_bms.enabled = false;

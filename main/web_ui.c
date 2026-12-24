@@ -10,6 +10,10 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <time.h>
+#include <math.h>
+#include <stdarg.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "mqtt_client_app.h"
 #include "jk_bms_ble.h"
 #include "settings.h"
@@ -64,7 +68,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
 <div class="card metric"><div class="label">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Charge: <span id="m-charge-config">—</span></div></div>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -118,7 +122,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -194,7 +198,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -249,7 +253,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -309,7 +313,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -376,12 +380,128 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <dt>MOS temperature</dt><dd id="jk-summary-mos">—</dd>
 <dt>Errors</dt><dd id="jk-summary-errors">—</dd>
 </dl>
+<h2>Configuration</h2>
+<p class="muted">Settings are grouped by function and written to the connected JK-BMS. Controls that this BMS does not support stay hidden.</p>
+<form class="stack" id="jk-config-form">
+<section class="jk-config-group" data-jk-group="controls">
+<h3>Controls</h3>
+<div class="settings-form">
+<label class="check"><input type="checkbox" id="jk-cfg-charge"> Charging</label>
+<label class="check"><input type="checkbox" id="jk-cfg-discharge"> Discharging</label>
+<label class="check"><input type="checkbox" id="jk-cfg-balancer"> Balancer</label>
+<label class="check" data-jk-cmd="0x27"><input type="checkbox" id="jk-cfg-heating"> Heating</label>
+<label class="check" data-jk-cmd="0x28"><input type="checkbox" id="jk-cfg-temp-sensors"> Disable temperature sensors</label>
+<label class="check" data-jk-cmd="0x2B"><input type="checkbox" id="jk-cfg-display"> Display always on</label>
+<label class="check" data-jk-cmd="0x2D"><input type="checkbox" id="jk-cfg-sleep"> Smart sleep</label>
+<label class="check" data-jk-cmd="0x2E"><input type="checkbox" id="jk-cfg-pcl"> Disable precharge module</label>
+<label class="check" data-jk-cmd="0x2F"><input type="checkbox" id="jk-cfg-stored"> Timed stored data</label>
+<label class="check" data-jk-cmd="0x30"><input type="checkbox" id="jk-cfg-float-mode"> Charging float mode</label>
+<label class="check" data-jk-cmd="0x31"><input type="checkbox" id="jk-cfg-emerg-btn"> Emergency button trigger</label>
+<label class="check" data-jk-cmd="0x32"><input type="checkbox" id="jk-cfg-dry"> Dry contact alarm intermittent</label>
+<label class="check" data-jk-cmd="0x33"><input type="checkbox" id="jk-cfg-ocp2"> Discharge overcurrent protection II</label>
+<label class="check" data-jk-cmd="0x34"><input type="checkbox" id="jk-cfg-ocp3"> Discharge overcurrent protection III</label>
+<label class="check" data-jk-cmd="0x35"><input type="checkbox" id="jk-cfg-gps-chg"> GPS lock charging</label>
+<label class="check" data-jk-cmd="0x36"><input type="checkbox" id="jk-cfg-gps-dis"> GPS lock discharging</label>
+<label class="check" data-jk-cmd="0x6B"><input type="checkbox" id="jk-cfg-emergency"> Emergency mode</label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Battery</h3>
+<div class="settings-form">
+<label>Cell count <input type="number" id="jk-cfg-cells" min="2" max="32" step="1"></label>
+<label>Capacity (Ah) <input type="number" id="jk-cfg-capacity" min="1" max="2000" step="0.1"></label>
+<label>Power-off voltage (V) <input type="number" id="jk-cfg-poff" min="1.2" max="4.5" step="0.001"></label>
+<label data-jk-cmd="0x25">Discharge precharge time (s) <input type="number" id="jk-cfg-precharge" min="0" max="255" step="1"></label>
+<label data-jk-cmd="0xB7">Re-bulk SOC (%) <input type="number" id="jk-cfg-rebulk" min="0" max="100" step="1"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Cell voltage protection</h3>
+<div class="settings-form">
+<label>Undervoltage protection (V) <input type="number" id="jk-cfg-uvp" min="1.2" max="4.5" step="0.001"></label>
+<label>Undervoltage recovery (V) <input type="number" id="jk-cfg-uvpr" min="1.2" max="4.5" step="0.001"></label>
+<label>Overvoltage protection (V) <input type="number" id="jk-cfg-ovp" min="1.2" max="4.5" step="0.001"></label>
+<label>Overvoltage recovery (V) <input type="number" id="jk-cfg-ovpr" min="1.2" max="4.5" step="0.001"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Charge requests</h3>
+<div class="settings-form">
+<label>SOC 100% voltage (V) <input type="number" id="jk-cfg-soc100" min="1.2" max="4.5" step="0.001"></label>
+<label>SOC 0% voltage (V) <input type="number" id="jk-cfg-soc0" min="1.2" max="4.5" step="0.001"></label>
+<label>Request charge voltage (V) <input type="number" id="jk-cfg-rcv" min="1.2" max="4.5" step="0.001"></label>
+<label>Request float voltage (V) <input type="number" id="jk-cfg-rfv" min="1.2" max="4.5" step="0.001"></label>
+<label data-jk-cmd="0xB3">Request charge time (h) <input type="number" id="jk-cfg-rcv-time" min="0" max="25.5" step="0.1"></label>
+<label data-jk-cmd="0xB4">Request float time (h) <input type="number" id="jk-cfg-rfv-time" min="0" max="25.5" step="0.1"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Current limits</h3>
+<div class="settings-form">
+<label>Max charge current (A) <input type="number" id="jk-cfg-chg-a" min="1" max="600" step="0.1"></label>
+<label>Max discharge current (A) <input type="number" id="jk-cfg-dis-a" min="1" max="1200" step="0.1"></label>
+<label>Max balance current (A) <input type="number" id="jk-cfg-bal-a" min="0.1" max="15" step="0.1"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Balancing</h3>
+<div class="settings-form">
+<label>Balance trigger (V) <input type="number" id="jk-cfg-bal-trig" min="0.001" max="1" step="0.001"></label>
+<label>Balance start voltage (V) <input type="number" id="jk-cfg-bal-start" min="1.2" max="4.5" step="0.001"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Temperature protection</h3>
+<div class="settings-form">
+<label>Charge overtemperature (°C) <input type="number" id="jk-cfg-cotp" min="30" max="80" step="0.1"></label>
+<label>Charge overtemperature recovery (°C) <input type="number" id="jk-cfg-cotpr" min="30" max="80" step="0.1"></label>
+<label>Discharge overtemperature (°C) <input type="number" id="jk-cfg-dotp" min="30" max="80" step="0.1"></label>
+<label>Discharge overtemperature recovery (°C) <input type="number" id="jk-cfg-dotpr" min="30" max="80" step="0.1"></label>
+<label>Charge undertemperature (°C) <input type="number" id="jk-cfg-cutp" min="-45" max="20" step="0.1"></label>
+<label>Charge undertemperature recovery (°C) <input type="number" id="jk-cfg-cutpr" min="-45" max="20" step="0.1"></label>
+<label data-jk-cmd="0x3A">Discharge undertemperature (°C) <input type="number" id="jk-cfg-dutp" min="-45" max="20" step="1"></label>
+<label data-jk-cmd="0x3B">Discharge undertemperature recovery (°C) <input type="number" id="jk-cfg-dutpr" min="-45" max="20" step="1"></label>
+<label>MOSFET overtemperature (°C) <input type="number" id="jk-cfg-motp" min="50" max="110" step="0.1"></label>
+<label>MOSFET overtemperature recovery (°C) <input type="number" id="jk-cfg-motpr" min="50" max="110" step="0.1"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Current protection</h3>
+<div class="settings-form">
+<label>Charge overcurrent delay (s) <input type="number" id="jk-cfg-cocp-delay" min="2" max="600" step="1"></label>
+<label>Charge overcurrent recovery (s) <input type="number" id="jk-cfg-cocp-rec" min="2" max="600" step="1"></label>
+<label>Discharge overcurrent delay (s) <input type="number" id="jk-cfg-docp-delay" min="2" max="600" step="1"></label>
+<label>Discharge overcurrent recovery (s) <input type="number" id="jk-cfg-docp-rec" min="2" max="600" step="1"></label>
+<label>Short-circuit delay (µs) <input type="number" id="jk-cfg-scp-delay" min="0" max="1000000" step="1"></label>
+<label>Short-circuit recovery (s) <input type="number" id="jk-cfg-scp-rec" min="2" max="600" step="1"></label>
+</div>
+</section>
+<section class="jk-config-group">
+<h3>Heating and sleep</h3>
+<div class="settings-form">
+<label data-jk-cmd="0x37">Heating start (°C) <input type="number" id="jk-cfg-heat-start" min="-40" max="100" step="1"></label>
+<label data-jk-cmd="0x38">Heating stop (°C) <input type="number" id="jk-cfg-heat-stop" min="-40" max="100" step="1"></label>
+<label>Smart sleep voltage (V) <input type="number" id="jk-cfg-sleep-v" min="0.003" max="4.5" step="0.001"></label>
+<label data-jk-cmd="0x39">Smart sleep delay (h) <input type="number" id="jk-cfg-sleep-h" min="1" max="100" step="1"></label>
+</div>
+</section>
+<section class="jk-config-group" data-jk-cmd="0x6B">
+<h3>Emergency</h3>
+<div class="settings-form">
+<label data-jk-cmd="0xB5">Emergency duration (min) <input type="number" id="jk-cfg-emerg-min" min="1" max="255" step="1"></label>
+</div>
+</section>
+<div class="btn-row">
+<button type="submit" class="btn primary" id="btn-jk-config-save">Save configuration</button>
+</div>
+</form>
+<p class="small muted" id="jk-config-status">Configuration appears after the BMS settings and device info are read.</p>
 <h2>Cells</h2>
 <div class="table-wrap"><table><thead><tr><th>#</th><th>Voltage</th><th>Resistance</th><th>Max/Min</th><th>Charge / discharge</th><th>UVP / OVP</th></tr></thead>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -443,7 +563,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.1</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
+<footer class="container"><p>ESPGrowatt inverter monitor. Version <span class="fw-version">1.0.5</span>. Recovery network: ESPGrowatt-Test at 192.168.4.1</p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -825,52 +945,138 @@ static esp_err_t jk_bms_disconnect_handler(httpd_req_t *req)
     return httpd_resp_send(req, "JK-BMS disconnected", 19);
 }
 
+static size_t jk_json_append(char *buf, size_t size, size_t off, const char *fmt, ...)
+{
+    if (off >= size) return size;
+    va_list args;
+    va_start(args, fmt);
+    int written = vsnprintf(buf + off, size - off, fmt, args);
+    va_end(args);
+    if (written < 0) return off;
+    if ((size_t)written >= size - off) return size;
+    return off + (size_t)written;
+}
+
 static esp_err_t jk_bms_handler(httpd_req_t *req)
 {
-    char buf[2048];
+    char buf[8192];
+    char commands[65];
     app_state_take_lock();
-    snprintf(buf, sizeof(buf),
+    const jk_bms_state_t *bms = &g_state->jk_bms.bms;
+    for (int i = 0; i < 32; i++) snprintf(commands + i * 2, 3, "%02x", bms->supported_commands[i]);
+    size_t off = 0;
+    off = jk_json_append(buf, sizeof(buf), off,
         "{\"enabled\":%s,\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
         "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,"
         "\"avg_cell_voltage\":%.3f,\"delta_cell_voltage\":%.3f,\"mos_temp\":%.1f,\"errors\":%lu,"
-        "\"charge_mosfet\":%s,\"discharge_mosfet\":%s,\"max_charge_current\":%.2f,\"max_discharge_current\":%.2f,"
-        "\"cell_uvp\":%.3f,\"cell_ovp\":%.3f,\"nominal_capacity_ah\":%.1f,\"last_update_ms\":%lu,"
-        "\"cell_voltages\":[",
+        "\"charge_mosfet\":%s,\"discharge_mosfet\":%s,\"settings_valid\":%s,\"device_info_valid\":%s,\"commands\":\"%s\","
+        "\"charge_enabled\":%s,\"discharge_enabled\":%s,\"balancer_enabled\":%s,\"heating_enabled\":%s,"
+        "\"disable_temp_sensors\":%s,\"display_always_on\":%s,\"smart_sleep_enabled\":%s,\"disable_pcl_module\":%s,"
+        "\"timed_stored_data\":%s,\"charging_float_mode\":%s,\"emergency_button_trigger\":%s,\"dry_contact_intermittent\":%s,"
+        "\"discharge_ocp2_enabled\":%s,\"discharge_ocp3_enabled\":%s,\"gps_locked_charging\":%s,\"gps_locked_discharging\":%s,"
+        "\"emergency_enabled\":%s,\"emergency_countdown_s\":%u,"
+        "\"max_charge_current\":%.2f,\"max_discharge_current\":%.2f,\"max_balance_current\":%.2f,"
+        "\"cell_uvp\":%.3f,\"cell_uvpr\":%.3f,\"cell_ovp\":%.3f,\"cell_ovpr\":%.3f,"
+        "\"balance_trigger\":%.3f,\"balance_start\":%.3f,\"soc100_voltage\":%.3f,\"soc0_voltage\":%.3f,"
+        "\"request_charge_voltage\":%.3f,\"request_float_voltage\":%.3f,\"power_off_voltage\":%.3f,"
+        "\"smart_sleep_voltage\":%.3f,\"nominal_capacity_ah\":%.1f,"
+        "\"charge_ocp_delay_s\":%.0f,\"charge_ocp_recovery_s\":%.0f,\"discharge_ocp_delay_s\":%.0f,\"discharge_ocp_recovery_s\":%.0f,"
+        "\"scp_delay_us\":%.0f,\"scp_recovery_s\":%.0f,\"precharge_time_s\":%.0f,"
+        "\"charge_otp\":%.1f,\"charge_otpr\":%.1f,\"discharge_otp\":%.1f,\"discharge_otpr\":%.1f,"
+        "\"charge_utp\":%.1f,\"charge_utpr\":%.1f,\"discharge_utp\":%.0f,\"discharge_utpr\":%.0f,"
+        "\"mosfet_otp\":%.1f,\"mosfet_otpr\":%.1f,\"heating_start_temp\":%.0f,\"heating_stop_temp\":%.0f,"
+        "\"smart_sleep_hours\":%.0f,\"request_charge_time_h\":%.1f,\"request_float_time_h\":%.1f,"
+        "\"emergency_duration_min\":%.0f,\"rebulk_soc\":%.0f,\"last_update_ms\":%lu,\"cell_voltages\":[",
         g_state->jk_bms.enabled ? "true" : "false",
         g_state->jk_bms.connected ? "true" : "false",
-        g_state->jk_bms.bms.online ? "true" : "false",
+        bms->online ? "true" : "false",
         g_state->jk_bms.mac,
-        g_state->jk_bms.bms.name,
-        g_state->jk_bms.bms.hw_version,
-        g_state->jk_bms.bms.sw_version,
-        g_state->jk_bms.bms.cell_count,
-        g_state->jk_bms.bms.soc,
-        g_state->jk_bms.bms.battery_voltage,
-        g_state->jk_bms.bms.battery_current,
-        g_state->jk_bms.bms.avg_cell_voltage,
-        g_state->jk_bms.bms.delta_cell_voltage,
-        g_state->jk_bms.bms.mos_temp,
-        (uint32_t)g_state->jk_bms.bms.errors_bitmask,
-        g_state->jk_bms.bms.charge_mosfet ? "true" : "false",
-        g_state->jk_bms.bms.discharge_mosfet ? "true" : "false",
-        g_state->jk_bms.bms.max_charge_current,
-        g_state->jk_bms.bms.max_discharge_current,
-        g_state->jk_bms.bms.cell_uvp,
-        g_state->jk_bms.bms.cell_ovp,
-        g_state->jk_bms.bms.nominal_capacity_ah,
-        (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS - g_state->jk_bms.bms.last_update_ms));
-    size_t off = strlen(buf);
-    for (int i = 0; i < JK_BMS_MAX_CELLS && off < 2048 - 32; i++) {
-        off += snprintf(buf + off, 2048 - off, "%s%.3f", i ? "," : "", g_state->jk_bms.bms.cell_voltages[i]);
+        bms->name,
+        bms->hw_version,
+        bms->sw_version,
+        bms->cell_count,
+        bms->soc,
+        bms->battery_voltage,
+        bms->battery_current,
+        bms->avg_cell_voltage,
+        bms->delta_cell_voltage,
+        bms->mos_temp,
+        (uint32_t)bms->errors_bitmask,
+        bms->charge_mosfet ? "true" : "false",
+        bms->discharge_mosfet ? "true" : "false",
+        bms->settings_valid ? "true" : "false",
+        bms->device_info_valid ? "true" : "false",
+        commands,
+        bms->charge_enabled ? "true" : "false",
+        bms->discharge_enabled ? "true" : "false",
+        bms->balancer_enabled ? "true" : "false",
+        bms->heating_enabled ? "true" : "false",
+        bms->disable_temp_sensors ? "true" : "false",
+        bms->display_always_on ? "true" : "false",
+        bms->smart_sleep_enabled ? "true" : "false",
+        bms->disable_pcl_module ? "true" : "false",
+        bms->timed_stored_data ? "true" : "false",
+        bms->charging_float_mode ? "true" : "false",
+        bms->emergency_button_trigger ? "true" : "false",
+        bms->dry_contact_intermittent ? "true" : "false",
+        bms->discharge_ocp2_enabled ? "true" : "false",
+        bms->discharge_ocp3_enabled ? "true" : "false",
+        bms->gps_locked_charging ? "true" : "false",
+        bms->gps_locked_discharging ? "true" : "false",
+        bms->emergency_enabled ? "true" : "false",
+        bms->emergency_countdown_s,
+        bms->max_charge_current,
+        bms->max_discharge_current,
+        bms->max_balance_current,
+        bms->cell_uvp,
+        bms->cell_uvpr,
+        bms->cell_ovp,
+        bms->cell_ovpr,
+        bms->balance_trigger,
+        bms->balance_start,
+        bms->soc100_voltage,
+        bms->soc0_voltage,
+        bms->request_charge_voltage,
+        bms->request_float_voltage,
+        bms->power_off_voltage,
+        bms->smart_sleep_voltage,
+        bms->nominal_capacity_ah,
+        bms->charge_ocp_delay_s,
+        bms->charge_ocp_recovery_s,
+        bms->discharge_ocp_delay_s,
+        bms->discharge_ocp_recovery_s,
+        bms->scp_delay_us,
+        bms->scp_recovery_s,
+        bms->precharge_time_s,
+        bms->charge_otp,
+        bms->charge_otpr,
+        bms->discharge_otp,
+        bms->discharge_otpr,
+        bms->charge_utp,
+        bms->charge_utpr,
+        bms->discharge_utp,
+        bms->discharge_utpr,
+        bms->mosfet_otp,
+        bms->mosfet_otpr,
+        bms->heating_start_temp,
+        bms->heating_stop_temp,
+        bms->smart_sleep_hours,
+        bms->request_charge_time_h,
+        bms->request_float_time_h,
+        bms->emergency_duration_min,
+        bms->rebulk_soc,
+        (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS - bms->last_update_ms));
+    for (int i = 0; i < JK_BMS_MAX_CELLS; i++) {
+        off = jk_json_append(buf, sizeof(buf), off, "%s%.3f", i ? "," : "", bms->cell_voltages[i]);
     }
-    off += snprintf(buf + off, 2048 - off, "],\"cell_resistances\":[");
-    for (int i = 0; i < JK_BMS_MAX_CELLS && off < 2048 - 32; i++) {
-        off += snprintf(buf + off, 2048 - off, "%s%.3f", i ? "," : "", g_state->jk_bms.bms.cell_resistances[i]);
+    off = jk_json_append(buf, sizeof(buf), off, "],\"cell_resistances\":[");
+    for (int i = 0; i < JK_BMS_MAX_CELLS; i++) {
+        off = jk_json_append(buf, sizeof(buf), off, "%s%.3f", i ? "," : "", bms->cell_resistances[i]);
     }
-    off += snprintf(buf + off, 2048 - off, "]}");
+    off = jk_json_append(buf, sizeof(buf), off, "]}");
     app_state_give_lock();
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, buf, strlen(buf));
+    return httpd_resp_send(req, buf, off < sizeof(buf) ? off : strlen(buf));
 }
 
 static esp_err_t jk_bms_scan_handler(httpd_req_t *req)
@@ -935,6 +1141,142 @@ static esp_err_t jk_info_handler(httpd_req_t *req)
     jk_bms_ble_request_device_info();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "JK device info requested", 22);
+}
+
+typedef struct {
+    const char *key;
+    uint8_t address;
+    uint8_t length;
+    float scale;
+    float min_value;
+    float max_value;
+    bool is_switch;
+    bool is_integer;
+    bool device_info;
+} jk_config_field_t;
+
+static const jk_config_field_t JK_CONFIG_FIELDS[] = {
+    {"charging", 0x1D, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"discharging", 0x1E, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"balancer", 0x1F, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"heating", 0x27, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"disable_temp_sensors", 0x28, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"display_always_on", 0x2B, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"smart_sleep", 0x2D, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"disable_pcl", 0x2E, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"timed_stored_data", 0x2F, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"charging_float_mode", 0x30, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"emergency_button", 0x31, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"dry_contact", 0x32, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"discharge_ocp2", 0x33, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"discharge_ocp3", 0x34, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"gps_lock_charging", 0x35, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"gps_lock_discharging", 0x36, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"emergency", 0x6B, 4, 1.0f, 0.0f, 1.0f, true, true, false},
+    {"cell_count", 0x1C, 4, 1.0f, 2.0f, 32.0f, false, true, false},
+    {"capacity_ah", 0x20, 4, 1000.0f, 1.0f, 2000.0f, false, false, false},
+    {"max_charge_a", 0x0C, 4, 1000.0f, 1.0f, 600.0f, false, false, false},
+    {"max_discharge_a", 0x0F, 4, 1000.0f, 1.0f, 1200.0f, false, false, false},
+    {"max_balance_a", 0x13, 4, 1000.0f, 0.1f, 15.0f, false, false, false},
+    {"cell_uvp", 0x02, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"cell_uvpr", 0x03, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"cell_ovp", 0x04, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"cell_ovpr", 0x05, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"balance_trigger", 0x06, 4, 1000.0f, 0.001f, 1.0f, false, false, false},
+    {"soc100", 0x07, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"soc0", 0x08, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"rcv", 0x09, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"rfv", 0x0A, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"power_off", 0x0B, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"balance_start", 0x22, 4, 1000.0f, 1.2f, 4.5f, false, false, false},
+    {"smart_sleep_v", 0x01, 4, 1000.0f, 0.003f, 4.5f, false, false, false},
+    {"charge_ocp_delay", 0x0D, 4, 1.0f, 2.0f, 600.0f, false, true, false},
+    {"charge_ocp_recovery", 0x0E, 4, 1.0f, 2.0f, 600.0f, false, true, false},
+    {"discharge_ocp_delay", 0x10, 4, 1.0f, 2.0f, 600.0f, false, true, false},
+    {"discharge_ocp_recovery", 0x11, 4, 1.0f, 2.0f, 600.0f, false, true, false},
+    {"scp_recovery", 0x12, 4, 1.0f, 2.0f, 600.0f, false, true, false},
+    {"scp_delay", 0x21, 4, 1.0f, 0.0f, 1000000.0f, false, true, false},
+    {"precharge_s", 0x25, 4, 1.0f, 0.0f, 255.0f, false, true, false},
+    {"charge_otp", 0x14, 4, 10.0f, 30.0f, 80.0f, false, false, false},
+    {"charge_otpr", 0x15, 4, 10.0f, 30.0f, 80.0f, false, false, false},
+    {"discharge_otp", 0x16, 4, 10.0f, 30.0f, 80.0f, false, false, false},
+    {"discharge_otpr", 0x17, 4, 10.0f, 30.0f, 80.0f, false, false, false},
+    {"charge_utp", 0x18, 4, 10.0f, -45.0f, 20.0f, false, false, false},
+    {"charge_utpr", 0x19, 4, 10.0f, -45.0f, 20.0f, false, false, false},
+    {"mosfet_otp", 0x1A, 4, 10.0f, 50.0f, 110.0f, false, false, false},
+    {"mosfet_otpr", 0x1B, 4, 10.0f, 50.0f, 110.0f, false, false, false},
+    {"discharge_utp", 0x3A, 1, 1.0f, -45.0f, 20.0f, false, true, false},
+    {"discharge_utpr", 0x3B, 1, 1.0f, -45.0f, 20.0f, false, true, false},
+    {"heating_start", 0x37, 1, 1.0f, -40.0f, 100.0f, false, true, false},
+    {"heating_stop", 0x38, 1, 1.0f, -40.0f, 100.0f, false, true, false},
+    {"smart_sleep_h", 0x39, 1, 1.0f, 1.0f, 100.0f, false, true, false},
+    {"rcv_time", 0xB3, 1, 10.0f, 0.0f, 25.5f, false, false, true},
+    {"rfv_time", 0xB4, 1, 10.0f, 0.0f, 25.5f, false, false, true},
+    {"emergency_min", 0xB5, 1, 1.0f, 1.0f, 255.0f, false, true, true},
+    {"rebulk_soc", 0xB7, 1, 1.0f, 0.0f, 100.0f, false, true, true},
+};
+
+static esp_err_t jk_config_handler(httpd_req_t *req)
+{
+    char key[32] = {0};
+    char value_text[32] = {0};
+    httpd_resp_set_type(req, "application/json");
+    if (!httpd_get_query_str(req, "key", key, sizeof(key)) ||
+        !httpd_get_query_str(req, "value", value_text, sizeof(value_text))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Missing key or value\"}", HTTPD_RESP_USE_STRLEN);
+    }
+    if (!g_state->jk_bms.connected || !g_state->jk_bms.bms.settings_valid) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS settings are not ready\"}", HTTPD_RESP_USE_STRLEN);
+    }
+    if (atoi(g_state->jk_bms.bms.sw_version) < 11) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS software 11 or newer is required\"}", HTTPD_RESP_USE_STRLEN);
+    }
+
+    const jk_config_field_t *field = NULL;
+    for (size_t i = 0; i < sizeof(JK_CONFIG_FIELDS) / sizeof(JK_CONFIG_FIELDS[0]); i++) {
+        if (strcmp(JK_CONFIG_FIELDS[i].key, key) == 0) {
+            field = &JK_CONFIG_FIELDS[i];
+            break;
+        }
+    }
+    if (!field) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Unknown setting\"}", HTTPD_RESP_USE_STRLEN);
+    }
+
+    char *end = NULL;
+    float value = strtof(value_text, &end);
+    if (end == value_text || *end != '\0' || value < field->min_value || value > field->max_value) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Value out of range\"}", HTTPD_RESP_USE_STRLEN);
+    }
+    if (field->is_integer && value != (float)(int)value) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Value must be a whole number\"}", HTTPD_RESP_USE_STRLEN);
+    }
+    if (field->is_switch) value = value >= 0.5f ? 1.0f : 0.0f;
+    if (field->device_info && !g_state->jk_bms.bms.device_info_valid) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS device info is not ready\"}", HTTPD_RESP_USE_STRLEN);
+    }
+
+    int32_t scaled = (int32_t)lrintf(value * field->scale);
+    if (field->length == 1 && (scaled < -128 || scaled > 255)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Value out of range\"}", HTTPD_RESP_USE_STRLEN);
+    }
+    uint32_t raw = (uint32_t)scaled;
+    if (jk_bms_ble_write_register(field->address, raw, field->length) != ESP_OK) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS write failed\"}", HTTPD_RESP_USE_STRLEN);
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+    if (field->device_info) jk_bms_ble_request_device_info();
+    else jk_bms_ble_request_settings();
+    return httpd_resp_send(req, "{\"ok\":true}", HTTPD_RESP_USE_STRLEN);
 }
 
 static void json_escape(char *dst, size_t dst_len, const char *src)
@@ -1369,6 +1711,9 @@ void web_ui_register_handlers(void)
     httpd_uri_t jk_info = { .uri = "/jk_info", .method = HTTP_POST, .handler = jk_info_handler };
     httpd_register_uri_handler(s_server, &jk_info);
 
+    httpd_uri_t jk_config = { .uri = "/jk_bms_config", .method = HTTP_POST, .handler = jk_config_handler };
+    httpd_register_uri_handler(s_server, &jk_config);
+
     httpd_uri_t jk_connect = { .uri = "/jk_bms_connect", .method = HTTP_POST, .handler = jk_bms_connect_handler };
     httpd_uri_t jk_disconnect = { .uri = "/jk_bms_disconnect", .method = HTTP_POST, .handler = jk_bms_disconnect_handler };
     httpd_register_uri_handler(s_server, &jk_disconnect);
@@ -1410,7 +1755,7 @@ void web_ui_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
     config.stack_size = 32768;
-    config.max_uri_handlers = 48; /* pages, JSON, assets, diagnostics */
+    config.max_uri_handlers = 52; /* pages, JSON, assets, diagnostics, JK config */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
     config.uri_match_fn = httpd_uri_match_wildcard;

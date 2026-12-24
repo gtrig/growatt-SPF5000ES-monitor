@@ -41,6 +41,9 @@ label{display:flex;flex-direction:column;gap:6px;font-size:.9rem;color:var(--mut
 label.check{flex-direction:row;align-items:center;gap:10px}
 .mqtt-form,.wifi-form,.jk-form,.settings-form{display:grid;gap:14px;grid-template-columns:1fr} @media(min-width:640px){.mqtt-form,.wifi-form,.jk-form,.settings-form{grid-template-columns:repeat(2,1fr)}} @media(min-width:1024px){.mqtt-form,.wifi-form,.jk-form,.settings-form{grid-template-columns:repeat(3,1fr)}}
 .span-all{grid-column:1/-1}
+.jk-config-group{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--card2)}
+.jk-config-group h3{margin:0 0 10px;font-size:1rem}
+.jk-config-group[hidden],.jk-config-group label[hidden]{display:none}
 table{border-collapse:separate;border-spacing:0;width:100%} th,td{border-bottom:1px solid var(--border);padding:8px 12px;text-align:left} th{background:var(--card2);color:var(--muted);font-size:.85rem;text-transform:uppercase}
 .table-wrap{overflow:auto;max-height:70vh} .table-wrap th{position:sticky;top:0}
 pre{font-family:monospace;font-size:.85em;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto}

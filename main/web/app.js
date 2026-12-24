@@ -27,7 +27,8 @@ function watts(hi){ return (u32(hi) * 0.1); }
 function fmt(v, d){ return Number(v).toFixed(d); }
 function editing(formId){
   const form = $(formId);
-  return !!(form && form.contains(document.activeElement));
+  const active = document.activeElement;
+  return !!(form && active && form.contains(active) && active.tagName !== 'BUTTON');
 }
 function ageText(ms){
   if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -352,6 +353,172 @@ function renderJk(){
     }
   }
   if (j.online) setText('jk-settings', `Cells ${j.cell_count}, max charge ${j.max_charge_current} A, max discharge ${j.max_discharge_current} A`);
+  renderJkConfig(j);
+}
+
+const JK_CONFIG_FIELDS = [
+  ['charging', 'jk-cfg-charge', 'charge_enabled', 'switch'],
+  ['discharging', 'jk-cfg-discharge', 'discharge_enabled', 'switch'],
+  ['balancer', 'jk-cfg-balancer', 'balancer_enabled', 'switch'],
+  ['heating', 'jk-cfg-heating', 'heating_enabled', 'switch'],
+  ['disable_temp_sensors', 'jk-cfg-temp-sensors', 'disable_temp_sensors', 'switch'],
+  ['display_always_on', 'jk-cfg-display', 'display_always_on', 'switch'],
+  ['smart_sleep', 'jk-cfg-sleep', 'smart_sleep_enabled', 'switch'],
+  ['disable_pcl', 'jk-cfg-pcl', 'disable_pcl_module', 'switch'],
+  ['timed_stored_data', 'jk-cfg-stored', 'timed_stored_data', 'switch'],
+  ['charging_float_mode', 'jk-cfg-float-mode', 'charging_float_mode', 'switch'],
+  ['emergency_button', 'jk-cfg-emerg-btn', 'emergency_button_trigger', 'switch'],
+  ['dry_contact', 'jk-cfg-dry', 'dry_contact_intermittent', 'switch'],
+  ['discharge_ocp2', 'jk-cfg-ocp2', 'discharge_ocp2_enabled', 'switch'],
+  ['discharge_ocp3', 'jk-cfg-ocp3', 'discharge_ocp3_enabled', 'switch'],
+  ['gps_lock_charging', 'jk-cfg-gps-chg', 'gps_locked_charging', 'switch'],
+  ['gps_lock_discharging', 'jk-cfg-gps-dis', 'gps_locked_discharging', 'switch'],
+  ['emergency', 'jk-cfg-emergency', 'emergency_enabled', 'switch'],
+  ['cell_count', 'jk-cfg-cells', 'cell_count', 'int'],
+  ['capacity_ah', 'jk-cfg-capacity', 'nominal_capacity_ah', 'number'],
+  ['power_off', 'jk-cfg-poff', 'power_off_voltage', 'number'],
+  ['precharge_s', 'jk-cfg-precharge', 'precharge_time_s', 'int'],
+  ['rebulk_soc', 'jk-cfg-rebulk', 'rebulk_soc', 'int'],
+  ['cell_uvp', 'jk-cfg-uvp', 'cell_uvp', 'number'],
+  ['cell_uvpr', 'jk-cfg-uvpr', 'cell_uvpr', 'number'],
+  ['cell_ovp', 'jk-cfg-ovp', 'cell_ovp', 'number'],
+  ['cell_ovpr', 'jk-cfg-ovpr', 'cell_ovpr', 'number'],
+  ['soc100', 'jk-cfg-soc100', 'soc100_voltage', 'number'],
+  ['soc0', 'jk-cfg-soc0', 'soc0_voltage', 'number'],
+  ['rcv', 'jk-cfg-rcv', 'request_charge_voltage', 'number'],
+  ['rfv', 'jk-cfg-rfv', 'request_float_voltage', 'number'],
+  ['rcv_time', 'jk-cfg-rcv-time', 'request_charge_time_h', 'number'],
+  ['rfv_time', 'jk-cfg-rfv-time', 'request_float_time_h', 'number'],
+  ['max_charge_a', 'jk-cfg-chg-a', 'max_charge_current', 'number'],
+  ['max_discharge_a', 'jk-cfg-dis-a', 'max_discharge_current', 'number'],
+  ['max_balance_a', 'jk-cfg-bal-a', 'max_balance_current', 'number'],
+  ['balance_trigger', 'jk-cfg-bal-trig', 'balance_trigger', 'number'],
+  ['balance_start', 'jk-cfg-bal-start', 'balance_start', 'number'],
+  ['charge_otp', 'jk-cfg-cotp', 'charge_otp', 'number'],
+  ['charge_otpr', 'jk-cfg-cotpr', 'charge_otpr', 'number'],
+  ['discharge_otp', 'jk-cfg-dotp', 'discharge_otp', 'number'],
+  ['discharge_otpr', 'jk-cfg-dotpr', 'discharge_otpr', 'number'],
+  ['charge_utp', 'jk-cfg-cutp', 'charge_utp', 'number'],
+  ['charge_utpr', 'jk-cfg-cutpr', 'charge_utpr', 'number'],
+  ['discharge_utp', 'jk-cfg-dutp', 'discharge_utp', 'int'],
+  ['discharge_utpr', 'jk-cfg-dutpr', 'discharge_utpr', 'int'],
+  ['mosfet_otp', 'jk-cfg-motp', 'mosfet_otp', 'number'],
+  ['mosfet_otpr', 'jk-cfg-motpr', 'mosfet_otpr', 'number'],
+  ['charge_ocp_delay', 'jk-cfg-cocp-delay', 'charge_ocp_delay_s', 'int'],
+  ['charge_ocp_recovery', 'jk-cfg-cocp-rec', 'charge_ocp_recovery_s', 'int'],
+  ['discharge_ocp_delay', 'jk-cfg-docp-delay', 'discharge_ocp_delay_s', 'int'],
+  ['discharge_ocp_recovery', 'jk-cfg-docp-rec', 'discharge_ocp_recovery_s', 'int'],
+  ['scp_delay', 'jk-cfg-scp-delay', 'scp_delay_us', 'int'],
+  ['scp_recovery', 'jk-cfg-scp-rec', 'scp_recovery_s', 'int'],
+  ['heating_start', 'jk-cfg-heat-start', 'heating_start_temp', 'int'],
+  ['heating_stop', 'jk-cfg-heat-stop', 'heating_stop_temp', 'int'],
+  ['smart_sleep_v', 'jk-cfg-sleep-v', 'smart_sleep_voltage', 'number'],
+  ['smart_sleep_h', 'jk-cfg-sleep-h', 'smart_sleep_hours', 'int'],
+  ['emergency_min', 'jk-cfg-emerg-min', 'emergency_duration_min', 'int']
+];
+
+function jkCommandSupported(j, cmd){
+  if (!j.device_info_valid || !j.commands || j.commands.length < 64) return true;
+  const index = cmd >> 3;
+  const bit = cmd & 7;
+  const byte = parseInt(j.commands.substr(index * 2, 2), 16);
+  return Number.isFinite(byte) && (byte & (1 << bit)) !== 0;
+}
+
+function applyJkCommandVisibility(j){
+  document.querySelectorAll('[data-jk-cmd]').forEach(el => {
+    const cmd = parseInt(el.getAttribute('data-jk-cmd'), 16);
+    el.hidden = !jkCommandSupported(j, cmd);
+  });
+  document.querySelectorAll('.jk-config-group').forEach(group => {
+    const fields = [...group.querySelectorAll('label')];
+    group.hidden = fields.length > 0 && fields.every(label => label.hidden);
+  });
+}
+
+function jkSoftwareMajor(j){
+  return parseInt(String(j.sw || ''), 10) || 0;
+}
+
+function renderJkConfig(j){
+  const form = $('jk-config-form');
+  if (!form) return;
+  const ready = !!(j.online && j.settings_valid && j.device_info_valid && jkSoftwareMajor(j) >= 11);
+  applyJkCommandVisibility(j);
+  form.querySelectorAll('input,button').forEach(el => { el.disabled = !ready || jkConfigBusy; });
+  if (!ready) {
+    jkConfigDirty = false;
+    if (j.enabled === false) setText('jk-config-status', 'Connect the JK-BMS to change its configuration.');
+    else if (j.online && j.settings_valid && j.sw && jkSoftwareMajor(j) < 11) setText('jk-config-status', 'Configuration writes need JK-BMS software 11 or newer.');
+    else setText('jk-config-status', 'Configuration appears after the BMS settings and device info are read.');
+    return;
+  }
+  if (jkConfigDirty || editing('jk-config-form') || jkConfigBusy) {
+    if (!jkConfigBusy) setText('jk-config-status', 'Unsaved changes are not overwritten by live reads.');
+    return;
+  }
+  JK_CONFIG_FIELDS.forEach(([key, id, prop, kind]) => {
+    const el = $(id);
+    if (!el || el.closest('label')?.hidden) return;
+    if (kind === 'switch') el.checked = !!j[prop];
+    else if (j[prop] != null) el.value = j[prop];
+  });
+  setText('jk-config-status', 'Loaded from the BMS. Save writes only the values you change.');
+}
+
+let jkConfigBusy = false;
+let jkConfigDirty = false;
+
+async function saveJkConfig(event){
+  event.preventDefault();
+  const j = state.jk || {};
+  if (!j.settings_valid) return;
+  const changes = [];
+  for (const [key, id, prop, kind] of JK_CONFIG_FIELDS) {
+    const el = $(id);
+    if (!el || el.closest('label')?.hidden || el.closest('.jk-config-group')?.hidden) continue;
+    const isSwitch = kind === 'switch';
+    const next = isSwitch ? (el.checked ? 1 : 0) : Number(el.value);
+    const prev = isSwitch ? (j[prop] ? 1 : 0) : Number(j[prop]);
+    if (!Number.isFinite(next)) {
+      setText('jk-config-status', 'Enter a valid number for every setting.');
+      return;
+    }
+    if (kind === 'int' && !Number.isInteger(next)) {
+      setText('jk-config-status', 'Whole-number settings cannot include a fraction.');
+      return;
+    }
+    const tolerance = kind === 'int' || isSwitch ? 0 : 0.0005;
+    if (Math.abs(next - prev) > tolerance) changes.push([key, next, prev]);
+  }
+  if (!changes.length) {
+    jkConfigDirty = false;
+    setText('jk-config-status', 'No configuration changes to save.');
+    return;
+  }
+  const risky = changes.some(([key, next]) => ((key === 'charging' || key === 'discharging') && next === 0) || key === 'cell_count' || key === 'capacity_ah' || key === 'emergency' || key === 'disable_temp_sensors' || key === 'disable_pcl' || key === 'gps_lock_charging' || key === 'gps_lock_discharging');
+  if (risky && !confirm('This changes JK-BMS protection, power switches, or emergency mode. Continue?')) return;
+  jkConfigBusy = true;
+  renderJkConfig(j);
+  let error = '';
+  try {
+    for (const [key, next] of changes) {
+      const response = await fetch('/jk_bms_config?key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(next), {method:'POST'});
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body || !body.ok) {
+        error = (body && body.error) || 'The BMS did not accept that setting.';
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    jkConfigDirty = false;
+  } finally {
+    jkConfigBusy = false;
+    await new Promise(resolve => setTimeout(resolve, 800));
+    for (let i = 0; i < 8 && pollBusy; i++) await new Promise(resolve => setTimeout(resolve, 150));
+    await pollAll();
+    setText('jk-config-status', error || 'Configuration written. Waiting for the BMS to report the new values.');
+  }
 }
 
 function renderMqtt(){
@@ -634,6 +801,11 @@ if ($('btn-jk-disconnect')) $('btn-jk-disconnect').addEventListener('click', asy
 if ($('btn-jk-settings')) $('btn-jk-settings').addEventListener('click', async () => { await post('/jk_settings'); pollAll(); });
 if ($('btn-jk-info')) $('btn-jk-info').addEventListener('click', async () => { await post('/jk_info'); pollAll(); });
 if ($('btn-jk-refresh')) $('btn-jk-refresh').addEventListener('click', pollAll);
+if ($('jk-config-form')) {
+  $('jk-config-form').addEventListener('input', () => { jkConfigDirty = true; });
+  $('jk-config-form').addEventListener('change', () => { jkConfigDirty = true; });
+  $('jk-config-form').addEventListener('submit', saveJkConfig);
+}
 
 markNav();
 pollAll();

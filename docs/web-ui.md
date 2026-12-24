@@ -13,14 +13,16 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
 | `/reset` | POST | `esp_restart()` |
-| `/version` | GET | `{"version": ..., "ui": "1.0.1", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.5", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/raw` | POST | Raw RX capture |
 | `/raw_all` / `/raw_baud_all` | POST | Exhaustive raw capture |
 | `/write` | POST | `?addr=&value=` holding register write (polling enabled) |
-| `/jk_bms` | GET | JK-BMS JSON state |
+| `/jk-bms` | GET | JK-BMS page with live cell data and a configuration form grouped into controls, battery, voltages, charge requests, currents, balancing, temperatures, heating, sleep, and emergency. The form loads after settings and device info arrive and writes one changed value at a time through `/jk_bms_config`. |
+| `/jk_bms` | GET | JK-BMS JSON state, including settings used by the configuration form |
 | `/jk_bms_connect` | POST | `?mac=AA:BB:CC:DD:EE:FF` — connect, enable, persist MAC |
 | `/jk_bms_disconnect` | POST | Disconnect JK-BMS, persist disabled, stop auto-reconnect |
+| `/jk_bms_config` | POST | `?key=&value=` write one JK-BMS setting. Keys cover the grouped controls and numeric settings on `/jk-bms`, including charge/discharge/balancer/heating switches, protection limits, and the device-info times. |
 | `/controls` | GET | Holding 0-44 JSON |
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
@@ -30,7 +32,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/wifi_scan` | GET | `{"scanning":...,"count":...,"error":"...","networks":[{"ssid","rssi","channel","auth","bssid","open"}]}` |
 | `/*` | GET | 302 redirect to `http://192.168.4.1/` |
 
-`max_uri_handlers` is 48.
+`max_uri_handlers` is 52.
 
 ## Dashboard mockup
 
