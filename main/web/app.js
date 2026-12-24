@@ -335,7 +335,8 @@ function renderDashBms(){
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
   const grid = $('dash-bms-cell-grid');
   if (!j.online) {
-    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
+    if ($('dash-bms-flow')) $('dash-bms-flow').className = 'status-badge';
     setText('dash-bms-note', j.enabled === false ? 'JK-BMS monitoring is off. Connect a battery on the JK-BMS page.' : 'The JK-BMS is not sending live data.');
     if (grid) grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
     return;
@@ -356,6 +357,20 @@ function renderDashBms(){
     ? j.battery_power
     : ((j.battery_voltage || 0) * (j.battery_current || 0));
   setText('dash-bms-w', Number(packW).toFixed(0));
+  const amps = Number(j.battery_current || 0);
+  setText('dash-bms-amps', amps.toFixed(2));
+  setText('dash-bms-flow-w', Number(packW).toFixed(0));
+  const flow = $('dash-bms-flow');
+  if (amps > 0.2) {
+    setText('dash-bms-flow', 'Charging');
+    if (flow) flow.className = 'status-badge ok';
+  } else if (amps < -0.2) {
+    setText('dash-bms-flow', 'Discharging');
+    if (flow) flow.className = 'status-badge warn';
+  } else {
+    setText('dash-bms-flow', 'Idle');
+    if (flow) flow.className = 'status-badge';
+  }
   setText('dash-bms-avg', Number(j.avg_cell_voltage || 0).toFixed(3));
   setText('dash-bms-delta', Number(j.delta_cell_voltage || 0).toFixed(3));
   setText('dash-bms-min', cells.length ? ((minI + 1) + ' · ' + cells[minI].toFixed(3) + ' V') : '—');
