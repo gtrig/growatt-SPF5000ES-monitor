@@ -342,6 +342,84 @@ int modbus_raw_capture_baud_ex(modbus_client_t *client, uint32_t baud, uint8_t s
     return n;
 }
 
+modbus_result_t modbus_write_holding_register(modbus_client_t *client, uint16_t address, uint16_t value)
+{
+    return modbus_write_single_register(client, address, value);
+}
+
+modbus_result_t modbus_read_input_registers_ex(modbus_client_t *client, uint16_t start, uint16_t count, uint16_t *out)
+{
+    return modbus_read_input_registers(client, start, count, out);
+}
+
+modbus_result_t modbus_read_holding_registers_ex(modbus_client_t *client, uint16_t start, uint16_t count, uint16_t *out)
+{
+    return modbus_read_holding_registers(client, start, count, out);
+}
+
+modbus_result_t modbus_write_multiple_registers(modbus_client_t *client, uint16_t start, uint16_t count, const uint16_t *values)
+{
+    if (count == 1) {
+        return modbus_write_single_register(client, start, values[0]);
+    }
+    // Fall back to sequential single writes (0x06) to avoid 0x10 response parsing complexity
+    modbus_result_t result = MB_OK;
+    for (uint16_t i = 0; i < count; i++) {
+        vTaskDelay(200 / portTICK_PERIOD_MS);
+        modbus_result_t r = modbus_write_single_register(client, start + i, values[i]);
+        if (r != MB_OK) {
+            result = r;
+            break;
+        }
+    }
+    return result;
+}
+
+modbus_result_t modbus_set_output_config(modbus_client_t *client, uint16_t value)
+{
+    return modbus_write_holding_register(client, 1, value);
+}
+
+modbus_result_t modbus_set_charge_config(modbus_client_t *client, uint16_t value)
+{
+    return modbus_write_holding_register(client, 2, value);
+}
+
+modbus_result_t modbus_set_max_charge_current(modbus_client_t *client, uint16_t amps)
+{
+    return modbus_write_holding_register(client, 34, amps);
+}
+
+modbus_result_t modbus_set_bulk_charge_voltage(modbus_client_t *client, uint16_t decivolts)
+{
+    return modbus_write_holding_register(client, 35, decivolts);
+}
+
+modbus_result_t modbus_set_float_charge_voltage(modbus_client_t *client, uint16_t decivolts)
+{
+    return modbus_write_holding_register(client, 36, decivolts);
+}
+
+modbus_result_t modbus_set_bat_low_to_uti_voltage(modbus_client_t *client, uint16_t decivolts)
+{
+    return modbus_write_holding_register(client, 37, decivolts);
+}
+
+modbus_result_t modbus_set_ac_charge_current(modbus_client_t *client, uint16_t amps)
+{
+    return modbus_write_holding_register(client, 38, amps);
+}
+
+modbus_result_t modbus_set_battery_type(modbus_client_t *client, uint16_t type)
+{
+    return modbus_write_holding_register(client, 39, type);
+}
+
+modbus_result_t modbus_set_com_address(modbus_client_t *client, uint16_t addr)
+{
+    return modbus_write_holding_register(client, 30, addr);
+}
+
 int modbus_raw_capture(modbus_client_t *client, uint32_t capture_ms)
 {
     return modbus_raw_capture_ex(client, client->slave_id, 0x04, 0, 1, capture_ms);

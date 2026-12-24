@@ -13,6 +13,10 @@
 #include "growatt_modbus.h"
 #include "web_ui.h"
 #include "tcp_debug.h"
+#include "jk_bms_ble.h"
+#include "mqtt_client_app.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -45,8 +49,11 @@ void poll_once(void)
     uint32_t start_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
     uint32_t last_request_ms = 0;
 
-    /* Input registers 0..44 (45 words, max allowed) */
-    uint16_t input_buf[45];
+    /* Input registers 0..97 in 45-word chunks (0-44, 45-89, 90-97).
+     * The first chunk is the live-verified set; the extra chunks provide
+     * the energy counters (48-63, 64-67, 69-70, 77-78, 81-82, 85-88, 92-95)
+     * used by the growatt/metrics MQTT payload. */
+    uint16_t input_buf[98];
     modbus_result_t r1 = modbus_read_input_registers(&g_state->modbus, 0, 45, input_buf);
     if (r1 == MB_OK) {
         app_state_take_lock();
@@ -58,8 +65,8 @@ void poll_once(void)
         g_state->growatt.poll_count++;
         g_state->growatt.last_error[0] = '\0';
         app_state_give_lock();
-        app_state_log("Input poll OK: status=%s (%u), battery %u.0xV? raw=%u, SOC=%u%%",
-                      growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[17], input_buf[18]);
+        app_state_log("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
+                      growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
     } else {
         app_state_take_lock();
         g_state->growatt.modbus_online = false;
@@ -70,6 +77,27 @@ void poll_once(void)
     }
 
     last_request_ms = start_ms + 1000;
+    /* Second chunk: 45..89 (45 words) */
+    uint16_t input_buf2[45];
+    wait_for_gap(last_request_ms);
+    if (modbus_read_input_registers(&g_state->modbus, 45, 45, input_buf2) == MB_OK) {
+        app_state_take_lock();
+        memcpy(&g_state->growatt.input[45], input_buf2, sizeof(input_buf2));
+        app_state_give_lock();
+    } else {
+        app_state_log("Input chunk 45-89 failed: %s", g_state->modbus.last_error);
+    }
+    last_request_ms = xTaskGetTickCount() * portTICK_PERIOD_MS + 1000;
+    /* Third chunk: 90..97 (8 words) */
+    uint16_t input_buf3[8];
+    wait_for_gap(last_request_ms);
+    if (modbus_read_input_registers(&g_state->modbus, 90, 8, input_buf3) == MB_OK) {
+        app_state_take_lock();
+        memcpy(&g_state->growatt.input[90], input_buf3, sizeof(input_buf3));
+        app_state_give_lock();
+    } else {
+        app_state_log("Input chunk 90-97 failed: %s", g_state->modbus.last_error);
+    }
 
     /* Holding registers 0..44 */
     wait_for_gap(last_request_ms);
@@ -86,6 +114,12 @@ void poll_once(void)
     } else {
         app_state_log("Holding poll failed: %s", g_state->modbus.last_error);
     }
+
+    if (g_state && g_state->mqtt_client.connected) {
+        mqtt_client_publish_status(&g_state->mqtt_client);
+        mqtt_client_publish_holding(&g_state->mqtt_client);
+        mqtt_client_publish_jk_bms(&g_state->mqtt_client);
+    }
 }
 
 static void polling_task(void *arg)
@@ -101,7 +135,7 @@ static void polling_task(void *arg)
             s_poll_requested = false;
             continue;
         }
-        vTaskDelay(POLL_INTERVAL_MS / portTICK_PERIOD_MS);
+        vTaskDelay((g_state && g_state->poll_interval_ms > 0 ? g_state->poll_interval_ms : POLL_INTERVAL_MS) / portTICK_PERIOD_MS);
     }
 }
 
@@ -137,29 +171,26 @@ static void init_wifi_ap(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     esp_netif_create_default_wifi_ap();
 
-    wifi_config_t wifi_ap_config = {
-        .ap = {
-            .ssid = AP_SSID,
-            .ssid_len = strlen(AP_SSID),
-            .channel = AP_CHANNEL,
-            .password = AP_PASSWORD,
-            .authmode = WIFI_AUTH_WPA2_PSK,
-            .max_connection = AP_MAX_STA,
-            .beacon_interval = 100,
-            .csa_count = 3,
-            .dtim_period = 1,
-            .pmf_cfg = {
-                .required = false,
-            },
-            .bss_max_idle_cfg = {
-                .period = 0, /* disable idle disassociation */
-                .protected_keep_alive = false,
-            },
-        },
-    };
+    /* Use persisted Wi-Fi settings (settings_load() in app_state_init),
+     * falling back to config.h defaults. */
+    char ssid_buf[32] = AP_SSID;
+    char password_buf[32] = AP_PASSWORD;
+    if (g_state && g_state->wifi_ssid[0]) strncpy(ssid_buf, g_state->wifi_ssid, sizeof(ssid_buf) - 1);
+    if (g_state && g_state->wifi_password[0]) strncpy(password_buf, g_state->wifi_password, sizeof(password_buf) - 1);
+    int channel = (g_state && g_state->wifi_channel > 0) ? g_state->wifi_channel : AP_CHANNEL;
+    int max_sta = (g_state && g_state->wifi_max_sta > 0) ? g_state->wifi_max_sta : AP_MAX_STA;
+    wifi_config_t wifi_ap_config = {0};
+    memcpy(wifi_ap_config.ap.ssid, ssid_buf, sizeof(wifi_ap_config.ap.ssid) - 1);
+    wifi_ap_config.ap.ssid[sizeof(wifi_ap_config.ap.ssid) - 1] = '\0';
+    wifi_ap_config.ap.ssid_len = strlen(ssid_buf);
+    wifi_ap_config.ap.channel = channel;
+    memcpy(wifi_ap_config.ap.password, password_buf, sizeof(wifi_ap_config.ap.password) - 1);
+    wifi_ap_config.ap.password[sizeof(wifi_ap_config.ap.password) - 1] = '\0';
+    wifi_ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    wifi_ap_config.ap.max_connection = max_sta;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_ap_config));
     ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_LOGI(TAG, "SoftAP '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+    ESP_LOGI(TAG, "SoftAP '%s' ready at 192.168.4.1 (password: %s)", ssid_buf, password_buf);
 }
 
 void app_main(void)
@@ -188,6 +219,21 @@ void app_main(void)
     tcp_debug_start();
 
     xTaskCreate(polling_task, "polling", 4096, NULL, 10, NULL);
+
+    // JK-BMS BLE (Bluetooth only, syssi/esphome-jk-bms protocol)
+    // NimBLE host task runs nimble_port_run(); jk_bms_ble_task does scan / re-request.
+    nimble_port_init();
+    nimble_port_freertos_init(jk_bms_host_task);
+    xTaskCreate(jk_bms_ble_task, "jk_bms_ble", 4096, &g_state->jk_bms, 8, NULL);
+
+    // MQTT client: auto-start on boot if persisted enabled (settings_load in
+    // app_state_init). mqtt_client_init is done there; start is non-blocking.
+    if (g_state && g_state->mqtt_enabled && g_state->mqtt_host[0]) {
+        mqtt_client_init(&g_state->mqtt_client);
+        if (mqtt_client_start(&g_state->mqtt_client) != ESP_OK) {
+            app_state_log("MQTT auto-start failed, will retry via /mqtt_connect");
+        }
+    }
 
     while (true) {
         vTaskDelay(1000 / portTICK_PERIOD_MS);

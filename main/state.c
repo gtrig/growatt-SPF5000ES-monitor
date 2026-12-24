@@ -1,4 +1,5 @@
 #include "state.h"
+#include "settings.h"
 #include "config.h"
 #include "tcp_debug.h"
 #include "esp_log.h"
@@ -17,12 +18,14 @@ app_state_t *g_state = &s_state;
 void polling_start(void)
 {
     s_polling_enabled = true;
+    settings_save_polling();
     app_state_log("Polling started");
 }
 
 void polling_stop(void)
 {
     s_polling_enabled = false;
+    settings_save_polling();
     app_state_log("Polling stopped");
 }
 
@@ -43,6 +46,24 @@ void app_state_init(void)
     memset(&s_state, 0, sizeof(s_state));
     growatt_state_init(&s_state.growatt);
     modbus_client_init(&s_state.modbus, MODBUS_SLAVE_ID, MODBUS_UART_NUM);
+    jk_bms_ble_init(&s_state.jk_bms);
+    strncpy(s_state.mqtt_host, "192.168.4.2", sizeof(s_state.mqtt_host) - 1);
+    strncpy(s_state.mqtt_user, "growatt", sizeof(s_state.mqtt_user) - 1);
+    strncpy(s_state.mqtt_password, "test1234", sizeof(s_state.mqtt_password) - 1);
+    strncpy(s_state.mqtt_topic, "growatt", sizeof(s_state.mqtt_topic) - 1);
+    strncpy(s_state.jk_bms_topic, "jk-bms", sizeof(s_state.jk_bms_topic) - 1);
+    strncpy(s_state.wifi_ssid, AP_SSID, sizeof(s_state.wifi_ssid) - 1);
+    strncpy(s_state.wifi_password, AP_PASSWORD, sizeof(s_state.wifi_password) - 1);
+    s_state.wifi_channel = AP_CHANNEL;
+    s_state.wifi_max_sta = AP_MAX_STA;
+    s_state.wifi_enabled = true;
+    s_state.poll_interval_ms = POLL_INTERVAL_MS;
+    s_state.mqtt_enabled = false;
+    s_state.mqtt_connected = false;
+    mqtt_client_init(&s_state.mqtt_client);
+    /* Load persisted settings (NVS) over defaults; this restores Wi-Fi,
+     * MQTT, JK-BMS MAC and polling state after reboot / power loss. */
+    settings_load();
     s_state.mutex = xSemaphoreCreateMutex();
     s_state.log_head = 0;
     s_state.log_count = 0;

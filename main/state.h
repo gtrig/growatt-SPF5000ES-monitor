@@ -1,6 +1,9 @@
 #pragma once
 #include "growatt_decode.h"
 #include "growatt_modbus.h"
+#include "jk_bms_ble.h"
+#include "mqtt_client_app.h"
+#include "settings.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -13,6 +16,23 @@ typedef struct {
     char log_lines[MAX_LOG_LINES][128];
     int log_head;
     int log_count;
+    jk_bms_ble_t jk_bms;
+    mqtt_client_t mqtt_client;
+    char mqtt_host[64];
+    char mqtt_user[32];
+    char mqtt_password[32];
+    char mqtt_topic[64];        /* Growatt topic prefix (default "growatt") */
+    char jk_bms_topic[64];      /* JK-BMS topic prefix (default "jk-bms") */
+    bool mqtt_enabled;
+    bool mqtt_connected;
+    /* Persistent Wi-Fi AP settings (defaults from config.h) */
+    char wifi_ssid[64];
+    char wifi_password[32];
+    int wifi_channel;
+    int wifi_max_sta;
+    bool wifi_enabled;
+    /* Poll interval (persisted, default POLL_INTERVAL_MS) */
+    uint32_t poll_interval_ms;
 } app_state_t;
 
 extern app_state_t *g_state;

@@ -35,7 +35,7 @@ const char *growatt_system_status_text(uint16_t status)
 
 float growatt_input_value_u16_scaled(const growatt_state_t *state, uint16_t index, float scale)
 {
-    if (index < 45 && state->input_valid) {
+    if (index < 128 && state->input_valid) {
         return (float)state->input[index] * scale;
     }
     return 0.0f;
@@ -43,7 +43,7 @@ float growatt_input_value_u16_scaled(const growatt_state_t *state, uint16_t inde
 
 uint32_t growatt_input_u32(const growatt_state_t *state, uint16_t hi_index)
 {
-    if (hi_index < 44 && state->input_valid) {
+    if (hi_index < 127 && state->input_valid) {
         return ((uint32_t)state->input[hi_index] << 16) | state->input[hi_index + 1];
     }
     return 0;

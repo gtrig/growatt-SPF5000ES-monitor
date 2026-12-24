@@ -1,0 +1,54 @@
+# JK-BMS — Bluetooth only
+
+JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
+
+## Protocol (syssi/esphome-jk-bms)
+
+- BLE service `0xFFE0`, characteristic `0xFFE1` (write handle `0x03`,
+  notify handle `0x05`).
+- Command header: `AA 55 90 EB`, response header: `55 AA EB 90`.
+- 20-byte commands, 300-byte response frames.
+- CRC = sum8 of all bytes except the CRC byte.
+- Commands: `0x96` settings, `0x97` device info, `0x02` cell info (auto-stream).
+
+## Implementation
+
+`main/jk_bms_ble.c/.h`:
+
+- `jk_bms_host_task()` — runs `nimble_port_run()` (registered via
+  `nimble_port_freertos_init`).
+- `jk_bms_ble_task()` — scan / re-request every 5 s if connected but stale.
+- Scan: `ble_gap_disc` with `BLE_HS_FOREVER`, passive, filter duplicates;
+  on `BLE_GAP_EVENT_DISC`, if advertised UUID16 `0xFFE0` matches,
+  cancel scan and `ble_gap_connect`.
+- On connect: `ble_gattc_disc_svc_by_uuid(0xFFE0)` ->
+  `ble_gattc_disc_all_chrs` -> `ble_gattc_disc_all_dscs` (CCCD `0x29CC`)
+  -> enable notify, then request `0x96` + `0x97`.
+- Notify (`BLE_GAP_EVENT_NOTIFY_RX`): `ble_hs_mbuf_to_flat` into a
+  300-byte frame; validate header + CRC, then parse:
+  - `0x01` settings: max charge/discharge current, cell UVP/OVP, cell
+    count, nominal capacity
+  - `0x02` cell info: cell voltages (0.001 V, offsets 6-69), avg/delta,
+    cell resistances, mos temp, battery voltage/current, errors,
+    balancing, SOC, remaining/nominal capacity, cycle count, SOH,
+    charge/discharge MOSFETs
+  - `0x03` device info: name, HW, SW version
+
+Parsing offsets in the current code are unverified against the
+syssi docs — re-verify before relying on settings/device fields.
+
+## Configuration
+
+- MAC persisted in NVS `settings` (`jk_bms_mac`, `jk_bms_enabled`).
+  `jk_bms_ble_connect_by_mac()` parses `AA:BB:CC:DD:EE:FF`, persists,
+  and connects.
+- HTTP: `POST /jk_bms_connect?mac=AA:BB:CC:DD:EE:FF`, `GET /jk_bms`
+  (JSON: connected, online, mac, name, hw, sw, cell_count, soc,
+  battery voltage/current, avg/delta, mos_temp, errors, charge/discharge,
+  max charge/discharge, uvp/ovp, nominal capacity, last_update_ms).
+
+## Config
+
+`CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
+`CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y` in
+`sdkconfig.defaults`. `REQUIRES bt mqtt` in `main/CMakeLists.txt`.

@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<!-- ESPGrowatt — DASHBOARD DESIGN MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
+     Updated: 2026-12-24
+     Status: DESIGN ONLY. Do not replace main/web_ui.c yet. Open in any browser.
+     No backend: all data below is simulated client-side (mock fetch to
+     /status.json, /jk_bms, /mqtt_status) to preview layout, colour and
+     behaviour before firmware changes are made.
+     This file is self-contained (HTML/CSS/JS, no external assets).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark only">
+<title>ESPGrowatt — Dashboard Design Mockup (2026-12-24)</title>
+<style>
+:root{
+  /* Palette — design token source of truth (preserved from previous mockup) */
+  --bg:#0b0f14; --bg2:#121a22; --card:#161e28; --card2:#1c2634;
+  --border:#33404e; --border-strong:#4a5a66;
+  --text:#e6eef2; --muted:#93a5b1; --dim:#6b7c86;
+  --accent:#ffcc00; --accent-dark:#ffe680;
+  --ok:#4caf50; --bad:#f44336; --warn:#ff9800; --info:#2196f3;
+  --pv:#ffb74d; --out:#4caf50; --batt:#00d2aa; --grid:#2196f3; --temp:#ff7043;
+  --radius:12px; --gap:16px; --font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
+  font-size:16px;line-height:1.5;padding-bottom:24px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+h1,h2,h3{margin:0.6em 0 0.4em;line-height:1.2}
+h1{font-size:1.9rem} h2{font-size:1.35rem} h3{font-size:1.05rem}
+p{margin:0.5em 0}
+code,pre{font-family:var(--mono);font-size:0.85em}
+pre{background:var(--card);border:1px solid var(--border);border-radius:8px;
+  padding:10px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+pre.mini{font-size:0.75em}
+.muted{color:var(--muted)} .dim{color:var(--dim)} .small{font-size:.85em}
+.ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .info{color:var(--info)}
+.accent{color:var(--accent)}
+.verify{color:var(--warn);font-weight:700;font-size:.85em}
+.verify-badge{display:inline-block;border:1px solid var(--warn);color:var(--warn);
+  border-radius:999px;padding:1px 8px;font-size:.75rem;font-weight:700;letter-spacing:.05em}
+
+/* Header / status banner */
+.header{position:sticky;top:0;z-index:10;background:var(--bg2);border-bottom:1px solid var(--border);
+  padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.header .logo{font-weight:700;color:var(--accent);font-size:1.1rem}
+.header nav{display:flex;flex-wrap:wrap;gap:8px}
+.header nav a{padding:6px 10px;border-radius:6px}
+.header nav a:hover{background:var(--card)}
+.badge{border:1px solid var(--warn);color:var(--warn);border-radius:999px;
+  padding:2px 10px;font-size:.75rem;font-weight:700;letter-spacing:.05em}
+.badge.live{border-color:var(--ok);color:var(--ok)}
+.badge.mock{border-color:var(--accent);color:var(--accent)}
+.banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:12px 16px;margin:16px 0}
+.banner.online{border-color:var(--ok)} .banner.offline{border-color:var(--bad)}
+.banner .dot{width:12px;height:12px;border-radius:50%;background:var(--bad);flex:none}
+.banner .dot.online{background:var(--ok);box-shadow:0 0 0 4px rgba(76,175,80,.25)}
+.banner .pill{display:flex;gap:8px;align-items:center;border:1px solid var(--border);
+  border-radius:8px;padding:6px 10px;background:var(--bg)}
+.banner .pill b{font-variant-numeric:tabular-nums}
+.banner .pill.warn{border-color:var(--warn)} .banner .pill.bad{border-color:var(--bad)}
+.banner .pill.ok{border-color:var(--ok)}
+
+/* Layout */
+.container{max-width:1200px;margin:0 auto;padding:0 16px}
+.section{margin:24px 0}
+.grid{display:grid;gap:var(--gap);grid-template-columns:1fr}
+@media(min-width:640px){ .grid.metrics{grid-template-columns:repeat(2,1fr)} .grid.two{grid-template-columns:repeat(2,1fr)} }
+@media(min-width:1024px){ .grid.metrics{grid-template-columns:repeat(3,1fr)} .grid.two{grid-template-columns:repeat(2,1fr)} }
+@media(min-width:1280px){ .grid.metrics{grid-template-columns:repeat(4,1fr)} }
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:16px;overflow:hidden}
+.card h3{margin-top:0}
+.metric{position:relative}
+.metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.metric .value{font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums}
+.metric .unit{font-size:1rem;color:var(--muted)}
+.metric .sub{font-size:.85rem;color:var(--muted)}
+.metric .trend{font-size:.85rem}
+.metric .spark{width:100%;height:48px;margin-top:8px}
+.metric .spark path{fill:none;stroke-width:2}
+.metric .spark .area{fill:currentColor;opacity:.18;stroke:none}
+.metric.metric-pv{border-top:3px solid var(--pv)}
+.metric.metric-out{border-top:3px solid var(--out)}
+.metric.metric-batt{border-top:3px solid var(--batt)}
+.metric.metric-grid{border-top:3px solid var(--grid)}
+.metric.metric-temp{border-top:3px solid var(--temp)}
+.metric.metric-status{border-top:3px solid var(--accent)}
+.batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)}
+.batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round}
+.batt-gauge .track{stroke:var(--card2)}
+.batt-gauge .fill{stroke:var(--batt)}
+.batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
+.status-badge{display:inline-block;padding:4px 12px;border-radius:999px;
+  background:var(--card2);color:var(--text);font-weight:700}
+.status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)}
+.status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)}
+.status-badge.warn{background:rgba(255,152,0,.15);color:var(--warn)}
+.status-badge.info{background:rgba(33,150,243,.15);color:var(--info)}
+
+/* Controls / buttons / forms */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:10px 16px;border:1px solid var(--border);background:var(--card2);
+  color:var(--text);border-radius:8px;cursor:pointer;font-family:inherit;font-size:1rem;
+  font-weight:600;min-height:44px}
+.btn:hover{border-color:var(--border-strong);background:#222d3a}
+.btn.primary{background:var(--accent);color:#111;border-color:var(--accent)}
+.btn.danger{background:rgba(244,67,54,.15);color:var(--bad);border-color:var(--bad)}
+.btn.success{background:rgba(76,175,80,.15);color:var(--ok);border-color:var(--ok)}
+.btn.disabled{opacity:.5;cursor:not-allowed}
+.btn-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn-row .btn{flex:1 1 auto;min-width:120px}
+@media(min-width:640px){ .btn-row .btn{min-width:0;flex:0 1 auto} }
+input,select{padding:8px 10px;border:1px solid var(--border);background:var(--bg);
+  color:var(--text);border-radius:8px;font-family:inherit;min-height:44px}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+label{display:flex;flex-direction:column;gap:6px;font-size:.9rem;color:var(--muted)}
+label input{width:100%}
+.switch{position:relative;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch .track{width:48px;height:24px;border-radius:24px;background:var(--card2);
+  border:1px solid var(--border);position:relative;transition:.2s}
+.switch .track::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;
+  border-radius:50%;background:var(--muted);transition:.2s}
+.switch input:checked + .track{background:var(--ok)}
+.switch input:checked + .track::after{left:26px;background:#fff}
+.mqtt-form,.wifi-form,.jk-form{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:640px){ .mqtt-form,.wifi-form,.jk-form{grid-template-columns:repeat(2,1fr)} }
+@media(min-width:1024px){ .mqtt-form,.wifi-form,.jk-form{grid-template-columns:repeat(3,1fr)} }
+.mqtt-form .full,.wifi-form .full,.jk-form .full{grid-column:1 / -1}
+fieldset{border:1px dashed var(--border);border-radius:8px;padding:14px}
+legend{font-weight:700;color:var(--accent);padding:0 8px}
+
+/* Tables */
+table{border-collapse:separate;border-spacing:0;width:100%}
+th,td{border-bottom:1px solid var(--border);padding:8px 12px;text-align:left}
+th{background:var(--card2);color:var(--muted);font-size:.85rem;text-transform:uppercase;letter-spacing:.05em}
+tbody tr:hover{background:var(--card2)}
+tbody tr:nth-child(even){background:rgba(255,255,255,.02)}
+.mono{font-family:var(--mono)}
+.highlight{color:var(--accent);font-weight:700}
+table.register-table th{position:sticky;top:0}
+@media(max-width:639px){
+  .register-table th:nth-child(4), .register-table td:nth-child(4){display:none}
+  .register-table th:nth-child(5), .register-table td:nth-child(5){display:none}
+}
+.tabbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tabbar button{padding:8px 14px;border-radius:8px;background:transparent;
+  color:var(--muted);border:1px solid transparent;font-weight:600;cursor:pointer}
+.tabbar button.active{background:var(--card2);color:var(--text);border-color:var(--border)}
+.search{width:100%;max-width:360px}
+
+/* Diagnostics / design notes */
+.diag-grid{display:grid;gap:var(--gap);grid-template-columns:1fr}
+@media(min-width:1024px){ .diag-grid{grid-template-columns:repeat(2,1fr)} }
+.log-stream{height:180px;overflow:auto;background:#0a0d12;border:1px solid var(--border);
+  border-radius:8px;padding:10px;font-family:var(--mono);font-size:.8rem;white-space:pre}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.swatches span{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--border);
+  border-radius:8px;padding:6px 10px;font-size:.85rem}
+.swatches i{width:16px;height:16px;border-radius:4px;display:inline-block}
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;
+  align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:20px;max-width:420px;width:100%}
+.modal h3{margin-top:0}
+.note{border-left:4px solid var(--accent);padding-left:12px;color:var(--muted)}
+.note.warn{border-left-color:var(--warn)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px}
+.kv dt{color:var(--muted);font-weight:600}
+.kv dd{margin:0}
+.topic-list li{margin:4px 0}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--border);padding:16px}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <span class="logo">⚡ ESPGrowatt</span>
+  <strong>Growatt SPF5000ES · ESP32-S3 · ESP-IDF · UART1 TX 17 / RX 18 · 9600 8N1 · slave 1 · CRC-16 · ≥900 ms gap · max 45 words</strong>
+  <span class="badge mock">DESIGN MOCKUP — MOCK DATA · 2026-12-24</span>
+  <nav>
+    <a href="#status">Status</a> <a href="#metrics">Metrics</a> <a href="#registers">Registers</a>
+    <a href="#controls">Controls</a> <a href="#mqtt">MQTT</a> <a href="#wifi-jk">Wi-Fi / JK-BMS</a>
+    <a href="#diagnostics">Diagnostics</a> <a href="#notes">Design notes</a>
+  </nav>
+</header>
+
+<div class="container">
+  <h1>Dashboard Design Mockup — for approval before implementation</h1>
+  <p class="muted">Self-contained static HTML. <strong>No backend is called</strong>; every value is
+  simulated client-side via mock <code>fetch</code> to <code>GET /status.json</code>,
+  <code>GET /jk_bms</code> and <code>GET /mqtt_status</code> (preview only) to preview layout,
+  density, and controls. Nothing here changes firmware. This is <em>not</em> live firmware —
+  open in any browser.</p>
+</div>
+
+<!-- 2. STATUS BANNER (first) -->
+<section id="status" class="container">
+  <h2>1. Status banner</h2>
+  <div class="banner offline" id="banner">
+    <span class="dot" id="banner-dot"></span>
+    <strong id="banner-title">Modbus: OFFLINE · Polling: STOPPED</strong>
+    <span class="pill">Polls <b id="stat-polls">0</b></span>
+    <span class="pill warn">Failures <b id="stat-failures">0</b></span>
+    <span class="pill">Last poll <b id="stat-last-poll">—</b></span>
+    <span class="pill">Uptime <b id="stat-uptime">0 s</b></span>
+    <span class="pill">Input <b id="stat-chunks">0–44 / 45–89 / 90–97</b></span>
+    <span class="pill">AP <b>ESPGrowatt-Test · 192.168.4.1</b></span>
+    <span class="pill ok" id="mqtt-pill">MQTT: <b id="mqtt-status">NOT CONFIGURED</b></span>
+    <span class="pill">JK-BMS: <b id="jk-status">OFFLINE</b></span>
+  </div>
+  <p class="muted small">Mock preview: status toggles as the simulated poller runs every 2 s.
+  In production this banner is driven by <code>GET /status.json</code> every 2 s.
+  The poller cycles input 0–44, 45–89, 90–97 (max 45 words/request, ≥900 ms gap) and holding 0–44.</p>
+</section>
+
+<!-- 3. METRIC CARDS -->
+<section id="metrics" class="container">
+  <h2>2. Live Metrics</h2>
+  <p class="muted small">Cards update every 2 s from mock data in this file; in production from
+  <code>/status.json</code>. Sparklines are SVG placeholders drawn from the same mock series.
+  U32 power/energy pairs are marked <span class="verify">verify</span> — not guessed.</p>
+
+  <div class="grid metrics">
+    <div class="card metric metric-status">
+      <div class="label">System Status · input 0</div>
+      <div class="value"><span class="status-badge info" id="m-status">PV Charging</span></div>
+      <div class="sub">Code <span id="m-status-code">5</span> · Holding 0: <span id="m-holding0">0x0000</span> (enable)</div>
+      <div class="sub">MQTT <code>growatt/status</code>: <span id="m-mqtt-status">Success reading modbus</span></div>
+    </div>
+    <div class="card metric metric-pv">
+      <div class="label">PV1 Voltage · input 1 · Ppv1 · input 3</div>
+      <div class="value"><span id="m-pv-v">38.5</span> <span class="unit">V</span></div>
+      <div class="sub">PV power H <span id="m-pv-w-h">—</span> · L <span id="m-pv-w-l">—</span> <span class="unit">W</span> <span class="warn">(verify U32 / H-L pair)</span></div>
+      <svg class="spark" viewBox="0 0 240 48" id="spark-pv" preserveAspectRatio="none"><path class="area" id="spark-pv-area"></path><path id="spark-pv-line" stroke="#ffb74d"></path></svg>
+    </div>
+    <div class="card metric metric-out">
+      <div class="label">Output Voltage / Frequency · 22 / 23 · OP_Watt · 9</div>
+      <div class="value"><span id="m-out-v">220.0</span> <span class="unit">V</span> · <span id="m-out-f">50.00</span> <span class="unit">Hz</span></div>
+      <div class="sub">Output power H <span id="m-out-w-h">—</span> · L <span id="m-out-w-l">—</span> <span class="unit">W</span> <span class="warn">(verify)</span></div>
+      <svg class="spark" viewBox="0 0 240 48" id="spark-out" preserveAspectRatio="none"><path class="area" id="spark-out-area"></path><path id="spark-out-line" stroke="#4caf50"></path></svg>
+    </div>
+    <div class="card metric metric-batt">
+      <div class="label">Battery · 17 / 18 · Bat_Watt · 77</div>
+      <div class="value"><span id="m-batt-v">24.83</span> <span class="unit">V</span></div>
+      <div class="sub">SOC <span id="m-soc">72</span>% · <span id="m-batt-type">Lithium</span> (holding 39) · Bat_Watt H/L <span id="m-bat-w">—</span> <span class="warn">(verify)</span></div>
+      <svg class="batt-gauge" viewBox="0 0 110 110">
+        <circle class="track" cx="55" cy="55" r="42"></circle>
+        <circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle>
+        <text class="txt" x="55" y="55" text-anchor="middle" id="batt-gauge-text">72%</text>
+      </svg>
+    </div>
+    <div class="card metric metric-grid">
+      <div class="label">Grid / Bus Voltage · input 20 · Line Freq · 21 · ACChr · 13</div>
+      <div class="value"><span id="m-grid-v">230.1</span> <span class="unit">V</span></div>
+      <div class="sub">AC charge H <span id="m-ac-w-h">—</span> · L <span id="m-ac-w-l">—</span> <span class="unit">W</span> <span class="warn">(verify)</span></div>
+      <svg class="spark" viewBox="0 0 240 48" id="spark-grid" preserveAspectRatio="none"><path class="area" id="spark-grid-area"></path><path id="spark-grid-line" stroke="#2196f3"></path></svg>
+    </div>
+    <div class="card metric metric-temp">
+      <div class="label">Inverter Temperature · input 25 · DcDc · 26 · Buck1_NTC · 27</div>
+      <div class="value"><span id="m-temp">32.5</span> <span class="unit">°C</span></div>
+      <div class="sub">Status <span class="ok">Normal</span> · Threshold 45 °C (mock warning)</div>
+      <svg class="spark" viewBox="0 0 240 48" id="spark-temp" preserveAspectRatio="none"><path class="area" id="spark-temp-area"></path><path id="spark-temp-line" stroke="#ff7043"></path></svg>
+    </div>
+    <div class="card metric">
+      <div class="label">Output Config · holding 1 · Charge Config · holding 2</div>
+      <div class="value"><span id="m-output-config">PV First</span></div>
+      <div class="sub">Holding 2: <span id="m-charge-config">PV Only</span> · Holding 30: <span id="m-com-addr">1</span> · Holding 34: <span id="m-max-charge">1500</span> · Holding 35/36: <span id="m-bulk-float">560/560</span></div>
+    </div>
+    <div class="card metric">
+      <div class="label">U32 pairs · 3-4, 9-10, 11-12, 48-49, 50-51 … (verify)</div>
+      <div class="value"><span id="m-u32-sample">—</span></div>
+      <div class="sub">U32 = (input[hi] &lt;&lt; 16) | input[hi+1]. Not decoded until verified on hardware. <span class="verify">verify</span></div>
+      <table style="margin-top:8px">
+        <tr><th>Pair</th><th>Raw H / L</th><th>U32</th></tr>
+        <tr><td>PV1 power (3/4)</td><td id="u32-3">—</td><td id="u32-3v">—</td></tr>
+        <tr><td>Output power (9/10)</td><td id="u32-9">—</td><td id="u32-9v">—</td></tr>
+        <tr><td>Epv1 today (48/49)</td><td id="u32-48">—</td><td id="u32-48v">—</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 4. REGISTER TABLES -->
+<section id="registers" class="container">
+  <h2>3. Register Tables — raw vs decoded</h2>
+  <p class="muted small">Search filters by index, raw value, or decoded name. “Show decoded” toggles
+  the decoded columns. Tables render from the same mock <code>input[98]</code> / <code>holding[45]</code>
+  arrays as the cards. Input is polled in 45-word chunks: 0–44, 45–89, 90–97.</p>
+  <div class="card">
+    <div class="tabbar" role="tablist" aria-label="Register type">
+      <button class="tab active" data-tab="input">Input 0–97</button>
+      <button class="tab" data-tab="holding">Holding 0–44</button>
+      <label style="flex:1 1 auto;min-width:240px">Search
+        <input type="search" id="register-search" placeholder="e.g. 17, battery, 2300, verify">
+      </label>
+      <button class="btn" id="btn-decoded" aria-pressed="true">Show decoded: on</button>
+      <button class="btn" id="btn-export-input">Export input CSV</button>
+      <button class="btn" id="btn-export-holding">Export holding CSV</button>
+    </div>
+    <table class="register-table" id="register-table">
+      <thead><tr><th>Index</th><th>Chunk</th><th>Raw</th><th>Decoded</th><th>Unit</th><th>Name</th><th>Flag</th></tr></thead>
+      <tbody id="register-tbody"></tbody>
+    </table>
+    <p class="small muted" id="register-count">98 rows</p>
+  </div>
+</section>
+
+<!-- 5. CONTROLS -->
+<section id="controls" class="container">
+  <h2>4. Controls</h2>
+  <div class="card">
+    <div class="btn-row">
+      <button class="btn primary" id="btn-poll-now">Poll Now</button>
+      <button class="btn success" id="btn-start">Start Polling</button>
+      <button class="btn" id="btn-stop">Stop Polling</button>
+      <label style="flex:0 1 auto">Poll interval (persisted, NVS <code>poll_interval_ms</code>)
+        <select id="poll-interval" style="min-height:44px">
+          <option value="2000">2 s</option>
+          <option value="5000" selected>5 s (default)</option>
+          <option value="10000">10 s</option>
+        </select>
+      </label>
+    </div>
+    <p class="muted small">Interval select is mock-only in this file: current firmware has no HTTP
+    endpoint to set it (see Design notes — <span class="verify">NOT IMPLEMENTED YET</span>).
+    <code>POST /poll</code>, <code>POST /poll_start</code>, <code>POST /poll_stop</code> map to
+    <code>polling_request_once()</code> / <code>polling_start()</code> / <code>polling_stop()</code>.</p>
+
+    <div class="btn-row" style="margin-top:12px">
+      <button class="btn danger" id="btn-toggle" disabled>Toggle Output (holding 0) — disabled</button>
+      <button class="btn" id="btn-preview-toggle">Preview disabled confirm</button>
+      <button class="btn" id="btn-reset">Reset ESP</button>
+    </div>
+    <p class="note small" style="margin-top:8px">Toggle is <strong>disabled</strong> because
+    <code>ENABLE_WRITE_TEST=0</code> in <code>config.h</code>. Enabling it requires a confirm modal
+    and a hardware write test. The mockup shows the guard — “Preview disabled confirm” opens the
+    modal without writing anything.</p>
+    <p class="small muted">Also disabled: <code>POST /write</code> (holding writes) unless
+    <code>ENABLE_WRITE_TEST</code> is on. Mockup does not call it.</p>
+
+    <h3>OTA firmware upload</h3>
+    <form id="ota-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <input type="file" id="ota-file" accept=".bin" style="flex:1 1 auto;min-width:240px">
+      <button type="submit" class="btn">Upload Firmware</button>
+      <span id="ota-status" class="muted">Ready. Device will reboot after upload.</span>
+    </form>
+    <div id="ota-progress" style="height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin-top:8px">
+      <div id="ota-fill" style="height:100%;width:0;background:var(--accent)"></div>
+    </div>
+    <p class="small muted">Maps to <code>POST /ota</code> in <code>web_ui.c</code> (stops polling,
+    writes OTA partition, reboots). <code>GET /version</code> → <button class="btn" id="btn-version" style="padding:4px 10px">Fetch version</button> <span id="version-status" class="muted">—</span></p>
+  </div>
+</section>
+
+<!-- 6. MQTT -->
+<section id="mqtt" class="container">
+  <h2>5. MQTT — broker config, topic prefixes, publish preview</h2>
+  <p class="muted">Live broker in the field: <code>192.168.8.200:1883</code>. Topic prefixes are
+  <strong>configurable</strong> for multiple devices: <code>growatt_topic</code> (default
+  <code>growatt</code>) and <code>jk_topic</code> (default <code>jk-bms</code>).
+  All fields below are mock-only; saving calls the existing <code>POST /mqtt_config</code>,
+  <code>POST /mqtt_connect</code> / <code>POST /mqtt_disconnect</code> and <code>GET /mqtt_status</code>
+  in preview (logged, not really connected).</p>
+
+  <div class="card">
+    <h3>Broker / topic config</h3>
+    <div class="btn-row">
+      <button class="btn primary" id="btn-mqtt-save">Save config</button>
+      <button class="btn" id="btn-mqtt-connect">Connect</button>
+      <button class="btn" id="btn-mqtt-disconnect" disabled>Disconnect</button>
+      <button class="btn" id="btn-mqtt-refresh">Refresh status</button>
+      <span class="pill" id="mqtt-card-status">MQTT: <b>NOT CONFIGURED</b></span>
+    </div>
+    <form class="mqtt-form" id="mqtt-form" style="margin-top:16px">
+      <label>Broker host <input id="mqtt-host" value="192.168.8.200" placeholder="broker.example.com"></label>
+      <label>Port <input id="mqtt-port" type="number" value="1883" min="1" max="65535"></label>
+      <label>Username <input id="mqtt-user" value="growatt" autocomplete="off"></label>
+      <label>Password <input id="mqtt-pass" type="password" value="test1234" autocomplete="off"></label>
+      <label>Growatt topic prefix (<code>growatt_topic</code>)
+        <input id="mqtt-topic" value="growatt"></label>
+      <label>JK-BMS topic prefix (<code>jk_topic</code>)
+        <input id="mqtt-jk-topic" value="jk-bms"></label>
+      <label>Legacy alias (<code>topic</code> → growatt_topic)
+        <input id="mqtt-topic-legacy" value="growatt" disabled></label>
+      <label class="full">Use TLS <input type="checkbox" id="mqtt-tls"></label>
+      <label class="full">Publish interval <select id="mqtt-interval"><option value="5000" selected>5 s</option><option value="2000">2 s</option><option value="10000">10 s</option></select></label>
+    </form>
+    <p class="small muted">In <code>web_ui.c</code> <code>POST /mqtt_config</code> accepts
+    <code>host, port, user, password, growatt_topic, jk_topic</code> (also <code>topic</code> and
+    <code>jk_bms_topic</code> as aliases). The mockup updates the preview below live.</p>
+
+    <h3>Topics that will be published (preview)</h3>
+    <div id="topic-preview">
+      <h4>Growatt (<code>growatt_topic</code>)</h4>
+      <ul class="topic-list" id="growatt-topics">
+        <li><code id="tp-status">growatt/status</code> — text: <code id="tp-status-text">Success reading modbus</code> / <code>Trying to read MODBUS</code></li>
+        <li><code id="tp-metrics">growatt/metrics</code> — JSON (preview below)</li>
+        <li><code id="tp-holding">growatt/holding</code> · <code id="tp-controls">growatt/controls</code> · <code id="tp-jkbms">growatt/jk_bms</code></li>
+        <li><code id="tp-cmd">growatt/command/#</code> — subscribed</li>
+      </ul>
+      <h4>JK-BMS (<code>jk_topic</code>)</h4>
+      <ul class="topic-list" id="jk-topics">
+        <li><code id="tp-jk-status">jk-bms/status</code> — <code>online</code> (retained)</li>
+        <li><code>jk-bms/binary_sensor/jk-bms_charging/state</code>, <code>…/discharging/state</code>, <code>…/balancing/state</code>, <code>…/online_status/state</code>, <code>…/heating/state</code></li>
+        <li><code>jk-bms/switch/jk-bms_charging/state</code>, <code>…/discharging/state</code>, <code>…/balancer/state</code>, <code>…/emergency/state</code>, <code>…/heating/state</code></li>
+        <li><code>jk-bms/sensor/jk-bms_state_of_charge/state</code>, <code>…/total_voltage/state</code>, <code>…/current/state</code>, <code>…/power/state</code>, <code>…/average_cell_voltage/state</code>, <code>…/delta_cell_voltage/state</code>, <code>…/min_cell_voltage/state</code>, <code>…/max_cell_voltage/state</code>, <code>…/capacity_remaining/state</code>, <code>…/charging_cycles/state</code>, <code>…/total_runtime/state</code>, <code>…/balancing_current/state</code>, <code>…/errors_bitmask/state</code></li>
+        <li><code>jk-bms/sensor/jk-bms_cell_voltage_1/state … _16/state</code>, <code>…/cell_resistance_1/state … _16/state</code>, <code>…/temperature_sensor_1/state … _5/state</code></li>
+        <li><code>jk-bms/number/jk-bms_cell_count/state</code>, <code>…/total_battery_capacity/state</code>, <code>…/max_charge_current/state</code>, <code>…/max_discharge_current/state</code>, <code>…/cell_voltage_undervoltage_protection/state</code>, <code>…/cell_voltage_overvoltage_protection/state</code></li>
+        <li><code id="tp-jk-cmd">jk-bms/command/#</code> and <code>jk-bms/#</code> — subscribed</li>
+      </ul>
+    </div>
+
+    <h3>Publish preview — <code>growatt/metrics</code> JSON</h3>
+    <pre id="mqtt-publish" class="mini">No MQTT connection. Connect to preview the exact JSON that will be published to growatt/metrics.</pre>
+    <h3>MQTT status (<code>GET /mqtt_status</code>)</h3>
+    <pre id="mqtt-status-json" class="mini">{ "enabled": false, "connected": false, "host": "192.168.8.200", "port": 1883, "user": "growatt", "growatt_topic": "growatt", "jk_bms_topic": "jk-bms", "jk_mac": "—", "jk_enabled": false }</pre>
+    <h3>Subscribe commands (expected from broker)</h3>
+    <table>
+      <tr><th>Topic</th><th>Payload</th><th>Effect</th></tr>
+      <tr><td class="mono" id="cmd-polling">growatt/command/polling</td><td class="mono">start / stop</td><td><code>polling_start()</code> / <code>polling_stop()</code></td></tr>
+      <tr><td class="mono" id="cmd-poll">growatt/command/poll</td><td class="mono">now</td><td><code>polling_request_once()</code></td></tr>
+      <tr><td class="mono" id="cmd-toggle">growatt/command/toggle</td><td class="mono">on / off</td><td>Write holding 0: <code>0x0000</code> / <code>0x0100</code> (confirm-gated)</td></tr>
+      <tr><td class="mono" id="cmd-reset">growatt/command/reset</td><td class="mono">(any)</td><td><code>esp_restart()</code></td></tr>
+      <tr><td class="mono">jk-bms/number/jk-bms_*/command</td><td class="mono">value</td><td>Settings write — <span class="verify">not implemented yet</span></td></tr>
+    </table>
+    <p class="small muted">MQTT payload log (mock):</p>
+    <pre id="mqtt-log" class="mini">—</pre>
+  </div>
+</section>
+
+<!-- 7. WI-FI + JK-BMS -->
+<section id="wifi-jk" class="container">
+  <h2>6. Wi-Fi config + JK-BMS BLE</h2>
+  <div class="grid two">
+    <div class="card">
+      <h3>Wi-Fi (SoftAP) — <code>POST /wifi_config</code> → reboot</h3>
+      <p class="muted small">Current AP: <strong id="wifi-current">ESPGrowatt-Test · 192.168.4.1</strong>
+      (channel <span id="wifi-current-channel">1</span>, max STA <span id="wifi-current-max">4</span>).
+      Saving reboots the device.</p>
+      <form class="wifi-form" id="wifi-form" style="margin-top:12px">
+        <label>SSID <input id="wifi-ssid" value="ESPGrowatt-Test"></label>
+        <label>Password <input id="wifi-password" type="password" value="test1234"></label>
+        <label>Channel <input id="wifi-channel" type="number" value="1" min="1" max="13"></label>
+        <label>Max STA <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label>
+        <label class="full">Enabled <input type="checkbox" id="wifi-enabled" checked></label>
+        <button type="submit" class="btn primary">Save Wi-Fi config (reboot)</button>
+      </form>
+      <p class="small muted">Fields: <code>ssid, password, channel, max_sta, enabled</code>.
+      Persisted in NVS namespace <code>settings</code>. Mockup does not reboot.</p>
+    </div>
+    <div class="card">
+      <h3>JK-BMS BLE — NimBLE, service 0xFFE0 / char 0xFFE1</h3>
+      <p class="muted small">300-byte frames, header <code>AA 55 90 EB</code> / <code>55 AA EB 90</code>,
+      CRC sum8. Commands: <code>0x96</code> settings, <code>0x97</code> device info, <code>0x02</code> cell info.
+      Only BLE — no UART.</p>
+      <form class="jk-form" id="jk-form" style="margin-top:12px">
+        <label>MAC <input id="jk-mac" value="12:34:56:78:9A:BC" placeholder="AA:BB:CC:DD:EE:FF"></label>
+        <label class="full">Enabled <input type="checkbox" id="jk-enabled" checked></label>
+        <button type="submit" class="btn primary">Connect by MAC</button>
+        <button class="btn" id="btn-jk-settings">Request settings (0x96)</button>
+        <button class="btn" id="btn-jk-info">Request device info (0x97)</button>
+        <button class="btn" id="btn-jk-refresh">Refresh <code>GET /jk_bms</code></button>
+      </form>
+      <p class="small muted">Connect → <code>POST /jk_bms_connect?mac=</code>. MAC and enabled persist
+      in NVS. Mockup shows simulated <code>GET /jk_bms</code> response below.</p>
+      <dl class="kv" id="jk-summary">
+        <dt>Status</dt><dd id="jk-summary-status">OFFLINE</dd>
+        <dt>MAC</dt><dd id="jk-summary-mac">—</dd>
+        <dt>Cell count</dt><dd id="jk-summary-cells">—</dd>
+        <dt>SOC</dt><dd id="jk-summary-soc">—</dd>
+        <dt>Battery V / A / W</dt><dd id="jk-summary-power">—</dd>
+        <dt>Avg / Δ cell</dt><dd id="jk-summary-avg">—</dd>
+        <dt>MOS temp</dt><dd id="jk-summary-mos">—</dd>
+        <dt>Errors</dt><dd id="jk-summary-errors">—</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Cell table (16 cells, mock) + settings</h3>
+    <p class="muted small">Settings (from <code>0x96</code>): cell_count, max_charge/discharge current,
+    uvp/ovp, nominal_capacity_ah. Cell info (from <code>0x02</code>): per-cell voltage/resistance,
+    avg/delta, min/max cell, charge/discharge mosfet.</p>
+    <table id="jk-table">
+      <thead><tr><th>#</th><th>Voltage</th><th>Resistance</th><th>Max / Min</th><th>Chg / Dis</th><th>UVP / OVP</th></tr></thead>
+      <tbody id="jk-cells"></tbody>
+    </table>
+    <p class="small muted">Settings values: <span id="jk-settings">—</span></p>
+    <pre id="jk-bms-json" class="mini">{ "connected": false, "online": false, "mac": "—", "cell_count": 0, "soc": 0 }</pre>
+  </div>
+</section>
+
+<!-- 8. DIAGNOSTICS -->
+<section id="diagnostics" class="container">
+  <h2>7. Diagnostics</h2>
+  <div class="diag-grid">
+    <div class="card">
+      <h3>Last request / response</h3>
+      <p><strong>REQ</strong> <span id="diag-req" class="mono">01 04 02 00 08 b8 f6</span></p>
+      <p><strong>RESP</strong> <span id="diag-resp" class="mono">01 04 02 00 08 … CRC</span></p>
+      <p><strong>Last error</strong> <span id="diag-error" class="bad">—</span></p>
+      <p class="small muted">Raw capture: <code>POST /raw</code>, <code>POST /raw_all</code>,
+      <code>POST /raw_baud_all</code> (diagnostic only; stop polling in firmware, as today).</p>
+      <div class="btn-row"><button class="btn" id="btn-raw">Raw capture</button><button class="btn" id="btn-raw-all">Raw all</button><button class="btn" id="btn-raw-baud">Raw baud all</button></div>
+    </div>
+    <div class="card">
+      <h3>Device / Log</h3>
+      <dl class="kv">
+        <dt>Version</dt><dd id="diag-version">1.0.0 (mock)</dd>
+        <dt>Partition</dt><dd>ota_0</dd>
+        <dt>Free heap</dt><dd id="diag-heap">— kB</dd>
+        <dt>TCP debug</dt><dd><code>192.168.4.1:1234</code> (PING / STATUS / REGISTERS / LOG / HELP)</dd>
+      </dl>
+      <div class="log-stream" id="log-stream">[mock log — polling running]</div>
+      <div class="btn-row"><button class="btn" id="btn-clear-log">Clear log</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9. DESIGN NOTES / BACKEND MAPPING -->
+<section id="notes" class="container">
+  <h2>Design notes / backend mapping</h2>
+
+  <div class="card">
+    <h3>9.1 Layout rationale &amp; palette</h3>
+    <p><strong>Status banner first.</strong> On the AP the first question is “is Modbus online?” and
+    “is polling running?” — a banner with a coloured dot, poll count, last-poll age, and failure count
+    answers it before any card is read.</p>
+    <p><strong>Cards = decoded metrics, tables = raw truth.</strong> Cards surface only the fields a user
+    cares about (System Status, PV1, Output, Battery, Grid, Temperature). U32 power/energy pairs stay
+    in tables marked <span class="verify">verify</span> until their indices are re-verified. All 98 input
+    and 45 holding registers stay in tables, with raw, decoded, and unit columns.</p>
+    <p><strong>Management is grouped, not scattered.</strong> Polling controls, the single dangerous write
+    (Toggle Output, holding 0), Reset, and OTA live in one “Controls” card so destructive actions are
+    visible but guarded by a confirmation modal. MQTT is a separate card with its own status and config.
+    Wi-Fi / JK-BMS is separate again (BLE-only, persisted MAC).</p>
+    <p><strong>Mobile-first.</strong> One column on phones; metric cards go 2 → 3 → 4 per row at
+    640 / 1024 / 1280 px. Tables scroll horizontally on small screens and hide Decoded/Unit columns
+    under 640 px. All buttons are ≥44 px tall for touch.</p>
+    <div class="swatches">
+      <span><i style="background:#0b0f14"></i> <code>bg #0b0f14</code></span>
+      <span><i style="background:#121a22"></i> <code>card #121a22</code></span>
+      <span><i style="background:#ffcc00"></i> <code>accent #ffcc00</code></span>
+      <span><i style="background:#4caf50"></i> <code>ok #4caf50</code></span>
+      <span><i style="background:#f44336"></i> <code>bad #f44336</code></span>
+      <span><i style="background:#ff9800"></i> <code>warn #ff9800</code></span>
+      <span><i style="background:#2196f3"></i> <code>info #2196f3</code></span>
+      <span><i style="background:#ffb74d"></i> <code>PV #ffb74d</code></span>
+      <span><i style="background:#00d2aa"></i> <code>battery #00d2aa</code></span>
+    </div>
+    <p class="small muted">Status colours are never used alone — every dot/pill is paired with text
+    (<code>Online</code> / <code>Offline</code>, <code>Polling</code> / <code>Stopped</code>).</p>
+  </div>
+
+  <div class="card">
+    <h3>9.2 Backend mapping — every button → endpoint</h3>
+    <table>
+      <tr><th>Control / display</th><th>HTTP</th><th>Mock fetch</th><th>Notes</th></tr>
+      <tr><td>Refresh / live update</td><td><code>GET /status.json</code> (2 s)</td><td><code>mockFetch('/status.json')</code></td><td>Also <code>GET /jk_bms</code>, <code>GET /mqtt_status</code>, <code>GET /version</code>, <code>GET /controls</code></td></tr>
+      <tr><td>Poll Now</td><td><code>POST /poll</code></td><td><code>mockFetch('/poll')</code></td><td>Existing <code>polling_request_once()</code>.</td></tr>
+      <tr><td>Start / Stop Polling</td><td><code>POST /poll_start</code> / <code>POST /poll_stop</code></td><td>mock POST</td><td>Same flags as <code>s_polling_enabled</code>.</td></tr>
+      <tr><td>Poll interval select</td><td>— <span class="verify">NOT IMPLEMENTED YET</span></td><td>mock only</td><td>Proposed: persist <code>poll_interval_ms</code> in NVS <code>settings</code>; current firmware only reads it in <code>polling_task</code>. No HTTP setter.</td></tr>
+      <tr><td>Toggle Output (holding 0)</td><td><code>POST /toggle</code> (disabled)</td><td>mock POST (guarded)</td><td>Requires confirm modal. Currently <code>ENABLE_WRITE_TEST=0</code>. Mock shows disabled state.</td></tr>
+      <tr><td>Preview disabled confirm</td><td>— (mock only)</td><td>—</td><td>Opens modal to show the guard; no write.</td></tr>
+      <tr><td>Reset ESP</td><td><code>POST /reset</code></td><td>mock POST</td><td>Existing handler; mock does not restart.</td></tr>
+      <tr><td>OTA upload</td><td><code>POST /ota</code></td><td>mock progress</td><td>Upload only via browser; progress bar is preview.</td></tr>
+      <tr><td>Fetch version</td><td><code>GET /version</code></td><td>mock GET</td><td>Returns <code>{version, partition}</code>.</td></tr>
+      <tr><td>Register tables</td><td><code>GET /status.json</code> (<code>input[98]</code>, <code>holding[45]</code>)</td><td>mock GET</td><td>Search/filter is client-side only — no new server endpoint needed. Chunks: 0–44, 45–89, 90–97.</td></tr>
+      <tr><td>Controls card (read-only)</td><td><code>GET /controls</code></td><td>mock GET</td><td>Read-only; write via <code>POST /write</code> (disabled).</td></tr>
+      <tr><td>Diagnostics (TX/RX, log)</td><td><code>GET /status.json</code> (<code>last_request_hex</code>, <code>last_response_hex</code>, <code>log</code>)</td><td>mock GET</td><td>Also TCP debug <code>192.168.4.1:1234</code>.</td></tr>
+      <tr><td>Raw capture / all / baud all</td><td><code>POST /raw</code>, <code>POST /raw_all</code>, <code>POST /raw_baud_all</code></td><td>mock POST</td><td>Diagnostic only; mock logs only.</td></tr>
+      <tr><td>MQTT save config</td><td><code>POST /mqtt_config</code> (query: host/port/user/password/growatt_topic/jk_topic)</td><td>mock POST</td><td>Also accepts <code>topic</code> (legacy alias) and <code>jk_bms_topic</code>.</td></tr>
+      <tr><td>MQTT connect / disconnect</td><td><code>POST /mqtt_connect</code> / <code>POST /mqtt_disconnect</code></td><td>mock POST</td><td>Existing <code>mqtt_client_app</code> handlers.</td></tr>
+      <tr><td>MQTT refresh</td><td><code>GET /mqtt_status</code></td><td>mock GET</td><td>Returns enabled/connected/host/port/user/growatt_topic/jk_bms_topic/jk_mac/jk_enabled.</td></tr>
+      <tr><td>Wi-Fi save</td><td><code>POST /wifi_config</code> (ssid/password/channel/max_sta/enabled)</td><td>mock POST</td><td>Existing handler; firmware reboots to apply. Mock does not.</td></tr>
+      <tr><td>JK-BMS connect</td><td><code>POST /jk_bms_connect?mac=</code></td><td>mock POST</td><td>Existing handler; sets <code>jk_bms.enabled</code> and persists MAC.</td></tr>
+      <tr><td>JK-BMS settings / device info</td><td>— BLE only (0x96 / 0x97)</td><td>mock only</td><td>Mockup shows simulated responses; no BLE in the browser.</td></tr>
+      <tr><td>JK-BMS refresh</td><td><code>GET /jk_bms</code></td><td>mock GET</td><td>Returns connected/online/mac/cell_count/soc/…</td></tr>
+    </table>
+    <p class="small muted">All HTTP actions are POST except <code>GET /</code>, <code>GET /status.json</code>,
+    <code>GET /ping</code>, <code>GET /version</code>, <code>GET /controls</code>, <code>GET /jk_bms</code>,
+    <code>GET /mqtt_status</code>. Persistence: NVS namespace <code>settings</code> — Wi-Fi, MQTT,
+    JK-BMS MAC/topic, <code>polling_enabled</code>, <code>poll_interval_ms</code> survive reboot.</p>
+  </div>
+
+  <div class="card">
+    <h3>9.3 What is NOT implemented yet</h3>
+    <ul>
+      <li><strong>HTTP poll-interval setter</strong> — no endpoint exists; interval is only read from NVS in <code>polling_task</code>.</li>
+      <li><strong>Toggle / write enable</strong> — <code>ENABLE_WRITE_TEST=0</code>; <code>POST /toggle</code> and <code>POST /write</code> are disabled until hardware write test.</li>
+      <li><strong>U32 decoding</strong> — PV/Output/energy pairs are marked <span class="verify">verify</span>; no decoded values are asserted.</li>
+      <li><strong>JK-BMS number-command writes</strong> — HA <code>number/*</code> topics are published for read-back, but no command handler exists yet.</li>
+      <li><strong>Browser BLE / MQTT</strong> — this mockup cannot connect to the device; all “fetch” calls are intercepted client-side.</li>
+      <li><strong>Real MQTT broker connection in the mock</strong> — preview only; firmware uses <code>192.168.8.200:1883</code> with <code>esp_mqtt_client</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="container">
+  <p><strong>Design approval gate.</strong> Open this file in a browser — no server needed.
+  Approve or comment on layout / cards / MQTT scope, then implementation can begin in
+  <code>web_ui.c</code> + <code>state.h</code> + a new <code>mqtt_client</code> module.
+  Existing behaviour (AP, Modbus polling, <code>/status.json</code>, OTA) is preserved by design.</p>
+  <p>AP: <code>ESPGrowatt-Test</code> / <code>test1234</code> · UART1 TX 17 / RX 18 · 9600 8N1 · slave 1 · CRC-16 · ≥900 ms gap · max 45 words · Updated 2026-12-24 · Mockup, not live firmware.</p>
+</footer>
+
+<!-- Confirm modal (toggle output) -->
+<div class="modal-backdrop" id="modal-backdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h3 id="modal-title">Confirm: Toggle Output (holding 0)</h3>
+    <p>Current holding 0 is <strong id="modal-current">0x0000 (output enabled)</strong>.
+    Toggling will write <strong id="modal-next">0x0100 (output disabled)</strong>.</p>
+    <p class="muted small">This is a <code>POST /toggle</code> write. The mockup does not
+    write any register — it only previews the confirmation, and the control is disabled
+    (<code>ENABLE_WRITE_TEST=0</code>).</p>
+    <div class="btn-row">
+      <button class="btn danger" id="modal-confirm" disabled>Confirm toggle (disabled)</button>
+      <button class="btn" id="modal-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==============================================================
+   MOCK DATA + BEHAVIOUR (no real backend calls in this file)
+   mockFetch intercepts /status.json, /jk_bms, /mqtt_status etc. and
+   returns canned responses. UI is driven by the returned mock state.
+   ============================================================== */
+const MOCK = {
+  polling: true, online: true, pollCount: 17, failures: 0,
+  lastPollMs: 5000, startedAt: Date.now(), pollIntervalMs: 5000,
+  input: Array.from({length:98}, (_,i) => {
+    const v = {0:5,1:385,3:1200,7:1500,9:9500,11:9000,13:2000,14:1900,17:2483,18:72,20:2301,21:5000,22:2200,23:5000,24:0,25:325,26:320,27:300,30:50,31:0,32:0,34:1500,35:560,36:560,37:70,38:70,39:3,40:0,41:0,42:0,43:0,44:0,48:1000,49:2500,50:2000,51:3000,56:800,57:900,58:600,59:700,60:500,61:600,62:400,63:500,64:300,65:400,66:200,67:300,68:150,69:200,70:250,77:900,78:1000,80:300,81:0,82:0,90:100,91:200,92:150,93:250,94:350,95:450,96:550,97:650}[i];
+    return v ?? (i * 17 % 4096);
+  }),
+  holding: Array.from({length:45}, (_,i) => {
+    const v = {0:0x0000,1:1,2:2,30:1,34:1500,35:560,36:560,37:70,38:70,39:3,43:0}[i];
+    return v ?? (i * 13 % 4096);
+  }),
+  log: ['Polling task started', 'CRC self-test OK: 0x0a84', 'Input poll OK', 'Holding poll OK'],
+  pvSeries: [36,37,38,38.5,38.2,38.8,38.5], outSeries: [18,18.5,19,19.2,19.1,19.0,19.2],
+  gridSeries: [230,230.1,229.8,230.0,230.1,230.0,230.1], tempSeries: [32,32.2,32.4,32.5,32.4,32.5,32.5],
+  jk: {
+    mac: '12:34:56:78:9A:BC', enabled: true, connected: false, online: false,
+    name: 'JK-BMS', hw: '1.0', sw: '1.2', cell_count: 16, soc: 78,
+    battery_voltage: 52.10, battery_current: 2.40, battery_power: 125.0,
+    avg_cell_voltage: 3.255, delta_cell_voltage: 0.080, mos_temp: 38.0,
+    errors: 0x00000000, charge_mosfet: true, discharge_mosfet: false,
+    max_charge_current: 20.0, max_discharge_current: 30.0,
+    cell_uvp: 2.50, cell_ovp: 4.20, nominal_capacity_ah: 48.0,
+    cells: Array.from({length:16}, (_,i) => ({
+      voltage: 3.24 + ((i % 5) * 0.005) + (i * 0.002), resistance: 0.006 + (i * 0.0005)
+    }))
+  },
+  mqtt: {
+    host: '192.168.8.200', port: 1883, user: 'growatt', password: 'test1234',
+    growatt_topic: 'growatt', jk_topic: 'jk-bms', enabled: false, connected: false, use_tls: false
+  },
+  wifi: { ssid: 'ESPGrowatt-Test', password: 'test1234', channel: 1, max_sta: 4, enabled: true }
+};
+
+const NAMES = {
+  0:'System Status', 1:'Vpv1', 3:'Ppv1 (H/L — verify)', 7:'Buck1Curr', 9:'OP_Watt (H/L — verify)',
+  11:'OP_VA (H/L — verify)', 13:'ACChr_Watt (H/L — verify)', 14:'ACChr_VA (H/L — verify)',
+  17:'Bat_Volt', 18:'BatterySOC', 20:'Bus / Grid Volt', 21:'Line_Freq', 22:'OutputVolt',
+  23:'OutputFreq', 24:'Ouput_DCV', 25:'InvTemp', 26:'DcDc_Temp', 27:'Buck1_NTC',
+  30:'LoadPercent', 31:'Time_Total (verify)', 32:'OP_Curr / Inv_Curr (verify)',
+  34:'OP_Curr (verify)', 35:'Inv_Curr (verify)', 36:'AC_InWatt (H/L — verify)',
+  40:'FaultBit', 41:'WarningBit', 42:'FaultValue', 43:'WarningValue', 44:'ConstantPowerOKFlag',
+  48:'Epv1_today (H/L — verify)', 50:'Epv1_total (H/L — verify)',
+  56:'Eac_chrToday (H/L — verify)', 58:'Eac_chrTotal (H/L — verify)',
+  60:'Ebat_dischrToday (H/L — verify)', 62:'Ebat_dischrTotal (H/L — verify)',
+  64:'Eac_dischrToday (H/L — verify)', 66:'Eac_dischrTotal (H/L — verify)',
+  68:'ACChrCurr (verify)', 77:'Bat_DisChrWatt (H/L — verify)', 80:'Bat_Watt (H/L — verify)',
+  81:'BatOverCharge', 82:'MpptFanSpeed', 90:'— (chunk 90–97, verify)', 97:'— (chunk 90–97, verify)'
+};
+const UNITS = {0:'',1:'V',3:'W',7:'A',9:'W',11:'VA',13:'W',14:'VA',17:'V',18:'%',20:'V',21:'Hz',22:'V',23:'Hz',25:'°C',26:'°C',27:'°C',30:'%',34:'A',35:'A',36:'W',40:'',41:'',42:'',43:'',44:''};
+const HOLD_NAMES = {0:'On/Off',1:'Output Config',2:'Charge Config',30:'Com Address',34:'Max Charge Current',35:'Bulk Charge Volt',36:'Float Charge Volt',37:'Bat Low to Utility',38:'AC Charge Current',39:'Battery Type',43:'DTC'};
+const STATUS_TEXT = ['Standby','PV & Grid Supporting Loads','Battery Discharging','Fault','Flash','PV Charging','Grid Charging','PV & Grid Charging','PV & Grid Charging + Bypass','PV Charging + Bypass','Grid Charging + Bypass','Bypass','PV Charging + Discharge'];
+function statusText(code){ return STATUS_TEXT[code] ?? 'Unknown'; }
+function format(v, scale){ return (v * scale).toFixed(scale === 0.1 || scale === 0.01 ? 2 : 1); }
+function u32(hi){ return ((MOCK.input[hi] << 16) | MOCK.input[hi + 1]); }
+function chunkOf(i){ return i < 45 ? '0–44' : i < 90 ? '45–89' : '90–97'; }
+
+/* --- Mock fetch: preview-only, no real network calls --- */
+async function mockFetch(url, options = {}) {
+  const method = options.method || 'GET';
+  log(`mockFetch ${method} ${url} → (preview, no real request)`);
+  const delay = new Promise(r => setTimeout(r, 120));
+  await delay;
+  if (url === '/status.json') return { ok: true, json: async () => mockStatusJson(), text: async () => JSON.stringify(mockStatusJson()) };
+  if (url === '/jk_bms') return { ok: true, json: async () => mockJkJson(), text: async () => JSON.stringify(mockJkJson()) };
+  if (url === '/mqtt_status') return { ok: true, json: async () => mockMqttJson(), text: async () => JSON.stringify(mockMqttJson()) };
+  if (url === '/version') return { ok: true, json: async () => ({ version: '1.0.0 (mock)', partition: 'ota_0' }), text: async () => '{"version":"1.0.0 (mock)","partition":"ota_0"}' };
+  if (url === '/controls') return { ok: true, json: async () => ({ holding: MOCK.holding, output_config: MOCK.holding[1], charge_config: MOCK.holding[2] }), text: async () => 'OK' };
+  if (url.startsWith('/poll') || url === '/reset' || url.startsWith('/raw') || url.startsWith('/mqtt_') || url === '/wifi_config' || url.startsWith('/jk_bms_connect') || url === '/ota' || url === '/toggle' || url === '/write') {
+    return { ok: true, text: async () => 'OK (mock)' };
+  }
+  return { ok: false, text: async () => '404 (mock)' };
+}
+function mockStatusJson() {
+  return {
+    polling_enabled: MOCK.polling, modbus_online: MOCK.online, poll_count: MOCK.pollCount,
+    failure_count: MOCK.failures, last_poll_ms: MOCK.lastPollMs,
+    last_error: MOCK.online ? '' : 'Response timeout (mock)',
+    last_request_hex: '01 04 02 00 08 b8 f6', last_response_hex: '01 04 02 00 08 … (mock)',
+    status_text: statusText(MOCK.input[0]), output_config_text: ['Battery First','PV First','Utility First','PV & Utility First'][MOCK.holding[1]],
+    charge_config_text: ['PV First','PV & Utility','PV Only'][MOCK.holding[2]],
+    battery_type_text: ['AGM','Flooded','User-defined','Lithium','User-defined 2'][MOCK.holding[39]],
+    input: MOCK.input, holding: MOCK.holding, log: MOCK.log
+  };
+}
+function mockJkJson() {
+  const j = MOCK.jk;
+  return { connected: j.connected, online: j.online, mac: j.mac, name: j.name, hw: j.hw, sw: j.sw,
+    cell_count: j.cell_count, soc: j.soc, battery_voltage: j.battery_voltage, battery_current: j.battery_current,
+    avg_cell_voltage: j.avg_cell_voltage, delta_cell_voltage: j.delta_cell_voltage, mos_temp: j.mos_temp,
+    errors: j.errors, charge_mosfet: j.charge_mosfet, discharge_mosfet: j.discharge_mosfet,
+    max_charge_current: j.max_charge_current, max_discharge_current: j.max_discharge_current,
+    cell_uvp: j.cell_uvp, cell_ovp: j.cell_ovp, nominal_capacity_ah: j.nominal_capacity_ah,
+    cell_voltages: j.cells.map(c => c.voltage), cell_resistances: j.cells.map(c => c.resistance) };
+}
+function mockMqttJson() {
+  return { enabled: MOCK.mqtt.enabled, connected: MOCK.mqtt.connected, host: MOCK.mqtt.host, port: MOCK.mqtt.port,
+    user: MOCK.mqtt.user, growatt_topic: MOCK.mqtt.growatt_topic, jk_bms_topic: MOCK.mqtt.jk_topic,
+    jk_mac: MOCK.jk.mac, jk_enabled: MOCK.jk.enabled };
+}
+function buildMetricsJson() {
+  const in_ = MOCK.input;
+  const H = v => v * 0.1, L = v => v * 25.6;
+  return {
+    System_Status: H(in_[0]), Vpv1: H(in_[1]), Ppv1_H: H(in_[3]), Ppv1_L: L(in_[3]),
+    Buck1Curr: H(in_[7]), OP_Watt_H: H(in_[9]), OP_Watt_L: L(in_[9]),
+    OP_VA_H: H(in_[11]), OP_VA_L: L(in_[11]),
+    ACChr_Watt_H: H(in_[13]), ACChr_Watt_L: L(in_[13]),
+    ACChr_VA_H: H(in_[13]), ACChr_VA_L: H(in_[14]),
+    Bat_Volt: in_[17] * 0.01, BatterySOC: in_[18],
+    Bus_Volt: H(in_[20]), Grid_Volt: H(in_[20]), Line_Freq: in_[21] * 0.01,
+    OutputVolt: H(in_[22]), OutputFreq: in_[23] * 0.01, Ouput_DCV: H(in_[24]),
+    InvTemp: H(in_[25]), DcDc_Temp: H(in_[26]), LoadPercent: in_[30],
+    Time_Total_H: in_[30], Time_Total_L: in_[31], Buck1_NTC: H(in_[32]),
+    OP_Curr: H(in_[34]), Inv_Curr: H(in_[35]),
+    AC_InWatt_H: H(in_[36]), AC_InWatt_L: L(in_[36]),
+    AC_InVA_H: H(in_[36]), AC_InVA_L: L(in_[36]),
+    FaultBit: in_[40], WarningBit: in_[41], FaultValue: in_[42], WarningValue: in_[43],
+    ConstantPowerOKFlag: in_[44],
+    Epv1_today_H: H(in_[48]), Epv1_today_L: L(in_[48]),
+    Epv1_Total_H: H(in_[50]), Epv1_Total_L: L(in_[50]),
+    Eac_chrToday_H: H(in_[56]), Eac_chrToday_L: L(in_[56]),
+    Eac_chrTotal_H: H(in_[58]), Eac_chrTotal_L: L(in_[58]),
+    Ebat_dischrToday_H: H(in_[60]), Ebat_dischrToday_L: L(in_[60]),
+    Ebat_dischrTotal_H: H(in_[62]), Ebat_dischrTotal_L: L(in_[62]),
+    Eac_dischrToday_H: H(in_[64]), Eac_dischrToday_L: L(in_[64]),
+    Eac_dischrTotal_H: H(in_[66]), Eac_dischrTotal_L: L(in_[66]),
+    ACChrCurr: H(in_[68]),
+    AC_DisChrWatt_H: H(in_[69]), AC_DisChrWatt_L: L(in_[69]),
+    AC_DisChrVA_H: H(in_[69]), AC_DisChrVA_L: H(in_[70]),
+    Bat_DisChrWatt_H: H(in_[77]), Bat_DisChrWatt_L: L(in_[77]),
+    Bat_DisChrVA_H: H(in_[77]), Bat_DisChrVA_L: H(in_[78]),
+    Bat_Watt_H: H(in_[77]), Bat_Watt_L: H(in_[78]),
+    BatOverCharge: in_[80], MpptFanSpeed: in_[81], InvFanSpeed: in_[82]
+  };
+}
+
+function decodeValue(i, v, holding){
+  if (holding){
+    if (i===0) return v===0 ? '0x0000 (enable)' : '0x0100 (disable)';
+    if (i===1) return ['Battery First','PV First','Utility First','PV & Utility First'][v] || 'Unknown';
+    if (i===2) return ['PV First','PV & Utility','PV Only'][v] || 'Unknown';
+    if (i===39) return ['AGM','Flooded','User-defined','Lithium','User-defined 2'][v] || 'Unknown';
+    return '—';
+  }
+  if (i===0) return statusText(v);
+  if (i===1) return format(v,.1) + ' V'; if (i===17) return format(v,.01) + ' V';
+  if (i===18) return v + '%'; if (i===20) return format(v,.1) + ' V';
+  if (i===22) return format(v,.1) + ' V'; if (i===23) return format(v,.01) + ' Hz';
+  if (i===25) return format(v,.1) + ' °C';
+  if (i===48 || i===50 || i===56 || i===58 || i===60 || i===62 || i===64 || i===66 || i===68 || i===77) return `U32: 0x${u32(i).toString(16).padStart(8,'0')} (verify)`;
+  return '—';
+}
+function renderStatus(){
+  const b = document.getElementById('banner');
+  b.className = 'banner ' + (MOCK.online ? 'online' : 'offline');
+  document.getElementById('banner-dot').className = 'dot' + (MOCK.online ? ' online' : '');
+  document.getElementById('banner-title').textContent =
+    `Modbus: ${MOCK.online ? 'ONLINE' : 'OFFLINE'} · Polling: ${MOCK.polling ? 'ENABLED' : 'STOPPED'}`;
+  document.getElementById('stat-polls').textContent = MOCK.pollCount;
+  document.getElementById('stat-failures').textContent = MOCK.failures;
+  document.getElementById('stat-last-poll').textContent = `${Math.round(MOCK.lastPollMs/1000)} s ago`;
+  document.getElementById('stat-uptime').textContent = `${Math.round((Date.now()-MOCK.startedAt)/1000)} s`;
+  document.getElementById('m-status').textContent = statusText(MOCK.input[0]);
+  document.getElementById('m-status').className = 'status-badge ' + (MOCK.input[0]===3 ? 'bad' : 'info');
+  document.getElementById('m-status-code').textContent = MOCK.input[0];
+  document.getElementById('m-holding0').textContent = '0x' + MOCK.holding[0].toString(16).padStart(4,'0');
+  document.getElementById('m-batt-type').textContent = ['AGM','Flooded','User-defined','Lithium','User-defined 2'][MOCK.holding[39]] ?? 'Unknown';
+  document.getElementById('m-output-config').textContent = ['Battery First','PV First','Utility First','PV & Utility First'][MOCK.holding[1]] ?? 'Unknown';
+  document.getElementById('m-charge-config').textContent = ['PV First','PV & Utility','PV Only'][MOCK.holding[2]] ?? 'Unknown';
+  document.getElementById('m-com-addr').textContent = MOCK.holding[30];
+  document.getElementById('m-max-charge').textContent = MOCK.holding[34];
+  document.getElementById('m-bulk-float').textContent = MOCK.holding[35] + '/' + MOCK.holding[36];
+  document.getElementById('m-grid-v').textContent = format(MOCK.input[20], .1);
+  document.getElementById('m-pv-v').textContent = format(MOCK.input[1], .1);
+  document.getElementById('m-out-v').textContent = format(MOCK.input[22], .1);
+  document.getElementById('m-out-f').textContent = format(MOCK.input[23], .01);
+  document.getElementById('m-batt-v').textContent = format(MOCK.input[17], .01);
+  document.getElementById('m-soc').textContent = MOCK.input[18];
+  document.getElementById('m-temp').textContent = format(MOCK.input[25], .1);
+  document.getElementById('m-pv-w-h').textContent = (MOCK.input[3]*0.1).toFixed(1);
+  document.getElementById('m-pv-w-l').textContent = (MOCK.input[3]*25.6).toFixed(1);
+  document.getElementById('m-out-w-h').textContent = (MOCK.input[9]*0.1).toFixed(1);
+  document.getElementById('m-out-w-l').textContent = (MOCK.input[9]*25.6).toFixed(1);
+  document.getElementById('m-bat-w').textContent = `H ${MOCK.input[77]*0.1} / L ${MOCK.input[78]*0.1}`;
+  document.getElementById('m-ac-w-h').textContent = (MOCK.input[13]*0.1).toFixed(1);
+  document.getElementById('m-ac-w-l').textContent = (MOCK.input[13]*25.6).toFixed(1);
+  const soc = MOCK.input[18];
+  document.getElementById('batt-gauge').style.strokeDashoffset = 263.9 * (1 - soc/100);
+  document.getElementById('batt-gauge-text').textContent = soc + '%';
+  document.getElementById('m-u32-sample').textContent = `0x${u32(48).toString(16).padStart(8,'0')} (verify)`;
+  document.getElementById('u32-3').textContent = `${MOCK.input[3]} / ${MOCK.input[4]}`;
+  document.getElementById('u32-3v').textContent = `0x${u32(3).toString(16).padStart(8,'0')}`;
+  document.getElementById('u32-9').textContent = `${MOCK.input[9]} / ${MOCK.input[10]}`;
+  document.getElementById('u32-9v').textContent = `0x${u32(9).toString(16).padStart(8,'0')}`;
+  document.getElementById('u32-48').textContent = `${MOCK.input[48]} / ${MOCK.input[49]}`;
+  document.getElementById('u32-48v').textContent = `0x${u32(48).toString(16).padStart(8,'0')}`;
+  document.getElementById('m-mqtt-status').textContent = MOCK.online ? 'Success reading modbus' : 'Trying to read MODBUS';
+  document.getElementById('diag-error').textContent = MOCK.online ? '—' : 'Response timeout (mock)';
+  document.getElementById('diag-version').textContent = '1.0.0 (mock)';
+  document.getElementById('diag-heap').textContent = '42 kB (mock)';
+  document.getElementById('mqtt-status').textContent = MOCK.mqtt.connected ? 'CONNECTED' : (MOCK.mqtt.enabled ? 'ENABLED' : 'NOT CONFIGURED');
+  document.getElementById('mqtt-card-status').innerHTML = 'MQTT: <b>' + (MOCK.mqtt.connected ? 'CONNECTED' : 'NOT CONFIGURED') + '</b>';
+  document.getElementById('jk-status').textContent = MOCK.jk.online ? 'ONLINE' : 'OFFLINE';
+  document.getElementById('tp-status-text').textContent = MOCK.online ? 'Success reading modbus' : 'Trying to read MODBUS';
+}
+
+function spark(id, series, colour){
+  const svg = document.getElementById(id); const W = 240, H = 48;
+  const min = Math.min(...series) - 1, max = Math.max(...series) + 1;
+  const pts = series.map((v,i) => [ (i/(series.length-1))*W, H - ((v-min)/(max-min))*H ]);
+  const line = pts.map((p,i) => (i===0?'M':'L') + p.join(' ') + ' ').join('');
+  document.getElementById(id+'-line').setAttribute('d', line);
+  document.getElementById(id+'-area').setAttribute('d', `M${pts[0][0]} ${H} L${line} L${W} ${H} Z`);
+  document.getElementById(id+'-line').setAttribute('stroke', colour);
+  document.getElementById(id+'-area').setAttribute('fill', colour);
+}
+
+let currentTab = 'input';
+function renderTables(){
+  const search = (document.getElementById('register-search')?.value || '').toLowerCase();
+  const showDecoded = document.getElementById('btn-decoded').getAttribute('aria-pressed') !== 'false';
+  const tbody = document.getElementById('register-tbody'); let html = '', count = 0;
+  const kind = currentTab;
+  const arr = kind === 'input' ? MOCK.input : MOCK.holding;
+  const max = kind === 'input' ? 98 : 45;
+  for (let i = 0; i < max; i++){
+    const raw = arr[i];
+    const name = kind === 'input' ? (NAMES[i] || `Input ${i}`) : (HOLD_NAMES[i] || `Holding ${i}`);
+    const decoded = kind === 'input' ? (NAMES[i] ? decodeValue(i, raw) : '—') : (HOLD_NAMES[i] ? decodeValue(i, raw, true) : '—');
+    const unit = kind === 'input' ? (UNITS[i] || '') : '';
+    const flag = (kind === 'input' && (NAMES[i] || '').includes('verify')) || (i >= 45 && kind === 'input' && !NAMES[i]) ? 'verify' : '';
+    const row = [String(i), chunkOf(i), String(raw), name, decoded, flag].join(' ').toLowerCase();
+    if (search && !row.includes(search)) continue;
+    count++;
+    html += `<tr><td><b>${i}</b></td><td>${kind === 'input' ? chunkOf(i) : '—'}</td><td class="mono">${raw}</td>${showDecoded ? `<td>${decoded}</td>` : '<td>—</td>'}<td>${unit}</td><td>${name}</td><td>${flag ? '<span class="verify">verify</span>' : ''}</td></tr>`;
+  }
+  tbody.innerHTML = html || '<tr><td colspan="7">No registers match.</td></tr>';
+  document.getElementById('register-count').textContent = `${count} rows (${kind}: ${max} total)`;
+}
+function renderJk(){
+  const j = MOCK.jk;
+  const maxCell = j.cells.reduce((a,c,i) => c.voltage > a.v ? {i: i+1, v: c.voltage} : a, {i:1, v:0});
+  const minCell = j.cells.reduce((a,c,i) => c.voltage < a.v ? {i: i+1, v: c.voltage} : a, {i:1, v:999});
+  let html = '';
+  j.cells.forEach((c, idx) => {
+    const isMax = idx + 1 === maxCell.i, isMin = idx + 1 === minCell.i;
+    html += `<tr><td>${idx+1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${isMax ? 'MAX' : isMin ? 'MIN' : ''}</td><td>${j.charge_mosfet ? 'ON' : 'OFF'} / ${j.discharge_mosfet ? 'ON' : 'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`;
+  });
+  document.getElementById('jk-cells').innerHTML = html;
+  document.getElementById('jk-summary-status').textContent = j.online ? 'ONLINE' : 'OFFLINE';
+  document.getElementById('jk-summary-mac').textContent = j.mac;
+  document.getElementById('jk-summary-cells').textContent = j.cell_count;
+  document.getElementById('jk-summary-soc').textContent = j.soc + '%';
+  document.getElementById('jk-summary-power').textContent = `${j.battery_voltage.toFixed(2)} V · ${j.battery_current.toFixed(2)} A · ${j.battery_power.toFixed(1)} W`;
+  document.getElementById('jk-summary-avg').textContent = `${j.avg_cell_voltage.toFixed(3)} V / Δ ${j.delta_cell_voltage.toFixed(3)} V`;
+  document.getElementById('jk-summary-mos').textContent = j.mos_temp.toFixed(1) + ' °C';
+  document.getElementById('jk-summary-errors').textContent = '0x' + j.errors.toString(16).padStart(8,'0');
+  document.getElementById('jk-settings').textContent = `cell_count=${j.cell_count}, max_charge=${j.max_charge_current} A, max_discharge=${j.max_discharge_current} A, UVP=${j.cell_uvp} V, OVP=${j.cell_ovp} V, nominal=${j.nominal_capacity_ah} Ah`;
+  document.getElementById('jk-bms-json').textContent = JSON.stringify(mockJkJson(), null, 2);
+  document.getElementById('jk-status').textContent = j.online ? 'ONLINE' : 'OFFLINE';
+}
+function updateTopicPreview(){
+  const g = document.getElementById('mqtt-topic').value || 'growatt';
+  const k = document.getElementById('mqtt-jk-topic').value || 'jk-bms';
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set('tp-status', `${g}/status`); set('tp-metrics', `${g}/metrics`);
+  set('tp-holding', `${g}/holding`); set('tp-controls', `${g}/controls`); set('tp-jkbms', `${g}/jk_bms`);
+  set('tp-cmd', `${g}/command/#`);
+  set('tp-jk-status', `${k}/status`); set('tp-jk-cmd', `${k}/command/#`);
+  set('cmd-polling', `${g}/command/polling`); set('cmd-poll', `${g}/command/poll`);
+  set('cmd-toggle', `${g}/command/toggle`); set('cmd-reset', `${g}/command/reset`);
+  document.getElementById('mqtt-topic-legacy').value = g;
+  document.getElementById('mqtt-status-json').textContent = JSON.stringify(mockMqttJson(), null, 2);
+}
+function updateMqttPreview(){
+  const g = document.getElementById('mqtt-topic').value || 'growatt';
+  const payload = buildMetricsJson();
+  document.getElementById('mqtt-publish').textContent = JSON.stringify({ topic: `${g}/metrics`, payload }, null, 2);
+  document.getElementById('mqtt-status-json').textContent = JSON.stringify(mockMqttJson(), null, 2);
+}
+
+async function pollAll(){
+  // Mock fetch to the three preview endpoints, then render from their (mock) results.
+  const [statusRes, jkRes, mqttRes] = await Promise.all([
+    mockFetch('/status.json'), mockFetch('/jk_bms'), mockFetch('/mqtt_status')
+  ]);
+  const status = await statusRes.json();
+  const jk = await jkRes.json();
+  const mqtt = await mqttRes.json();
+  MOCK.polling = status.polling_enabled; MOCK.online = status.modbus_online;
+  MOCK.pollCount = status.poll_count; MOCK.failures = status.failure_count;
+  MOCK.lastPollMs = status.last_poll_ms;
+  MOCK.input = status.input; MOCK.holding = status.holding; MOCK.log = status.log;
+  MOCK.jk.connected = jk.connected; MOCK.jk.online = jk.online;
+  MOCK.mqtt.enabled = mqtt.enabled; MOCK.mqtt.connected = mqtt.connected;
+  renderStatus(); renderTables(); renderJk(); updateTopicPreview();
+  if (MOCK.mqtt.connected) updateMqttPreview();
+  spark('spark-pv', MOCK.pvSeries, '#ffb74d'); spark('spark-out', MOCK.outSeries, '#4caf50');
+  spark('spark-grid', MOCK.gridSeries, '#2196f3'); spark('spark-temp', MOCK.tempSeries, '#ff7043');
+}
+function tick(){
+  if (!MOCK.polling) return;
+  MOCK.pollCount++; MOCK.lastPollMs = 5000;
+  MOCK.input[1] = Math.max(350, MOCK.input[1] + (Math.random()*8-4));
+  MOCK.input[17] = Math.max(2300, MOCK.input[17] + (Math.random()*10-5));
+  MOCK.input[18] = Math.min(100, Math.max(0, MOCK.input[18] + (Math.random()*2-1)));
+  MOCK.input[20] = Math.max(2280, Math.min(2320, MOCK.input[20] + (Math.random()*4-2)));
+  MOCK.input[22] = Math.max(2180, Math.min(2220, MOCK.input[22] + (Math.random()*4-2)));
+  MOCK.input[23] = Math.max(4950, Math.min(5050, MOCK.input[23] + (Math.random()*10-5)));
+  MOCK.input[25] = Math.max(300, Math.min(350, MOCK.input[25] + (Math.random()*2-1)));
+  MOCK.online = MOCK.failures < 3;
+  MOCK.pvSeries.push(MOCK.input[1]*0.1); MOCK.pvSeries.shift();
+  MOCK.outSeries.push(MOCK.input[22]*0.1); MOCK.outSeries.shift();
+  MOCK.gridSeries.push(MOCK.input[20]*0.1); MOCK.gridSeries.shift();
+  MOCK.tempSeries.push(MOCK.input[25]*0.1); MOCK.tempSeries.shift();
+  MOCK.log.push(`Input poll OK: status=${statusText(MOCK.input[0])} (${MOCK.input[0]}), SOC=${MOCK.input[18]}%`);
+  document.getElementById('log-stream').textContent = MOCK.log.slice(-12).join('\n');
+  document.getElementById('diag-req').textContent = '01 04 02 00 08 b8 f6';
+  document.getElementById('diag-resp').textContent = '01 04 02 00 08 … (mock)';
+  renderStatus(); renderTables(); renderJk();
+  if (MOCK.mqtt.connected) updateMqttPreview();
+}
+function log(msg){ MOCK.log.push(msg); document.getElementById('log-stream').textContent = MOCK.log.slice(-12).join('\n'); }
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active'); currentTab = btn.dataset.tab; renderTables();
+  });
+});
+document.getElementById('register-search').addEventListener('input', renderTables);
+document.getElementById('btn-decoded').addEventListener('click', e => {
+  const on = e.target.getAttribute('aria-pressed') === 'true';
+  e.target.setAttribute('aria-pressed', String(!on));
+  e.target.textContent = `Show decoded: ${!on ? 'on' : 'off'}`; renderTables();
+});
+document.getElementById('btn-export-input').addEventListener('click', () => {
+  const csv = ['index,chunk,raw,decoded,unit,name'].concat(
+    MOCK.input.map((v,i) => `${i},${chunkOf(i)},${v},${decodeValue(i,v)},${UNITS[i]||''},${NAMES[i]||'Input '+i}`)
+  ).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download = 'growatt-input.csv'; a.click();
+});
+document.getElementById('btn-export-holding').addEventListener('click', () => {
+  const csv = ['index,raw,decoded,name'].concat(
+    MOCK.holding.map((v,i) => `${i},${v},${decodeValue(i,v,true)},${HOLD_NAMES[i]||'Holding '+i}`)
+  ).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download = 'growatt-holding.csv'; a.click();
+});
+
+document.getElementById('btn-poll-now').addEventListener('click', async () => { await mockFetch('/poll', {method:'POST'}); tick(); log('POST /poll → one poll cycle (mock)'); });
+document.getElementById('btn-start').addEventListener('click', async () => { await mockFetch('/poll_start', {method:'POST'}); MOCK.polling = true; log('POST /poll_start → polling enabled (mock)'); renderStatus(); });
+document.getElementById('btn-stop').addEventListener('click', async () => { await mockFetch('/poll_stop', {method:'POST'}); MOCK.polling = false; log('POST /poll_stop → polling stopped (mock)'); renderStatus(); });
+document.getElementById('poll-interval').addEventListener('change', e => {
+  MOCK.pollIntervalMs = Number(e.target.value);
+  log(`Poll interval set to ${MOCK.pollIntervalMs} ms (mock only — no HTTP setter yet)`);
+});
+document.getElementById('btn-preview-toggle').addEventListener('click', () => {
+  document.getElementById('modal-current').textContent = '0x' + MOCK.holding[0].toString(16).padStart(4,'0');
+  document.getElementById('modal-next').textContent = MOCK.holding[0] === 0 ? '0x0100 (output disabled)' : '0x0000 (output enabled)';
+  document.getElementById('modal-backdrop').style.display = 'flex';
+});
+document.getElementById('modal-cancel').addEventListener('click', () => { document.getElementById('modal-backdrop').style.display = 'none'; });
+document.getElementById('btn-reset').addEventListener('click', async () => { if (confirm('Reset ESP? The AP will reboot.')) { await mockFetch('/reset', {method:'POST'}); log('POST /reset → esp_restart() (mock)'); } });
+document.getElementById('ota-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!document.getElementById('ota-file').files[0]) { alert('Select a .bin file'); return; }
+  await mockFetch('/ota', {method:'POST'});
+  let p = 0; const fill = document.getElementById('ota-fill');
+  const iv = setInterval(() => { p += 25; fill.style.width = p + '%'; document.getElementById('ota-status').textContent = `Uploading… ${p}%`;
+    if (p >= 100) { clearInterval(iv); document.getElementById('ota-status').textContent = 'OTA OK, rebooting (mock)'; } }, 300);
+});
+document.getElementById('btn-version').addEventListener('click', async () => {
+  const res = await mockFetch('/version'); const j = await res.json();
+  document.getElementById('version-status').textContent = JSON.stringify(j);
+});
+document.getElementById('btn-raw').addEventListener('click', async () => { await mockFetch('/raw', {method:'POST'}); log('POST /raw → raw capture (mock)'); });
+document.getElementById('btn-raw-all').addEventListener('click', async () => { await mockFetch('/raw_all', {method:'POST'}); log('POST /raw_all → raw all (mock)'); });
+document.getElementById('btn-raw-baud').addEventListener('click', async () => { await mockFetch('/raw_baud_all', {method:'POST'}); log('POST /raw_baud_all → raw baud all (mock)'); });
+document.getElementById('btn-clear-log').addEventListener('click', () => { MOCK.log = []; document.getElementById('log-stream').textContent = '—'; });
+
+// MQTT
+['mqtt-host','mqtt-port','mqtt-user','mqtt-topic','mqtt-jk-topic','mqtt-tls'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => {
+    MOCK.mqtt.host = document.getElementById('mqtt-host').value;
+    MOCK.mqtt.port = Number(document.getElementById('mqtt-port').value) || 1883;
+    MOCK.mqtt.user = document.getElementById('mqtt-user').value;
+    MOCK.mqtt.growatt_topic = document.getElementById('mqtt-topic').value;
+    MOCK.mqtt.jk_topic = document.getElementById('mqtt-jk-topic').value;
+    updateTopicPreview();
+  });
+});
+document.getElementById('mqtt-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  await mockFetch('/mqtt_config', {method:'POST'});
+  MOCK.mqtt.enabled = true; MOCK.mqtt.connected = false;
+  document.getElementById('mqtt-log').textContent = `Saved MQTT config (mock): ${MOCK.mqtt.host}:${MOCK.mqtt.port} as ${MOCK.mqtt.user}, topics=${MOCK.mqtt.growatt_topic} / ${MOCK.mqtt.jk_topic}`;
+  updateTopicPreview(); renderStatus();
+});
+document.getElementById('btn-mqtt-save').addEventListener('click', async () => {
+  await mockFetch('/mqtt_config', {method:'POST'});
+  MOCK.mqtt.enabled = true; document.getElementById('mqtt-log').textContent = 'POST /mqtt_config → saved (mock)';
+  updateTopicPreview(); renderStatus();
+});
+document.getElementById('btn-mqtt-connect').addEventListener('click', async () => {
+  await mockFetch('/mqtt_connect', {method:'POST'});
+  MOCK.mqtt.connected = true; MOCK.mqtt.enabled = true;
+  document.getElementById('btn-mqtt-disconnect').disabled = false;
+  document.getElementById('mqtt-log').textContent = `Connected to ${document.getElementById('mqtt-host').value}:${document.getElementById('mqtt-port').value} as ${document.getElementById('mqtt-user').value} (mock)`;
+  updateMqttPreview(); renderStatus();
+});
+document.getElementById('btn-mqtt-disconnect').addEventListener('click', async () => {
+  await mockFetch('/mqtt_disconnect', {method:'POST'});
+  MOCK.mqtt.connected = false; MOCK.mqtt.enabled = false;
+  document.getElementById('btn-mqtt-disconnect').disabled = true;
+  document.getElementById('mqtt-log').textContent = 'Disconnected (mock)'; renderStatus();
+});
+document.getElementById('btn-mqtt-refresh').addEventListener('click', async () => {
+  const res = await mockFetch('/mqtt_status'); const j = await res.json();
+  document.getElementById('mqtt-status-json').textContent = JSON.stringify(j, null, 2);
+  MOCK.mqtt.enabled = j.enabled; MOCK.mqtt.connected = j.connected;
+  renderStatus();
+});
+
+// Wi-Fi
+document.getElementById('wifi-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  await mockFetch('/wifi_config', {method:'POST'});
+  MOCK.wifi.ssid = document.getElementById('wifi-ssid').value;
+  MOCK.wifi.password = document.getElementById('wifi-password').value;
+  MOCK.wifi.channel = Number(document.getElementById('wifi-channel').value) || 1;
+  MOCK.wifi.max_sta = Number(document.getElementById('wifi-max-sta').value) || 4;
+  MOCK.wifi.enabled = document.getElementById('wifi-enabled').checked;
+  document.getElementById('wifi-current').textContent = `${MOCK.wifi.ssid} · 192.168.4.1`;
+  document.getElementById('wifi-current-channel').textContent = MOCK.wifi.channel;
+  document.getElementById('wifi-current-max').textContent = MOCK.wifi.max_sta;
+  log('POST /wifi_config → saved, rebooting (mock — no real reboot)');
+});
+
+// JK-BMS
+document.getElementById('jk-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const mac = document.getElementById('jk-mac').value;
+  await mockFetch(`/jk_bms_connect?mac=${encodeURIComponent(mac)}`, {method:'POST'});
+  MOCK.jk.mac = mac; MOCK.jk.enabled = document.getElementById('jk-enabled').checked;
+  MOCK.jk.connected = true; MOCK.jk.online = true;
+  log(`POST /jk_bms_connect?mac=${mac} → connected (mock)`);
+  renderJk();
+});
+document.getElementById('btn-jk-settings').addEventListener('click', () => { log('JK-BMS request settings 0x96 (mock)'); renderJk(); });
+document.getElementById('btn-jk-info').addEventListener('click', () => { log('JK-BMS request device info 0x97 (mock)'); renderJk(); });
+document.getElementById('btn-jk-refresh').addEventListener('click', async () => {
+  const res = await mockFetch('/jk_bms'); const j = await res.json();
+  document.getElementById('jk-bms-json').textContent = JSON.stringify(j, null, 2);
+  if (j.online) { MOCK.jk.online = true; renderJk(); }
+});
+
+renderStatus(); renderTables(); renderJk(); updateTopicPreview(); updateMqttPreview();
+spark('spark-pv', MOCK.pvSeries, '#ffb74d'); spark('spark-out', MOCK.outSeries, '#4caf50');
+spark('spark-grid', MOCK.gridSeries, '#2196f3'); spark('spark-temp', MOCK.tempSeries, '#ff7043');
+setInterval(() => { pollAll(); }, 2000);
+setInterval(tick, 2000);
+</script>
+</body>
+</html>

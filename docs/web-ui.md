@@ -1,0 +1,44 @@
+# Web UI
+
+HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
+
+## Handlers
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/` | GET | Dashboard HTML (polls `/status.json` every 2 s) |
+| `/ping` | GET | `pong` |
+| `/status.json` | GET | Polling state, input/holding arrays (45/45 — input array is 128, first 45 used for the dashboard), status/charge/battery text, last request/response, log |
+| `/poll` | POST | Request one poll cycle (async) |
+| `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
+| `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
+| `/reset` | POST | `esp_restart()` |
+| `/version` | GET | `{"version": ..., "partition": ..., "offset": ..., "size": ...}` |
+| `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
+| `/raw` | POST | Raw RX capture |
+| `/raw_all` / `/raw_baud_all` | POST | Exhaustive raw capture |
+| `/write` | POST | `?addr=&value=` holding register write (polling enabled) |
+| `/jk_bms` | GET | JK-BMS JSON state |
+| `/jk_bms_connect` | POST | `?mac=AA:BB:CC:DD:EE:FF` — connect, persist MAC |
+| `/controls` | GET | Holding 0-44 JSON |
+| `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
+| `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
+| `/mqtt_status` | GET | MQTT config + connected state, JK MAC/enabled |
+| `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=` — persist, `esp_restart()` |
+| `/*` | GET | 302 redirect to `http://192.168.4.1/` |
+
+`max_uri_handlers` is 32 (22 handlers registered).
+
+## Dashboard mockup
+
+`ui/dashboard_design.html` is a self-contained approval-gate mockup,
+not live firmware. It previews: status banner, metric cards, input/holding
+tables, controls (poll, toggle holding 0 confirm disabled, reset, OTA),
+MQTT section (broker config, topic-prefix preview, publish preview,
+subscribe commands), Wi-Fi config, JK-BMS section, diagnostics.
+
+## Query helpers
+
+`httpd_get_query_int()` / `httpd_get_query_str()` use
+`httpd_req_get_url_query_str()` + `httpd_query_key_value()`.
+`httpd_get_query_string` / `httpd_query_param_*` do not exist in ESP-IDF 5.5.

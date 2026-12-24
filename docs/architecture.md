@@ -1,0 +1,59 @@
+# Architecture
+
+## Overview
+
+ESP32-S3, ESP-IDF 5.5.6, native C. Replaces the octal-ip WiFi-F dongle
+as the factory dongle: the inverter's USB-A port is RS-232 (SP3232), not
+USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
+
+## Modules
+
+| File | Role |
+|---|---|
+| `main/main.c` | `app_main`, UART init, Wi-Fi AP, polling task, NimBLE host + JK-BMS tasks, MQTT auto-start |
+| `main/state.c/.h` | Shared `app_state_t`, `g_state`, polling control (`s_polling_enabled`, `s_poll_requested`), mutex, log ring |
+| `main/settings.c/.h` | NVS persistence (see [persistence.md](persistence.md)) |
+| `main/growatt_modbus.c/.h` | Modbus RTU TX/RX, CRC-16, raw capture, write helpers |
+| `main/growatt_decode.c/.h` | `growatt_state_t`, status text, output/charge config, battery type text |
+| `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`) |
+| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands) — renamed from `mqtt_client.h` to avoid collision with IDF's `mqtt_client.h` |
+| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Wi-Fi, JK-BMS, OTA) |
+| `main/tcp_debug.c/.h` | TCP debug server 192.168.4.1:1234 |
+| `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
+| `sdkconfig.defaults` | Custom dual-OTA partition table, NimBLE BLE-only |
+
+## Boot sequence
+
+1. `esp_ota_mark_app_valid_cancel_rollback()`
+2. `esp_netif_init()`, `esp_event_loop_create_default()`, `nvs_flash_init()`
+3. `app_state_init()` — defaults, then `settings_load()` (NVS over defaults)
+4. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
+5. `init_uart()`, `init_wifi_ap()` (persisted SSID/password/channel/max_sta)
+6. `web_ui_init()`, `tcp_debug_start()`
+7. `polling_task` (reads input 0-97 in 45-word chunks + holding 0-44)
+8. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`
+9. MQTT auto-start if persisted `mqtt_enabled` and host set
+
+## Polling control
+
+Centralized in `state.c`: `s_polling_enabled` / `s_poll_requested`.
+`polling_start()` / `polling_stop()` persist via `settings_save_polling()`.
+HTTP: `POST /poll_start`, `POST /poll_stop`, `POST /poll` (request once).
+TCP: `START`, `STOP`, `POLLING`. OTA stops polling before `esp_ota_begin()`.
+`poll_once()` refuses to run when polling is stopped.
+
+## State
+
+`app_state_t` (state.h):
+- `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[45]` for 0-44)
+- `modbus` (`modbus_client_t`)
+- `jk_bms` (`jk_bms_ble_t` with `jk_bms_state_t` — cell voltages, SOC, temps, errors)
+- `mqtt_client` (`mqtt_client_t`) + `mqtt_host/user/password/topic/jk_bms_topic`
+- `wifi_ssid/password/channel/max_sta/enabled`
+- `poll_interval_ms` (persisted, default `POLL_INTERVAL_MS` = 5000)
+- Log ring `log_lines[32]`, mutex.
+
+## Include-path note
+
+`mqtt_client_app.h` is included as `<mqtt_client.h>` for the IDF header;
+the local wrapper is `mqtt_client_app.h`/`mqtt_client_app.c`.

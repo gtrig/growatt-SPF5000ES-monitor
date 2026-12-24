@@ -1,0 +1,199 @@
+# MQTT
+
+Replicates the live broker at **192.168.8.200:1883** so the existing
+Grafana dashboard keeps working. Probed 2026-12-24 (paho-mqtt, `#` subscribe).
+
+## Configurable topic prefixes (multiple devices)
+
+Every device must be addressable by a different prefix. There are
+**two independent prefixes**:
+
+| Setting | Default | Published | Subscribed |
+|---|---|---|---|
+| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/#` |
+| `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/#`, `<prefix>/#` |
+
+Configure via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
+`topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`.
+Persisted in NVS `settings` (`mqtt_topic`, `jk_bms_topic`, `mqtt_host`,
+`mqtt_user`, `mqtt_password`, `mqtt_port`, `mqtt_enabled`, `mqtt_use_tls`).
+
+## Growatt topics
+
+### `<growatt>/status` (plain text, not JSON)
+
+Observed payloads:
+
+- `"Trying to read MODBUS"` when no poll yet / online is false
+- `"Success reading modbus"` when `input_valid` and `modbus_online`
+
+Published on every poll cycle. QoS 0, non-retained.
+
+### `<growatt>/metrics` (JSON, QoS 0, non-retained)
+
+Published on every poll cycle. Keys (in order, from the legacy octal-ip
+firmware observed on the wire):
+
+```
+System_Status, Vpv1, Ppv1_H, Ppv1_L, Buck1Curr,
+OP_Watt_H, OP_Watt_L, OP_VA_H, OP_VA_L,
+ACChr_Watt_H, ACChr_Watt_L, ACChr_VA_H, ACChr_VA_L,
+Bat_Volt, BatterySOC, Bus_Volt, Grid_Volt, Line_Freq,
+OutputVolt, OutputFreq, Ouput_DCV, InvTemp, DcDc_Temp, LoadPercent,
+Time_Total_H, Time_Total_L, Buck1_NTC, OP_Curr, Inv_Curr,
+AC_InWatt_H, AC_InWatt_L, AC_InVA_H, AC_InVA_L,
+FaultBit, WarningBit, FaultValue, WarningValue, ConstantPowerOKFlag,
+Epv1_today_H, Epv1_today_L, Epv1_Total_H, Epv1_Total_L,
+Eac_chrToday_H, Eac_chrToday_L, Eac_chrTotal_H, Eac_chrTotal_L,
+Ebat_dischrToday_H, Ebat_dischrToday_L, Ebat_dischrTotal_H, Ebat_dischrTotal_L,
+Eac_dischrToday_H, Eac_dischrToday_L, Eac_dischrTotal_H, Eac_dischrTotal_L,
+ACChrCurr, AC_DisChrWatt_H, AC_DisChrWatt_L, AC_DisChrVA_H, AC_DisChrVA_L,
+Bat_DisChrWatt_H, Bat_DisChrWatt_L, Bat_DisChrVA_H, Bat_DisChrVA_L,
+Bat_Watt_H, Bat_Watt_L, BatOverCharge, MpptFanSpeed, InvFanSpeed
+```
+
+Register mapping (input 0-97):
+
+| Key | Register | Scale |
+|---|---|---|
+| System_Status | 0 | 0.1 |
+| Vpv1 | 1 | 0.1 |
+| Ppv1_H | 3 | 0.1 |
+| Ppv1_L | 3 | 25.6 (duplicate of H, see H/L note) |
+| Buck1Curr | 7 | 0.1 |
+| OP_Watt_H | 9 | 0.1 |
+| OP_Watt_L | 9 | 25.6 |
+| OP_VA_H | 11 | 0.1 |
+| OP_VA_L | 11 | 25.6 |
+| ACChr_Watt_H | 13 | 0.1 |
+| ACChr_Watt_L | 13 | 25.6 |
+| ACChr_VA_H | 13 | 0.1 |
+| ACChr_VA_L | 14 | 0.1 |
+| Bat_Volt | 17 | 0.01 |
+| BatterySOC | 18 | 1 |
+| Bus_Volt | 20 | 0.1 |
+| Grid_Volt | 20 | 0.1 |
+| Line_Freq | 21 | 0.01 |
+| OutputVolt | 22 | 0.1 |
+| OutputFreq | 23 | 0.01 |
+| Ouput_DCV | 24 | 0.1 |
+| InvTemp | 25 | 0.1 |
+| DcDc_Temp | 26 | 0.1 |
+| LoadPercent | 27 | 0.1 |
+| Time_Total_H/L | 30 / 31 | 1 |
+| Buck1_NTC | 32 | 0.1 |
+| OP_Curr | 34 | 0.1 |
+| Inv_Curr | 35 | 0.1 |
+| AC_InWatt_H | 36 | 0.1 |
+| AC_InWatt_L | 36 | 25.6 |
+| AC_InVA_H | 36 | 0.1 |
+| AC_InVA_L | 36 | 25.6 |
+| FaultBit | 40 | 1 |
+| WarningBit | 41 | 1 |
+| FaultValue | 42 | 1 |
+| WarningValue | 43 | 1 |
+| ConstantPowerOKFlag | 44 | 1 |
+| Epv1_today_H/L | 48 | 0.1 / 25.6 |
+| Epv1_Total_H/L | 50 | 0.1 / 25.6 |
+| Eac_chrToday_H/L | 56 | 0.1 / 25.6 |
+| Eac_chrTotal_H/L | 58 | 0.1 / 25.6 |
+| Ebat_dischrToday_H/L | 60 | 0.1 / 25.6 |
+| Ebat_dischrTotal_H/L | 62 | 0.1 / 25.6 |
+| Eac_dischrToday_H/L | 64 | 0.1 / 25.6 |
+| Eac_dischrTotal_H/L | 66 | 0.1 / 25.6 |
+| ACChrCurr | 68 | 0.1 |
+| AC_DisChrWatt_H/L | 69 | 0.1 / 25.6 |
+| AC_DisChrVA_H/L | 69 | 0.1 / 25.6 (H=69, L=70 for VA) |
+| Bat_DisChrWatt_H/L | 77 | 0.1 / 25.6 |
+| Bat_DisChrVA_H/L | 77 | 0.1 / 25.6 (H=77, L=78 for VA) |
+| Bat_Watt_H/L | 77 | 0.1 / 25.6 |
+| BatOverCharge | 80 | 0.1 |
+| MpptFanSpeed | 81 | 1 |
+| InvFanSpeed | 82 | 1 |
+
+**H/L note:** The legacy firmware published both `_H` and `_L` from the
+same high register: `H = raw * 0.1`, `L = raw * 25.6` (ratio 256:1,
+as observed on the wire). This implementation reproduces that exactly —
+the `_L` values are NOT the low word of a 32-bit pair. Energy pairs use
+the same duplicate scaling from their high register. Marked "verify" in
+the UI mockup, not guessed.
+
+### `<growatt>/holding` and `<growatt>/controls`
+
+JSON of holding 0-44, plus `output_config`, `charge_config`,
+`max_charge_current`, `bulk_charge_volt`, `float_charge_volt`,
+`bat_low_to_uti`, `ac_charge_current`, `battery_type`, `com_address`.
+Published on every poll cycle.
+
+## JK-BMS topics (HA-style, retained)
+
+Published from `mqtt_client_publish_jk_bms()` on every poll cycle
+when the BMS is online. Prefix is the configurable `jk_bms_topic`
+(default `jk-bms`):
+
+| Topic | Payload | Retained |
+|---|---|---|
+| `<jk>/status` | `online` | yes |
+| `<jk>/binary_sensor/jk-bms_charging/state` | `ON`/`OFF` | yes |
+| `<jk>/binary_sensor/jk-bms_discharging/state` | `ON`/`OFF` | yes |
+| `<jk>/binary_sensor/jk-bms_balancing/state` | `ON`/`OFF` | yes |
+| `<jk>/binary_sensor/jk-bms_online_status/state` | `ON` | yes |
+| `<jk>/binary_sensor/jk-bms_heating/state` | `ON`/`OFF` | yes |
+| `<jk>/switch/jk-bms_charging/state`, `discharging`, `balancer`, `emergency`, `heating` | `ON`/`OFF` | yes |
+| `<jk>/sensor/jk-bms_state_of_charge/state` | `%.0f` | yes |
+| `<jk>/sensor/jk-bms_total_voltage/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_current/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_power/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_charging_power/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_discharging_power/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_power_tube_temperature/state` | `%.1f` | yes |
+| `<jk>/sensor/jk-bms_average_cell_voltage/state` | `%.3f` | yes |
+| `<jk>/sensor/jk-bms_delta_cell_voltage/state` | `%.3f` | yes |
+| `<jk>/sensor/jk-bms_min_cell_voltage/state`, `max_cell_voltage` | `%.3f` | yes |
+| `<jk>/sensor/jk-bms_min_voltage_cell/state`, `max_voltage_cell` | cell index | yes |
+| `<jk>/sensor/jk-bms_capacity_remaining/state` | Ah, `%.3f` | yes |
+| `<jk>/sensor/jk-bms_total_battery_capacity_setting/state` | Ah | yes |
+| `<jk>/sensor/jk-bms_charging_cycles/state` | cycles | yes |
+| `<jk>/sensor/jk-bms_total_charging_cycle_capacity/state` | Ah | yes |
+| `<jk>/sensor/jk-bms_total_runtime/state` | seconds | yes |
+| `<jk>/sensor/jk-bms_balancing_current/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_errors_bitmask/state` | errors bitmask | yes |
+| `<jk>/sensor/jk-bms_emergency_time_countdown/state` | `0` | yes |
+| `<jk>/sensor/jk-bms_heating_current/state` | `%.2f` | yes |
+| `<jk>/sensor/jk-bms_errors/state` | `""` | yes |
+| `<jk>/sensor/jk-bms_cell_voltage_1..16/state` | `%.3f` | yes |
+| `<jk>/sensor/jk-bms_cell_resistance_1..16/state` | `%.3f` | yes |
+| `<jk>/sensor/jk-bms_temperature_sensor_1..5/state` | `%.1f` | yes |
+| `<jk>/number/jk-bms_cell_count/state` | `%.6f` | yes |
+| `<jk>/number/jk-bms_total_battery_capacity/state` | `%.6f` | yes |
+| `<jk>/number/jk-bms_max_charge_current/state` | `%.6f` | yes |
+| `<jk>/number/jk-bms_max_discharge_current/state` | `%.6f` | yes |
+| `<jk>/number/jk-bms_cell_voltage_undervoltage_protection/state` | `%.6f` | yes |
+| `<jk>/number/jk-bms_cell_voltage_overvoltage_protection/state` | `%.6f` | yes |
+| `<jk>/jk_bms` | Legacy single-JSON (soc, voltage, current, power, mos_temp, errors, charge, discharge, cells) | no |
+
+**Discovery configs** (`homeassistant/*/config`) are NOT republished by
+this firmware — Home Assistant discovery is out of scope; Grafana reads
+the state topics above.
+
+## Commands (subscribe)
+
+`MQTT_EVENT_CONNECTED` subscribes:
+
+- `<growatt>/command/#`
+- `<jk_bms>/command/#`
+- `<jk_bms>/#` (captures HA `.../command` topics)
+
+`mqtt_client_handle_command()` routes by topic substring:
+
+- `.../polling` with `start` / `stop`
+- `.../poll` with `now`
+- `.../toggle` with `on` / `off` (holding 0, `0x0000` / `0x0100`)
+- `.../reset` (any payload) — `esp_restart()`
+
+## Implementation
+
+`main/mqtt_client_app.c/.h`: `esp_mqtt_client_init`, `register_event`,
+`publish`, `subscribe_single`. Client ID `esp32s3-growatt`, MQTT 3.1.1.
+Auto-start on boot if persisted `mqtt_enabled` (see
+[architecture.md](architecture.md) and [persistence.md](persistence.md)).

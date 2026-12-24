@@ -9,6 +9,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include "mqtt_client_app.h"
+#include "jk_bms_ble.h"
+#include "settings.h"
 
 static const char *TAG = "web";
 
@@ -297,6 +300,207 @@ static esp_err_t toggle_handler(httpd_req_t *req)
 #endif
 }
 
+static bool httpd_get_query_int(httpd_req_t *req, const char *key, int *out)
+{
+    char qstr[512];
+    if (httpd_req_get_url_query_str(req, qstr, sizeof(qstr)) != ESP_OK) return false;
+    char val[32] = {0};
+    if (httpd_query_key_value(qstr, key, val, sizeof(val)) != ESP_OK) return false;
+    *out = strtol(val, NULL, 10);
+    return true;
+}
+
+static bool httpd_get_query_str(httpd_req_t *req, const char *key, char *out, size_t out_size)
+{
+    char qstr[512];
+    if (httpd_req_get_url_query_str(req, qstr, sizeof(qstr)) != ESP_OK) return false;
+    return httpd_query_key_value(qstr, key, out, out_size) == ESP_OK;
+}
+
+static esp_err_t write_handler(httpd_req_t *req)
+{
+    // POST /write?addr=34&value=70  (holding register write)
+    // POST /write?addr=1&value=1    (output config)
+    // POST /write?addr=2&value=0    (charge config)
+    // POST /write?addr=35&value=560 (bulk charge volt, decivolts)
+    // POST /write?addr=36&value=560 (float charge volt)
+    // POST /write?addr=38&value=70  (AC charge current)
+    // POST /write?addr=39&value=3   (battery type)
+    // POST /write?addr=30&value=1   (com address)
+    // POST /write?addr=0&value=0x0000/0x0100 (on/off)
+    if (!polling_is_enabled()) {
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "Polling stopped", 15);
+    }
+    int addr = -1, value = -1;
+    httpd_get_query_int(req, "addr", &addr);
+    httpd_get_query_int(req, "value", &value);
+    if (addr < 0 || value < 0) {
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "Missing addr/value", 17);
+    }
+    modbus_result_t result = modbus_write_holding_register(&g_state->modbus, (uint16_t)addr, (uint16_t)value);
+    if (result == MB_OK) {
+        app_state_log("Write holding %d = 0x%04x OK", addr, value);
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "OK", 2);
+    }
+    app_state_log("Write holding %d failed: %d", addr, result);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "FAIL", 4);
+}
+
+static esp_err_t jk_bms_connect_handler(httpd_req_t *req)
+{
+    char mac[18] = {0};
+    if (httpd_get_query_str(req, "mac", mac, sizeof(mac))) {
+        jk_bms_ble_connect_by_mac(mac);
+        g_state->jk_bms.enabled = true;
+        settings_save_jk_bms();
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "JK-BMS connect requested", 22);
+    }
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "Missing mac", 10);
+}
+
+static esp_err_t jk_bms_handler(httpd_req_t *req)
+{
+    char buf[2048];
+    app_state_take_lock();
+    snprintf(buf, sizeof(buf),
+        "{\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
+        "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,"
+        "\"avg_cell_voltage\":%.3f,\"delta_cell_voltage\":%.3f,\"mos_temp\":%.1f,\"errors\":0x%08lx,"
+        "\"charge_mosfet\":%s,\"discharge_mosfet\":%s,\"max_charge_current\":%.2f,\"max_discharge_current\":%.2f,"
+        "\"cell_uvp\":%.3f,\"cell_ovp\":%.3f,\"nominal_capacity_ah\":%.1f,\"last_update_ms\":%lu}",
+        g_state->jk_bms.connected ? "true" : "false",
+        g_state->jk_bms.bms.online ? "true" : "false",
+        g_state->jk_bms.mac,
+        g_state->jk_bms.bms.name,
+        g_state->jk_bms.bms.hw_version,
+        g_state->jk_bms.bms.sw_version,
+        g_state->jk_bms.bms.cell_count,
+        g_state->jk_bms.bms.soc,
+        g_state->jk_bms.bms.battery_voltage,
+        g_state->jk_bms.bms.battery_current,
+        g_state->jk_bms.bms.avg_cell_voltage,
+        g_state->jk_bms.bms.delta_cell_voltage,
+        g_state->jk_bms.bms.mos_temp,
+        (uint32_t)g_state->jk_bms.bms.errors_bitmask,
+        g_state->jk_bms.bms.charge_mosfet ? "true" : "false",
+        g_state->jk_bms.bms.discharge_mosfet ? "true" : "false",
+        g_state->jk_bms.bms.max_charge_current,
+        g_state->jk_bms.bms.max_discharge_current,
+        g_state->jk_bms.bms.cell_uvp,
+        g_state->jk_bms.bms.cell_ovp,
+        g_state->jk_bms.bms.nominal_capacity_ah,
+        (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS - g_state->jk_bms.bms.last_update_ms));
+    app_state_give_lock();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, strlen(buf));
+}
+
+static esp_err_t mqtt_config_handler(httpd_req_t *req)
+{
+    // POST /mqtt_config?host=...&port=1883&user=...&password=...
+    //   &topic=growatt&growatt_topic=growatt&jk_topic=jk-bms
+    // "topic" is the legacy alias for the Growatt topic prefix.
+    char port_str[16] = {0};
+    httpd_get_query_str(req, "host", g_state->mqtt_host, sizeof(g_state->mqtt_host) - 1);
+    httpd_get_query_str(req, "user", g_state->mqtt_user, sizeof(g_state->mqtt_user) - 1);
+    httpd_get_query_str(req, "password", g_state->mqtt_password, sizeof(g_state->mqtt_password) - 1);
+    if (httpd_get_query_str(req, "growatt_topic", g_state->mqtt_topic, sizeof(g_state->mqtt_topic) - 1)) {
+    } else if (httpd_get_query_str(req, "topic", g_state->mqtt_topic, sizeof(g_state->mqtt_topic) - 1)) {
+    }
+    httpd_get_query_str(req, "jk_topic", g_state->jk_bms_topic, sizeof(g_state->jk_bms_topic) - 1);
+    httpd_get_query_str(req, "jk_bms_topic", g_state->jk_bms_topic, sizeof(g_state->jk_bms_topic) - 1);
+    if (httpd_get_query_str(req, "port", port_str, sizeof(port_str))) {
+        g_state->mqtt_client.port = strtol(port_str, NULL, 10);
+    }
+    if (httpd_get_query_str(req, "use_tls", port_str, sizeof(port_str))) {
+        g_state->mqtt_client.use_tls = (strtol(port_str, NULL, 10) != 0);
+    }
+    mqtt_client_init(&g_state->mqtt_client);
+    /* Preserve port/tls set above after init (init resets use_tls) */
+    if (g_state->mqtt_client.port == 0) g_state->mqtt_client.port = 1883;
+    mqtt_client_start(&g_state->mqtt_client);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "MQTT configured", 13);
+}
+
+static esp_err_t wifi_config_handler(httpd_req_t *req)
+{
+    // POST /wifi_config?ssid=...&password=...&channel=1&max_sta=4
+    // Persist and restart: the AP must restart to apply new credentials.
+    char ssid[64] = {0}, password[32] = {0};
+    int channel = -1, max_sta = -1;
+    if (httpd_get_query_str(req, "ssid", ssid, sizeof(ssid))) strncpy(g_state->wifi_ssid, ssid, sizeof(g_state->wifi_ssid) - 1);
+    if (httpd_get_query_str(req, "password", password, sizeof(password))) strncpy(g_state->wifi_password, password, sizeof(g_state->wifi_password) - 1);
+    if (httpd_get_query_int(req, "channel", &channel)) g_state->wifi_channel = channel;
+    if (httpd_get_query_int(req, "max_sta", &max_sta)) g_state->wifi_max_sta = max_sta;
+    if (httpd_get_query_int(req, "enabled", &channel)) g_state->wifi_enabled = (channel != 0);
+    settings_save_wifi();
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_send(req, "Wi-Fi configured, rebooting", 22);
+    esp_restart();
+    return ESP_OK;
+}
+
+static esp_err_t mqtt_status_handler(httpd_req_t *req)
+{
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+        "{\"enabled\":%s,\"connected\":%s,\"host\":\"%s\",\"port\":%d,\"user\":\"%s\","
+        "\"growatt_topic\":\"%s\",\"jk_bms_topic\":\"%s\",\"jk_mac\":\"%s\",\"jk_enabled\":%s}",
+        g_state->mqtt_enabled ? "true" : "false",
+        g_state->mqtt_client.connected ? "true" : "false",
+        g_state->mqtt_host, g_state->mqtt_client.port, g_state->mqtt_user,
+        g_state->mqtt_topic, g_state->jk_bms_topic,
+        g_state->jk_bms.mac, g_state->jk_bms.enabled ? "true" : "false");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, strlen(buf));
+}
+
+static esp_err_t mqtt_connect_handler(httpd_req_t *req)
+{
+    mqtt_client_init(&g_state->mqtt_client);
+    mqtt_client_start(&g_state->mqtt_client);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "MQTT started", 11);
+}
+
+static esp_err_t mqtt_disconnect_handler(httpd_req_t *req)
+{
+    mqtt_client_stop(&g_state->mqtt_client);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "MQTT stopped", 11);
+}
+
+static esp_err_t controls_handler(httpd_req_t *req)
+{
+    // GET /controls -> JSON of all holding 0-44 controls
+    char buf[4096];
+    app_state_take_lock();
+    snprintf(buf, sizeof(buf),
+        "{\"holding\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u],"
+        "\"output_config\":%u,\"charge_config\":%u,\"max_charge_current\":%u,\"bulk_charge_volt\":%u,\"float_charge_volt\":%u,\"bat_low_to_uti\":%u,\"ac_charge_current\":%u,\"battery_type\":%u,\"com_address\":%u}",
+        g_state->growatt.holding[0], g_state->growatt.holding[1], g_state->growatt.holding[2], g_state->growatt.holding[3], g_state->growatt.holding[4],
+        g_state->growatt.holding[5], g_state->growatt.holding[6], g_state->growatt.holding[7], g_state->growatt.holding[8], g_state->growatt.holding[9],
+        g_state->growatt.holding[10], g_state->growatt.holding[11], g_state->growatt.holding[12], g_state->growatt.holding[13], g_state->growatt.holding[14],
+        g_state->growatt.holding[15], g_state->growatt.holding[16], g_state->growatt.holding[17], g_state->growatt.holding[18], g_state->growatt.holding[19],
+        g_state->growatt.holding[20], g_state->growatt.holding[21], g_state->growatt.holding[22], g_state->growatt.holding[23], g_state->growatt.holding[24],
+        g_state->growatt.holding[25], g_state->growatt.holding[26], g_state->growatt.holding[27], g_state->growatt.holding[28], g_state->growatt.holding[29],
+        g_state->growatt.holding[30], g_state->growatt.holding[31], g_state->growatt.holding[32], g_state->growatt.holding[33], g_state->growatt.holding[34],
+        g_state->growatt.holding[35], g_state->growatt.holding[36], g_state->growatt.holding[37], g_state->growatt.holding[38], g_state->growatt.holding[39],
+        g_state->growatt.holding[40], g_state->growatt.holding[41], g_state->growatt.holding[42], g_state->growatt.holding[43], g_state->growatt.holding[44],
+        g_state->growatt.holding[1], g_state->growatt.holding[2], g_state->growatt.holding[34], g_state->growatt.holding[35], g_state->growatt.holding[36],
+        g_state->growatt.holding[37], g_state->growatt.holding[38], g_state->growatt.holding[39], g_state->growatt.holding[30]);
+    app_state_give_lock();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, strlen(buf));
+}
+
 static esp_err_t reset_handler(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/plain");
@@ -426,6 +630,33 @@ void web_ui_register_handlers(void)
     httpd_uri_t raw_baud_all = { .uri = "/raw_baud_all", .method = HTTP_POST, .handler = raw_baud_all_handler };
     httpd_register_uri_handler(s_server, &raw_baud_all);
 
+    httpd_uri_t write = { .uri = "/write", .method = HTTP_POST, .handler = write_handler };
+    httpd_register_uri_handler(s_server, &write);
+
+    httpd_uri_t jk_bms = { .uri = "/jk_bms", .method = HTTP_GET, .handler = jk_bms_handler };
+    httpd_register_uri_handler(s_server, &jk_bms);
+
+    httpd_uri_t controls = { .uri = "/controls", .method = HTTP_GET, .handler = controls_handler };
+    httpd_register_uri_handler(s_server, &controls);
+
+    httpd_uri_t mqtt_config = { .uri = "/mqtt_config", .method = HTTP_POST, .handler = mqtt_config_handler };
+    httpd_register_uri_handler(s_server, &mqtt_config);
+
+    httpd_uri_t mqtt_connect = { .uri = "/mqtt_connect", .method = HTTP_POST, .handler = mqtt_connect_handler };
+    httpd_register_uri_handler(s_server, &mqtt_connect);
+
+    httpd_uri_t mqtt_disconnect = { .uri = "/mqtt_disconnect", .method = HTTP_POST, .handler = mqtt_disconnect_handler };
+    httpd_register_uri_handler(s_server, &mqtt_disconnect);
+
+    httpd_uri_t wifi_config = { .uri = "/wifi_config", .method = HTTP_POST, .handler = wifi_config_handler };
+    httpd_register_uri_handler(s_server, &wifi_config);
+
+    httpd_uri_t mqtt_status = { .uri = "/mqtt_status", .method = HTTP_GET, .handler = mqtt_status_handler };
+    httpd_register_uri_handler(s_server, &mqtt_status);
+
+    httpd_uri_t jk_connect = { .uri = "/jk_bms_connect", .method = HTTP_POST, .handler = jk_bms_connect_handler };
+    httpd_register_uri_handler(s_server, &jk_connect);
+
     httpd_uri_t poll_start = { .uri = "/poll_start", .method = HTTP_POST, .handler = poll_start_handler };
     esp_err_t start_err = httpd_register_uri_handler(s_server, &poll_start);
     if (start_err != ESP_OK) ESP_LOGE(TAG, "/poll_start register failed: %d (%s)", (int)start_err, esp_err_to_name(start_err));
@@ -450,7 +681,7 @@ void web_ui_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
     config.stack_size = 32768;
-    config.max_uri_handlers = 16; /* default is 8; we register 11 handlers */
+    config.max_uri_handlers = 32; /* default is 8; we register 22 handlers */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
     config.uri_match_fn = httpd_uri_match_wildcard;

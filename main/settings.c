@@ -1,0 +1,139 @@
+#include "settings.h"
+#include "state.h"
+#include "config.h"
+#include "nvs.h"
+#include "esp_log.h"
+#include <string.h>
+#include <stdio.h>
+
+static const char *TAG = "settings";
+static const char *NS = "settings";
+
+static void settings_get_str(nvs_handle_t handle, const char *key, char *dst, size_t dst_size)
+{
+    if (dst_size == 0) return;
+    dst[0] = '\0';
+    size_t len = dst_size;
+    if (nvs_get_str(handle, key, dst, &len) == ESP_OK) {
+        if (len > dst_size) {
+            dst[dst_size - 1] = '\0';
+        }
+    }
+}
+
+static void settings_set_str(nvs_handle_t handle, const char *key, const char *value)
+{
+    if (value) nvs_set_str(handle, key, value);
+}
+
+static void settings_get_i32(nvs_handle_t handle, const char *key, int *out, int fallback)
+{
+    int32_t v = fallback;
+    if (nvs_get_i32(handle, key, &v) == ESP_OK) *out = (int)v;
+}
+
+static void settings_get_u32(nvs_handle_t handle, const char *key, uint32_t *out, uint32_t fallback)
+{
+    uint32_t v = fallback;
+    if (nvs_get_u32(handle, key, &v) == ESP_OK) *out = v;
+}
+
+static void settings_get_u8(nvs_handle_t handle, const char *key, uint8_t *out, uint8_t fallback)
+{
+    uint8_t v = fallback;
+    if (nvs_get_u8(handle, key, &v) == ESP_OK) *out = v;
+}
+
+void settings_load(void)
+{
+    if (!g_state) return;
+    nvs_handle_t handle = 0;
+    if (nvs_open(NS, NVS_READONLY, &handle) != ESP_OK) {
+        ESP_LOGW(TAG, "NVS open failed, using defaults");
+        return;
+    }
+    settings_get_str(handle, "wifi_ssid", g_state->wifi_ssid, sizeof(g_state->wifi_ssid));
+    settings_get_str(handle, "wifi_password", g_state->wifi_password, sizeof(g_state->wifi_password));
+    settings_get_i32(handle, "wifi_channel", &g_state->wifi_channel, AP_CHANNEL);
+    settings_get_i32(handle, "wifi_max_sta", &g_state->wifi_max_sta, AP_MAX_STA);
+    uint8_t wifi_en = 1;
+    settings_get_u8(handle, "wifi_enabled", &wifi_en, 1);
+    g_state->wifi_enabled = (wifi_en != 0);
+
+    settings_get_str(handle, "mqtt_host", g_state->mqtt_host, sizeof(g_state->mqtt_host));
+    settings_get_str(handle, "mqtt_user", g_state->mqtt_user, sizeof(g_state->mqtt_user));
+    settings_get_str(handle, "mqtt_password", g_state->mqtt_password, sizeof(g_state->mqtt_password));
+    settings_get_str(handle, "mqtt_topic", g_state->mqtt_topic, sizeof(g_state->mqtt_topic));
+    if (!g_state->mqtt_topic[0]) strncpy(g_state->mqtt_topic, "growatt", sizeof(g_state->mqtt_topic) - 1);
+    settings_get_i32(handle, "mqtt_port", &g_state->mqtt_client.port, 1883);
+    uint8_t mqtt_en = 0;
+    settings_get_u8(handle, "mqtt_enabled", &mqtt_en, 0);
+    g_state->mqtt_enabled = (mqtt_en != 0);
+    g_state->mqtt_client.enabled = g_state->mqtt_enabled;
+    uint8_t tls = 0;
+    settings_get_u8(handle, "mqtt_use_tls", &tls, 0);
+    g_state->mqtt_client.use_tls = (tls != 0);
+
+    settings_get_str(handle, "jk_bms_mac", g_state->jk_bms.mac, sizeof(g_state->jk_bms.mac));
+    settings_get_str(handle, "jk_bms_topic", g_state->jk_bms_topic, sizeof(g_state->jk_bms_topic));
+    if (!g_state->jk_bms_topic[0]) strncpy(g_state->jk_bms_topic, "jk-bms", sizeof(g_state->jk_bms_topic) - 1);
+    uint8_t jk_en = 1;
+    settings_get_u8(handle, "jk_bms_enabled", &jk_en, 1);
+    g_state->jk_bms.enabled = (jk_en != 0);
+
+    uint8_t poll_en = 1;
+    settings_get_u8(handle, "polling_enabled", &poll_en, 1);
+    s_polling_enabled = (poll_en != 0);
+    uint32_t interval = POLL_INTERVAL_MS;
+    settings_get_u32(handle, "poll_interval_ms", &interval, POLL_INTERVAL_MS);
+    g_state->poll_interval_ms = interval;
+
+    nvs_close(handle);
+    ESP_LOGI(TAG, "Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u",
+             g_state->wifi_ssid[0] ? g_state->wifi_ssid : "(default)",
+             g_state->mqtt_host[0] ? g_state->mqtt_host : "(default)",
+             g_state->mqtt_topic[0] ? g_state->mqtt_topic : "(default)",
+             g_state->mqtt_client.port, g_state->mqtt_enabled,
+             g_state->jk_bms.mac[0] ? g_state->jk_bms.mac : "(none)",
+             g_state->jk_bms.enabled, s_polling_enabled, g_state->poll_interval_ms);
+}
+
+static void settings_save_internal(void)
+{
+    if (!g_state) return;
+    nvs_handle_t handle = 0;
+    if (nvs_open(NS, NVS_READWRITE, &handle) != ESP_OK) {
+        ESP_LOGE(TAG, "NVS open (write) failed");
+        return;
+    }
+    settings_set_str(handle, "wifi_ssid", g_state->wifi_ssid);
+    settings_set_str(handle, "wifi_password", g_state->wifi_password);
+    nvs_set_i32(handle, "wifi_channel", g_state->wifi_channel);
+    nvs_set_i32(handle, "wifi_max_sta", g_state->wifi_max_sta);
+    nvs_set_u8(handle, "wifi_enabled", g_state->wifi_enabled ? 1 : 0);
+
+    settings_set_str(handle, "mqtt_host", g_state->mqtt_host);
+    settings_set_str(handle, "mqtt_user", g_state->mqtt_user);
+    settings_set_str(handle, "mqtt_password", g_state->mqtt_password);
+    settings_set_str(handle, "mqtt_topic", g_state->mqtt_topic);
+    nvs_set_i32(handle, "mqtt_port", g_state->mqtt_client.port);
+    nvs_set_u8(handle, "mqtt_enabled", g_state->mqtt_enabled ? 1 : 0);
+    nvs_set_u8(handle, "mqtt_use_tls", g_state->mqtt_client.use_tls ? 1 : 0);
+
+    settings_set_str(handle, "jk_bms_mac", g_state->jk_bms.mac);
+    settings_set_str(handle, "jk_bms_topic", g_state->jk_bms_topic);
+    nvs_set_u8(handle, "jk_bms_enabled", g_state->jk_bms.enabled ? 1 : 0);
+
+    nvs_set_u8(handle, "polling_enabled", s_polling_enabled ? 1 : 0);
+    nvs_set_u32(handle, "poll_interval_ms", g_state->poll_interval_ms);
+
+    nvs_commit(handle);
+    nvs_close(handle);
+    ESP_LOGI(TAG, "Settings saved to NVS");
+}
+
+void settings_save_all(void) { settings_save_internal(); }
+void settings_save_mqtt(void) { settings_save_internal(); }
+void settings_save_polling(void) { settings_save_internal(); }
+void settings_save_jk_bms(void) { settings_save_internal(); }
+void settings_save_wifi(void) { settings_save_internal(); }

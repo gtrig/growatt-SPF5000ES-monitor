@@ -6,6 +6,9 @@ idf_component_register(
         "state.c"
         "web_ui.c"
         "tcp_debug.c"
+        "jk_bms_ble.c"
+        "mqtt_client_app.c"
+        "settings.c"
     INCLUDE_DIRS
         "."
     REQUIRES
@@ -19,4 +22,6 @@ idf_component_register(
         freertos
         app_update
         esp_partition
+        bt
+        mqtt
 )

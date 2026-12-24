@@ -3,7 +3,7 @@
 #include <stdbool.h>
 
 typedef struct {
-    uint16_t input[45];
+    uint16_t input[128]; /* 0-97 polled in 45-word chunks; 98-127 reserved */
     uint16_t holding[45];
     bool input_valid;
     bool holding_valid;
