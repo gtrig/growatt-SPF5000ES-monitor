@@ -16,6 +16,7 @@
 #include "tcp_debug.h"
 #include "jk_bms_ble.h"
 #include "mqtt_client_app.h"
+#include "wifi_scan.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include <stdio.h>
@@ -177,11 +178,13 @@ static void polling_task(void *arg)
 {
     app_state_log("Polling task started");
     while (true) {
+        inverter_write_service();
         if (!s_polling_enabled) {
             vTaskDelay(100 / portTICK_PERIOD_MS);
             continue;
         }
         poll_once();
+        inverter_write_service();
         if (s_poll_requested) {
             s_poll_requested = false;
             continue;
@@ -272,7 +275,7 @@ static void init_wifi(void)
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
-    if (g_state && g_state->wifi_enabled && g_state->wifi_ssid[0] && g_state->wifi_password[0]) {
+    if (g_state && g_state->wifi_enabled && g_state->wifi_ssid[0]) {
         /* Client mode: join the configured network. */
         ESP_LOGI(TAG, "Wi-Fi STA mode: trying to join '%s'", g_state->wifi_ssid);
         if (g_state) snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
@@ -281,7 +284,7 @@ static void init_wifi(void)
         wifi_config_t sta_config = {
             .sta = {
                 .scan_method = WIFI_ALL_CHANNEL_SCAN,
-                .threshold.authmode = WIFI_AUTH_WPA2_PSK,
+                .threshold.authmode = g_state->wifi_password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN,
             },
         };
         memcpy(sta_config.sta.ssid, g_state->wifi_ssid, sizeof(sta_config.sta.ssid) - 1);
@@ -298,7 +301,7 @@ static void init_wifi(void)
         s_wifi_fallback_done = false;
         esp_wifi_connect();
     } else {
-        /* No STA setup (disabled or empty SSID/password): start as AP. */
+        /* No STA setup (disabled or empty SSID): start as AP. */
         s_wifi_sta_attempted = false;
         s_wifi_sta_got_ip = false;
         s_wifi_fallback_done = true;
@@ -365,6 +368,7 @@ void app_main(void)
 
     init_uart();
     init_wifi();
+    wifi_scan_init();
     xTaskCreate(wifi_monitor_task, "wifi_monitor", 2048, NULL, 8, NULL);
     web_ui_init();
     tcp_debug_start();

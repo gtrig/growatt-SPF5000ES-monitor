@@ -402,9 +402,11 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
     } else if (strstr(topic, "/poll") && strcmp(payload, "now") == 0) {
         polling_request_once();
     } else if (strstr(topic, "/toggle") && strcmp(payload, "on") == 0) {
-        modbus_write_single_register(&g_state->modbus, 0, 0x0000);
+        modbus_result_t result = MB_ERR_TIMEOUT;
+        inverter_write_holding(0, 0x0000, 20000, &result);
     } else if (strstr(topic, "/toggle") && strcmp(payload, "off") == 0) {
-        modbus_write_single_register(&g_state->modbus, 0, 0x0100);
+        modbus_result_t result = MB_ERR_TIMEOUT;
+        inverter_write_holding(0, 0x0100, 20000, &result);
     } else if (strstr(topic, "/reset")) {
         esp_restart();
     }

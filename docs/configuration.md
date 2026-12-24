@@ -45,6 +45,7 @@ After flashing, disconnect USB and join the AP, then browse to
 ## Runtime config (persisted)
 
 See [persistence.md](persistence.md) and [web-ui.md](web-ui.md):
-`POST /wifi_config` (SSID/password/channel/max_sta/enabled -> reboot),
+`POST /wifi_scan_start` and `GET /wifi_scan` list nearby networks for the Wi-Fi page,
+`POST /wifi_config` (SSID/password/channel/max_sta/enabled -> reboot; empty password joins an open network),
 `POST /mqtt_config` (host/port/user/password/growatt_topic/jk_topic/use_tls),
 `POST /jk_bms_connect?mac=`, polling start/stop + `poll_interval_ms`.

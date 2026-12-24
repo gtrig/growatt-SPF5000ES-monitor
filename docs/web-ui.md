@@ -24,10 +24,12 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
 | `/mqtt_status` | GET | MQTT config + connected state, JK MAC/enabled |
-| `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=` — persist, `esp_restart()` |
+| `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=&open=` — persist, `esp_restart()`. Blank password keeps the saved one. `open=1` stores an empty password for an open network. |
+| `/wifi_scan_start` | POST | Start an async nearby-network scan. SoftAP switches to AP+STA for the scan. |
+| `/wifi_scan` | GET | `{"scanning":...,"count":...,"error":"...","networks":[{"ssid","rssi","channel","auth","bssid","open"}]}` |
 | `/*` | GET | 302 redirect to `http://192.168.4.1/` |
 
-`max_uri_handlers` is 32 (22 handlers registered).
+`max_uri_handlers` is 48.
 
 ## Dashboard mockup
 

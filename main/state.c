@@ -2,7 +2,9 @@
 #include "settings.h"
 #include "config.h"
 #include "tcp_debug.h"
+#include "growatt_modbus.h"
 #include "esp_log.h"
+#include "freertos/task.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -14,6 +16,13 @@ volatile bool s_polling_enabled = true;
 volatile bool s_poll_requested = false;
 
 app_state_t *g_state = &s_state;
+
+static SemaphoreHandle_t s_write_mutex;
+static volatile bool s_write_pending = false;
+static volatile bool s_write_done = false;
+static uint16_t s_write_addr = 0;
+static uint16_t s_write_value = 0;
+static modbus_result_t s_write_result = MB_ERR_TIMEOUT;
 
 void polling_start(void)
 {
@@ -39,6 +48,61 @@ void polling_request_once(void)
 bool polling_is_enabled(void)
 {
     return s_polling_enabled;
+}
+
+void inverter_write_service(void)
+{
+    if (!s_write_pending || s_write_done) {
+        return;
+    }
+    vTaskDelay(MIN_COMMAND_GAP_MS / portTICK_PERIOD_MS);
+    modbus_result_t result = modbus_write_holding_register(&g_state->modbus, s_write_addr, s_write_value);
+    if (result == MB_OK) {
+        app_state_take_lock();
+        if (s_write_addr < 45) {
+            g_state->growatt.holding[s_write_addr] = s_write_value;
+        }
+        app_state_give_lock();
+        app_state_log("Write holding %u = %u OK", s_write_addr, s_write_value);
+    } else {
+        app_state_log("Write holding %u = %u failed: %s", s_write_addr, s_write_value, g_state->modbus.last_error);
+    }
+    s_write_result = result;
+    s_write_done = true;
+}
+
+bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result)
+{
+    if (!s_write_mutex) {
+        return false;
+    }
+    if (xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+        return false;
+    }
+    s_write_addr = addr;
+    s_write_value = value;
+    s_write_result = MB_ERR_TIMEOUT;
+    s_write_done = false;
+    s_write_pending = true;
+
+    uint32_t waited = 0;
+    while (!s_write_done && waited < timeout_ms) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        waited += 50;
+    }
+    /* Keep the bus reserved until the polling task finishes a late write. */
+    while (!s_write_done && waited < timeout_ms + 5000) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        waited += 50;
+    }
+    bool finished = s_write_done;
+    if (finished && result) {
+        *result = s_write_result;
+    }
+    s_write_pending = false;
+    s_write_done = false;
+    xSemaphoreGive(s_write_mutex);
+    return finished;
 }
 
 void app_state_init(void)
@@ -68,6 +132,7 @@ void app_state_init(void)
      * MQTT, JK-BMS MAC and polling state after reboot / power loss. */
     settings_load();
     s_state.mutex = xSemaphoreCreateMutex();
+    s_write_mutex = xSemaphoreCreateMutex();
     s_state.log_head = 0;
     s_state.log_count = 0;
 }

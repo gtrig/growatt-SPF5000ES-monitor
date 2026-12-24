@@ -53,6 +53,11 @@ void polling_stop(void);
 void polling_request_once(void);
 bool polling_is_enabled(void);
 
+/* Queue a holding-register write for the polling task, which owns UART1.
+ * Blocks until the write finishes or timeout_ms expires. */
+bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result);
+void inverter_write_service(void);
+
 void app_state_init(void);
 void app_state_log(const char *fmt, ...);
 void app_state_take_lock(void);

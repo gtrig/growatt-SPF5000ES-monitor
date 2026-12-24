@@ -9,8 +9,12 @@ idf_component_register(
         "jk_bms_ble.c"
         "mqtt_client_app.c"
         "settings.c"
+        "wifi_scan.c"
     INCLUDE_DIRS
         "."
+    EMBED_TXTFILES
+        "web/app.css"
+        "web/app.js"
     REQUIRES
         esp_wifi
         esp_http_server
