@@ -2,9 +2,20 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "nimble/ble.h"
 
 #define JK_BMS_MAX_CELLS 32
 #define JK_BMS_MAX_TEMP_SENSORS 5
+#define JK_BMS_MAX_SCAN_DEVICES 16
+
+typedef struct {
+    ble_addr_t addr;
+    char mac[18];
+    char name[32];
+    int8_t rssi;
+    bool has_ffe0;
+    uint32_t last_seen_ms;
+} jk_bms_scan_entry_t;
 
 typedef struct {
     bool online;
@@ -58,6 +69,11 @@ typedef struct {
 void jk_bms_ble_init(jk_bms_ble_t *ble);
 void jk_bms_ble_start_scan(void);
 void jk_bms_ble_stop_scan(void);
+bool jk_bms_ble_is_scanning(void);
+uint8_t jk_bms_ble_get_scan_count(void);
+esp_err_t jk_bms_ble_get_scan_devices(jk_bms_scan_entry_t *out, uint8_t max, uint8_t *count_out);
+esp_err_t jk_bms_ble_connect_scan_index(int index);
+void jk_bms_ble_clear_scan(void);
 bool jk_bms_ble_is_connected(void);
 void jk_bms_ble_connect_by_mac(const char *mac);
 void jk_bms_ble_disconnect(void);

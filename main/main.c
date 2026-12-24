@@ -24,8 +24,8 @@
 static const char *TAG = "app";
 
 static bool s_wifi_sta_attempted = false;
+static bool s_wifi_sta_got_ip = false;
 static bool s_wifi_fallback_done = false;
-static int s_wifi_sta_attempts = 0;
 static volatile bool s_wifi_sta_disconnected = false;
 
 static void wifi_fallback_to_ap(void);
@@ -34,15 +34,13 @@ static void wifi_monitor_task(void *arg)
     while (true) {
         if (s_wifi_sta_disconnected) {
             s_wifi_sta_disconnected = false;
-            if (!s_wifi_fallback_done && s_wifi_sta_attempts < 3) {
-                s_wifi_sta_attempts++;
-                ESP_LOGI(TAG, "STA retry %d/3", s_wifi_sta_attempts);
-                vTaskDelay(2000 / portTICK_PERIOD_MS);
-                esp_wifi_connect();
-            } else if (!s_wifi_fallback_done) {
-                s_wifi_fallback_done = true;
-                ESP_LOGW(TAG, "STA failed %d times, falling back to AP", s_wifi_sta_attempts);
+            /* Single attempt only: never retry STA. One disconnect after a
+             * STA attempt (and no IP) means "unable to connect" -> AP. */
+            if (s_wifi_sta_attempted && !s_wifi_sta_got_ip && !s_wifi_fallback_done) {
+                ESP_LOGW(TAG, "STA single attempt failed, switching to AP (no retry)");
                 wifi_fallback_to_ap();
+            } else {
+                ESP_LOGI(TAG, "STA disconnect ignored (already connected or already in AP)");
             }
         }
         vTaskDelay(100 / portTICK_PERIOD_MS);
@@ -56,6 +54,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             ESP_LOGI(TAG, "STA got IP: %d.%d.%d.%d",
                      esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
                      esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
+            s_wifi_sta_got_ip = true;
             if (g_state) {
                 snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
                 g_state->wifi_sta_connected = true;
@@ -66,12 +65,15 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         }
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        ESP_LOGI(TAG, "STA disconnected (attempts=%d)", s_wifi_sta_attempts);
+        ESP_LOGI(TAG, "STA disconnected (got_ip=%d attempted=%d)", s_wifi_sta_got_ip, s_wifi_sta_attempted);
         if (g_state) g_state->wifi_sta_connected = false;
         /* Do not call esp_wifi_connect() or delay here: the event handler runs
          * in the Wi-Fi task and blocking it causes profile thrash
-         * (wifi:new:<1,0> / <1,1> flapping). Defer to the monitor task. */
-        s_wifi_sta_disconnected = true;
+         * (wifi:new:<1,0> / <1,1> flapping). Defer to the monitor task,
+         * which does a single AP fallback and never retries STA. */
+        if (s_wifi_sta_attempted && !s_wifi_sta_got_ip && !s_wifi_fallback_done) {
+            s_wifi_sta_disconnected = true;
+        }
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STACONNECTED) {
         ESP_LOGI(TAG, "Station joined");
@@ -209,8 +211,21 @@ static void init_uart(void)
     ESP_LOGI(TAG, "UART1 ready: TX=%d RX=%d baud=%d", MODBUS_TX_GPIO, MODBUS_RX_GPIO, MODBUS_BAUD_RATE);
 }
 
+static void configure_softap_radio(void)
+{
+    /* HT20 avoids the HT40<->HT20 switch that drops association responses.
+     * WIFI_PS_NONE keeps the SoftAP awake while BLE is also active. */
+    esp_err_t bw = esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
+    if (bw != ESP_OK) {
+        ESP_LOGW(TAG, "AP HT20 set failed: %s", esp_err_to_name(bw));
+    }
+    esp_wifi_set_ps(WIFI_PS_NONE);
+}
+
 static void wifi_fallback_to_ap(void)
 {
+    if (s_wifi_fallback_done) return;
+    s_wifi_fallback_done = true;
     if (g_state) {
         snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
         g_state->wifi_sta_connected = false;
@@ -240,9 +255,11 @@ static void wifi_fallback_to_ap(void)
     memcpy(wifi_ap_config.ap.password, AP_PASSWORD, sizeof(wifi_ap_config.ap.password) - 1);
     wifi_ap_config.ap.password[sizeof(wifi_ap_config.ap.password) - 1] = '\0';
     wifi_ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    wifi_ap_config.ap.pairwise_cipher = WIFI_CIPHER_TYPE_CCMP;
     wifi_ap_config.ap.max_connection = (g_state && g_state->wifi_max_sta > 0) ? g_state->wifi_max_sta : AP_MAX_STA;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_ap_config));
     ESP_ERROR_CHECK(esp_wifi_start());
+    configure_softap_radio();
     ESP_LOGI(TAG, "SoftAP fallback '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
 }
 
@@ -273,11 +290,18 @@ static void init_wifi(void)
         sta_config.sta.password[sizeof(sta_config.sta.password) - 1] = '\0';
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_config));
         ESP_ERROR_CHECK(esp_wifi_start());
-        s_wifi_sta_attempts = 1;
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        /* One attempt only: if this connect fails, DISCONNECTED fires once
+         * and wifi_monitor_task switches to AP. No retry loop. */
         s_wifi_sta_attempted = true;
+        s_wifi_sta_got_ip = false;
+        s_wifi_fallback_done = false;
         esp_wifi_connect();
     } else {
-        /* No STA config: start as AP for configuration. */
+        /* No STA setup (disabled or empty SSID/password): start as AP. */
+        s_wifi_sta_attempted = false;
+        s_wifi_sta_got_ip = false;
+        s_wifi_fallback_done = true;
         if (g_state) snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
         esp_netif_create_default_wifi_ap();
@@ -302,9 +326,11 @@ static void init_wifi(void)
         memcpy(wifi_ap_config.ap.password, AP_PASSWORD, sizeof(wifi_ap_config.ap.password) - 1);
         wifi_ap_config.ap.password[sizeof(wifi_ap_config.ap.password) - 1] = '\0';
         wifi_ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        wifi_ap_config.ap.pairwise_cipher = WIFI_CIPHER_TYPE_CCMP;
         wifi_ap_config.ap.max_connection = (g_state && g_state->wifi_max_sta > 0) ? g_state->wifi_max_sta : AP_MAX_STA;
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_ap_config));
         ESP_ERROR_CHECK(esp_wifi_start());
+        configure_softap_radio();
         ESP_LOGI(TAG, "SoftAP '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
     }
 }

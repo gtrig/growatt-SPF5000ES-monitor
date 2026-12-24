@@ -7,6 +7,7 @@
 #include "host/ble_hs.h"
 #include "host/ble_hs_adv.h"
 #include "host/ble_hs_id.h"
+#include "host/ble_gap.h"
 #include "host/ble_gatt.h"
 #include "host/ble_hs_mbuf.h"
 #include "nimble/ble.h"
@@ -20,7 +21,10 @@
 static const char *TAG = "jk_bms_ble";
 static jk_bms_ble_t *s_ble = NULL;
 static uint8_t s_scan_state = 0;
+static volatile bool s_manual_scan = false;
 static uint8_t s_counter = 0;
+static jk_bms_scan_entry_t s_scan_devices[JK_BMS_MAX_SCAN_DEVICES];
+static uint8_t s_scan_count = 0;
 
 static ble_uuid16_t JK_SVC_UUID = BLE_UUID16_INIT(0xFFE0);
 static ble_uuid16_t JK_CHR_UUID = BLE_UUID16_INIT(0xFFE1);
@@ -160,14 +164,62 @@ void jk_bms_ble_parse_frame(const uint8_t *data, size_t len)
     else if (type == 0x03) jk_bms_parse_device_info(s_ble, data, len);
 }
 
+static void jk_bms_addr_to_mac(const ble_addr_t *addr, char *out, size_t size)
+{
+    if (!addr || !out || size < 18) return;
+    snprintf(out, size, "%02X:%02X:%02X:%02X:%02X:%02X",
+             addr->val[0], addr->val[1], addr->val[2],
+             addr->val[3], addr->val[4], addr->val[5]);
+}
+
+static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, const ble_addr_t *addr, int8_t rssi)
+{
+    char mac[18] = {0};
+    jk_bms_addr_to_mac(addr, mac, sizeof(mac));
+    if (!mac[0]) return;
+
+    app_state_take_lock();
+    for (uint8_t i = 0; i < s_scan_count; i++) {
+        if (strcmp(s_scan_devices[i].mac, mac) == 0) {
+            s_scan_devices[i].rssi = rssi;
+            s_scan_devices[i].last_seen_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            if (fields && fields->num_uuids16 > 0) s_scan_devices[i].has_ffe0 = true;
+            if (fields && fields->name_len > 0) {
+                strncpy(s_scan_devices[i].name, (const char *)fields->name, sizeof(s_scan_devices[i].name) - 1);
+            }
+            app_state_give_lock();
+            ESP_LOGI(TAG, "Scan updated %s rssi=%d ffe0=%d", mac, rssi, s_scan_devices[i].has_ffe0);
+            return;
+        }
+    }
+    if (s_scan_count < JK_BMS_MAX_SCAN_DEVICES) {
+        jk_bms_scan_entry_t *e = &s_scan_devices[s_scan_count++];
+        memset(e, 0, sizeof(*e));
+        e->addr = *addr;
+        strncpy(e->mac, mac, sizeof(e->mac) - 1);
+        if (fields && fields->name_len > 0) {
+            strncpy(e->name, (const char *)fields->name, sizeof(e->name) - 1);
+        }
+        e->rssi = rssi;
+        e->last_seen_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        e->has_ffe0 = fields && fields->num_uuids16 > 0;
+        ESP_LOGI(TAG, "Scan found %s rssi=%d ffe0=%d name=%s", mac, rssi, e->has_ffe0, e->name);
+    } else {
+        ESP_LOGW(TAG, "Scan list full (%d devices), ignoring %s", JK_BMS_MAX_SCAN_DEVICES, mac);
+    }
+    app_state_give_lock();
+}
+
 static void jk_bms_scan(void)
 {
     uint8_t own_addr_type;
     struct ble_gap_disc_params params = {0};
-    params.filter_duplicates = 1;
+    params.filter_duplicates = s_manual_scan ? 0 : 1;
     params.passive = 1;
-    params.itvl = 0;
-    params.window = 0;
+    /* NimBLE treats 0/0 as 30 ms / 30 ms (100% duty), which starves SoftAP
+     * association and beacons. Keep BLE scan well below Wi-Fi airtime. */
+    params.itvl = BLE_GAP_SCAN_ITVL_MS(100);
+    params.window = BLE_GAP_SCAN_WIN_MS(30);
     params.filter_policy = 0;
     params.limited = 0;
     if (ble_hs_id_infer_auto(0, &own_addr_type) != 0) {
@@ -183,22 +235,28 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
     switch (event->type) {
         case BLE_GAP_EVENT_DISC: {
             struct ble_hs_adv_fields fields = {0};
+            bool has_ffe0 = false;
             if (event->disc.length_data > 0 &&
                 ble_hs_adv_parse_fields(&fields, event->disc.data, event->disc.length_data) == 0) {
                 for (int i = 0; i < fields.num_uuids16; i++) {
-                    if (ble_uuid_u16(&fields.uuids16[i].u) == 0xFFE0) {
-                        uint8_t own_addr_type;
-                        ble_hs_id_infer_auto(0, &own_addr_type);
-                        ble_gap_disc_cancel();
-                        ble_gap_connect(own_addr_type, &event->disc.addr, 30000, NULL, jk_bms_gap_event, NULL);
-                        return 0;
-                    }
+                    if (ble_uuid_u16(&fields.uuids16[i].u) == 0xFFE0) has_ffe0 = true;
                 }
+            }
+            if (s_manual_scan) {
+                /* Discovery mode: record every advertisement, never auto-connect. */
+                jk_bms_record_scan_device(&fields, &event->disc.addr, event->disc.rssi);
+                break;
+            }
+            if (has_ffe0) {
+                uint8_t own_addr_type;
+                ble_hs_id_infer_auto(0, &own_addr_type);
+                ble_gap_disc_cancel();
+                ble_gap_connect(own_addr_type, &event->disc.addr, 30000, NULL, jk_bms_gap_event, NULL);
             }
             break;
         }
         case BLE_GAP_EVENT_DISC_COMPLETE:
-            if (s_ble && !s_ble->connected) {
+            if (s_ble && !s_ble->connected && !s_manual_scan) {
                 /* scan expired / cancelled; re-scan if enabled */
                 if (s_ble->enabled) jk_bms_scan();
             }
@@ -350,6 +408,8 @@ void jk_bms_ble_connect_by_mac(const char *mac)
 
 void jk_bms_ble_start_scan(void)
 {
+    if (s_manual_scan) return;
+    s_manual_scan = true;
     s_scan_state = 1;
     jk_bms_scan();
 }
@@ -357,11 +417,57 @@ void jk_bms_ble_start_scan(void)
 void jk_bms_ble_stop_scan(void)
 {
     ble_gap_disc_cancel();
+    s_manual_scan = false;
     s_scan_state = 0;
+}
+
+bool jk_bms_ble_is_scanning(void)
+{
+    return s_manual_scan;
+}
+
+uint8_t jk_bms_ble_get_scan_count(void)
+{
+    return s_scan_count;
+}
+
+esp_err_t jk_bms_ble_get_scan_devices(jk_bms_scan_entry_t *out, uint8_t max, uint8_t *count_out)
+{
+    if (!out || !count_out || max == 0) return ESP_ERR_INVALID_ARG;
+    app_state_take_lock();
+    uint8_t n = s_scan_count < max ? s_scan_count : max;
+    for (uint8_t i = 0; i < n; i++) out[i] = s_scan_devices[i];
+    *count_out = s_scan_count;
+    app_state_give_lock();
+    return ESP_OK;
+}
+
+esp_err_t jk_bms_ble_connect_scan_index(int index)
+{
+    if (index < 0 || index >= s_scan_count) return ESP_ERR_INVALID_ARG;
+    app_state_take_lock();
+    jk_bms_scan_entry_t entry = s_scan_devices[index];
+    app_state_give_lock();
+    if (!entry.mac[0]) return ESP_ERR_INVALID_ARG;
+    s_manual_scan = false;
+    s_scan_state = 0;
+    ble_gap_disc_cancel();
+    jk_bms_ble_connect_by_mac(entry.mac);
+    return ESP_OK;
+}
+
+void jk_bms_ble_clear_scan(void)
+{
+    app_state_take_lock();
+    s_scan_count = 0;
+    memset(s_scan_devices, 0, sizeof(s_scan_devices));
+    app_state_give_lock();
 }
 
 void jk_bms_ble_disconnect(void)
 {
+    s_manual_scan = false;
+    s_scan_state = 0;
     if (s_ble && s_ble->conn_handle != 0xFFFF) {
         ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
     }
@@ -385,10 +491,13 @@ void jk_bms_ble_task(void *arg)
                 vTaskDelay(1000 / portTICK_PERIOD_MS);
                 jk_bms_ble_request_device_info();
             }
-        } else {
-            // Auto-scan every 5s
-            jk_bms_scan();
-            vTaskDelay(5000 / portTICK_PERIOD_MS);
+        } else if (!s_manual_scan) {
+            /* Auto-scan only when a BMS MAC is configured. Scanning with no
+             * target keeps the shared 2.4 GHz radio off the SoftAP. */
+            if (s_ble && s_ble->enabled && s_ble->mac[0] && !s_ble->connected) {
+                jk_bms_scan();
+                vTaskDelay(5000 / portTICK_PERIOD_MS);
+            }
         }
         vTaskDelay(1000 / portTICK_PERIOD_MS);
     }
