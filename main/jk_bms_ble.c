@@ -38,13 +38,13 @@ static uint16_t s_notify_handle = 0;
 static uint16_t s_svc_end = 0;
 static uint8_t s_frame[320];
 static size_t s_frame_len = 0;
-static uint32_t s_handshake_ms = 0;
+static uint64_t s_handshake_ms = 0;
 static bool s_dsc_started = false;
 /* Parse off the NimBLE host task. Cell frames arrive often, and the host
  * stack is only 4 KB. */
 static uint8_t s_ready[3][300];
 static volatile uint8_t s_ready_count = 0;
-static uint32_t s_last_cell_log_ms = 0;
+static uint64_t s_last_cell_log_ms = 0;
 static portMUX_TYPE s_ready_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static int jk_bms_gap_event(struct ble_gap_event *event, void *arg);
@@ -75,7 +75,7 @@ static void jk_bms_store_bms(jk_bms_ble_t *ble, const jk_bms_state_t *src)
     if (s_ble) {
         s_ble->bms = *src;
         s_ble->bms.online = true;
-        s_ble->bms.last_update_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        s_ble->bms.last_update_ms = app_now_ms();
     }
     app_state_give_lock();
 }
@@ -119,6 +119,7 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
     if (len > 161) {
         bms.battery_current = (int32_t)(f[158] | ((uint32_t)f[159] << 8) | ((uint32_t)f[160] << 16) | ((uint32_t)f[161] << 24)) * 0.001f;
     }
+    bms.battery_power = bms.battery_voltage * bms.battery_current;
     if (len > 169) {
         bms.errors_bitmask = (int32_t)(f[166] | ((uint32_t)f[167] << 8) | ((uint32_t)f[168] << 16) | ((uint32_t)f[169] << 24));
     }
@@ -139,7 +140,7 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
     }
     bms.last_frame_type = 2;
     jk_bms_store_bms(ble, &bms);
-    uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+    uint64_t now = app_now_ms();
     if (now - s_last_cell_log_ms >= 5000) {
         s_last_cell_log_ms = now;
         jk_bms_log("Cell info: SOC=%u%% V=%.2fV I=%.2fA avg=%.3fV delta=%.3fV errors=0x%08x", bms.soc, bms.battery_voltage, bms.battery_current, bms.avg_cell_voltage, bms.delta_cell_voltage, (uint32_t)bms.errors_bitmask);
@@ -187,7 +188,7 @@ static void jk_bms_parse_settings(jk_bms_ble_t *ble, const uint8_t *f, size_t le
     bms.charge_utpr = jk_i32(f, 102) * 0.1f;
     bms.mosfet_otp = jk_i32(f, 106) * 0.1f;
     bms.mosfet_otpr = jk_i32(f, 110) * 0.1f;
-    bms.cell_count = f[114];
+    bms.cell_count = f[114] > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : f[114];
     bms.charge_enabled = f[118] != 0;
     bms.discharge_enabled = f[122] != 0;
     bms.balancer_enabled = f[126] != 0;
@@ -367,7 +368,7 @@ static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, co
     for (uint8_t i = 0; i < s_scan_count; i++) {
         if (strcmp(s_scan_devices[i].mac, mac) == 0) {
             s_scan_devices[i].rssi = rssi;
-            s_scan_devices[i].last_seen_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            s_scan_devices[i].last_seen_ms = app_now_ms();
             if (fields && fields->num_uuids16 > 0) s_scan_devices[i].has_ffe0 = true;
             if (fields && fields->name_len > 0) {
                 strncpy(s_scan_devices[i].name, (const char *)fields->name, sizeof(s_scan_devices[i].name) - 1);
@@ -386,7 +387,7 @@ static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, co
             strncpy(e->name, (const char *)fields->name, sizeof(e->name) - 1);
         }
         e->rssi = rssi;
-        e->last_seen_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        e->last_seen_ms = app_now_ms();
         e->has_ffe0 = fields && fields->num_uuids16 > 0;
         ESP_LOGI(TAG, "Scan found %s rssi=%d ffe0=%d name=%s", mac, rssi, e->has_ffe0, e->name);
     } else {
@@ -807,7 +808,7 @@ void jk_bms_ble_task(void *arg)
             jk_bms_ble_parse_frame(frame, 300);
         }
         if (s_ble && s_ble->connected) {
-            uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            uint64_t now = app_now_ms();
             /* JK beeps on every command write. Send the startup pair once
              * notifications are on; cell info then streams by itself. */
             if (s_notify_ready && !s_handshake_sent) {
@@ -816,7 +817,7 @@ void jk_bms_ble_task(void *arg)
                 jk_bms_ble_request_device_info();
                 s_handshake_sent = true;
                 s_handshake_tries++;
-                s_handshake_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+                s_handshake_ms = app_now_ms();
             } else if (s_handshake_sent && !s_ble->bms.online &&
                        (now - s_handshake_ms) > 15000 && s_handshake_tries < 2) {
                 s_handshake_sent = false;

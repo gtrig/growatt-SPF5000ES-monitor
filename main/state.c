@@ -4,6 +4,7 @@
 #include "tcp_debug.h"
 #include "growatt_modbus.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/task.h"
 #include <stdio.h>
 #include <stdarg.h>
@@ -14,18 +15,27 @@ static app_state_t s_state;
 
 volatile bool s_polling_enabled = true;
 volatile bool s_poll_requested = false;
+static volatile bool s_polling_paused = false;
+static volatile bool s_polling_before_pause = true;
+
+uint64_t app_now_ms(void)
+{
+    return (uint64_t)(esp_timer_get_time() / 1000);
+}
 
 app_state_t *g_state = &s_state;
 
 static SemaphoreHandle_t s_write_mutex;
 static volatile bool s_write_pending = false;
 static volatile bool s_write_done = false;
+static volatile bool s_write_async = false;
 static uint16_t s_write_addr = 0;
 static uint16_t s_write_value = 0;
 static modbus_result_t s_write_result = MB_ERR_TIMEOUT;
 
 void polling_start(void)
 {
+    s_polling_paused = false;
     s_polling_enabled = true;
     settings_save_polling();
     app_state_log("Polling started");
@@ -33,9 +43,29 @@ void polling_start(void)
 
 void polling_stop(void)
 {
+    s_polling_paused = false;
     s_polling_enabled = false;
     settings_save_polling();
     app_state_log("Polling stopped");
+}
+
+void polling_pause(void)
+{
+    if (s_polling_paused) {
+        return;
+    }
+    s_polling_before_pause = s_polling_enabled;
+    s_polling_enabled = false;
+    s_polling_paused = true;
+}
+
+void polling_resume(void)
+{
+    if (!s_polling_paused) {
+        return;
+    }
+    s_polling_enabled = s_polling_before_pause;
+    s_polling_paused = false;
 }
 
 void polling_request_once(void)
@@ -47,11 +77,18 @@ void polling_request_once(void)
 
 bool polling_is_enabled(void)
 {
-    return s_polling_enabled;
+    /* Report the user's setting. A temporary pause still halts UART via s_polling_enabled. */
+    return s_polling_paused ? s_polling_before_pause : s_polling_enabled;
 }
 
 void inverter_write_service(void)
 {
+    if (s_write_pending && s_write_done && s_write_async) {
+        s_write_pending = false;
+        s_write_done = false;
+        s_write_async = false;
+        return;
+    }
     if (!s_write_pending || s_write_done) {
         return;
     }
@@ -69,6 +106,11 @@ void inverter_write_service(void)
     }
     s_write_result = result;
     s_write_done = true;
+    if (s_write_async) {
+        s_write_pending = false;
+        s_write_done = false;
+        s_write_async = false;
+    }
 }
 
 bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result)
@@ -79,13 +121,28 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
     if (xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
+    uint32_t waited = 0;
+    while (s_write_pending && waited < timeout_ms) {
+        xSemaphoreGive(s_write_mutex);
+        vTaskDelay(pdMS_TO_TICKS(50));
+        waited += 50;
+        uint32_t remain = timeout_ms > waited ? timeout_ms - waited : 0;
+        if (remain == 0 || xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(remain)) != pdTRUE) {
+            return false;
+        }
+    }
+    if (s_write_pending) {
+        xSemaphoreGive(s_write_mutex);
+        return false;
+    }
     s_write_addr = addr;
     s_write_value = value;
     s_write_result = MB_ERR_TIMEOUT;
     s_write_done = false;
+    s_write_async = false;
     s_write_pending = true;
 
-    uint32_t waited = 0;
+    waited = 0;
     while (!s_write_done && waited < timeout_ms) {
         vTaskDelay(pdMS_TO_TICKS(50));
         waited += 50;
@@ -103,6 +160,28 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
     s_write_done = false;
     xSemaphoreGive(s_write_mutex);
     return finished;
+}
+
+bool inverter_write_holding_async(uint16_t addr, uint16_t value)
+{
+    if (!s_write_mutex) {
+        return false;
+    }
+    if (xSemaphoreTake(s_write_mutex, 0) != pdTRUE) {
+        return false;
+    }
+    if (s_write_pending) {
+        xSemaphoreGive(s_write_mutex);
+        return false;
+    }
+    s_write_addr = addr;
+    s_write_value = value;
+    s_write_result = MB_ERR_TIMEOUT;
+    s_write_done = false;
+    s_write_async = true;
+    s_write_pending = true;
+    xSemaphoreGive(s_write_mutex);
+    return true;
 }
 
 void app_state_init(void)

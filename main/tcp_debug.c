@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <errno.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
@@ -35,6 +36,8 @@ static void tcp_debug_send_line(int sock, const char *line)
             if (errno == EINTR) {
                 continue;
             }
+            /* Timed out or the client stopped reading. Drop the rest so
+             * log writers are not blocked behind a stuck debug session. */
             return;
         }
         if (n == 0) {
@@ -93,16 +96,16 @@ static void tcp_debug_handle_command(int sock, const char *line)
     }
     if (strncmp(line, "HEAP", 4) == 0) {
         char buf[128];
-        snprintf(buf, sizeof(buf), "free_heap=%lu bytes, uptime=%lu ms\n",
+        snprintf(buf, sizeof(buf), "free_heap=%lu bytes, uptime=%llu ms\n",
                  (unsigned long)esp_get_free_heap_size(),
-                 (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS));
+                 (unsigned long long)app_now_ms());
         tcp_debug_send_line(sock, buf);
         return;
     }
     if (strncmp(line, "UPTIME", 6) == 0) {
         char buf[128];
-        snprintf(buf, sizeof(buf), "uptime=%lu ms, polls=%lu, failures=%lu\n",
-                 (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS),
+        snprintf(buf, sizeof(buf), "uptime=%llu ms, polls=%lu, failures=%lu\n",
+                 (unsigned long long)app_now_ms(),
                  (unsigned long)g_state->growatt.poll_count,
                  (unsigned long)g_state->growatt.failure_count);
         tcp_debug_send_line(sock, buf);
@@ -122,7 +125,9 @@ static void tcp_debug_handle_command(int sock, const char *line)
         online = g_state->growatt.modbus_online;
         polls = g_state->growatt.poll_count;
         failures = g_state->growatt.failure_count;
-        last_poll_age = xTaskGetTickCount() * portTICK_PERIOD_MS - g_state->growatt.last_poll_ms;
+        if (g_state->growatt.last_poll_ms > 0 && app_now_ms() >= g_state->growatt.last_poll_ms) {
+            last_poll_age = (uint32_t)(app_now_ms() - g_state->growatt.last_poll_ms);
+        }
         strncpy(last_error, g_state->growatt.last_error, sizeof(last_error) - 1);
         strncpy(last_req, g_state->modbus.last_request_hex, sizeof(last_req) - 1);
         strncpy(last_resp, g_state->modbus.last_response_hex, sizeof(last_resp) - 1);
@@ -130,13 +135,13 @@ static void tcp_debug_handle_command(int sock, const char *line)
 
         snprintf(buf, sizeof(buf),
             "polling=%s online=%s polls=%lu failures=%lu last_poll=%lu ms ago "
-            "uptime=%lu ms free_heap=%lu bytes\n",
+            "uptime=%llu ms free_heap=%lu bytes\n",
             polling_is_enabled() ? "ENABLED" : "STOPPED",
             online ? "YES" : "NO",
             (unsigned long)polls,
             (unsigned long)failures,
             (unsigned long)last_poll_age,
-            (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS),
+            (unsigned long long)app_now_ms(),
             (unsigned long)esp_get_free_heap_size());
         tcp_debug_send_line(sock, buf);
         if (last_error[0] != '\0') {
@@ -292,6 +297,8 @@ static void tcp_debug_task(void *arg)
                 continue;
             }
             ESP_LOGI(TAG, "TCP client connected");
+            struct timeval send_timeout = { .tv_sec = 0, .tv_usec = 200000 };
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
             s_tcp_client_sock = client;
             tcp_debug_send_line(client, "ESPGrowatt TCP debug ready.\n");
             tcp_debug_send_help(client);

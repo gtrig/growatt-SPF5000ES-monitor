@@ -28,8 +28,10 @@ static bool s_wifi_sta_attempted = false;
 static bool s_wifi_sta_got_ip = false;
 static bool s_wifi_fallback_done = false;
 static volatile bool s_wifi_sta_disconnected = false;
-static uint32_t s_ap_retry_started_ms = 0;
+static uint64_t s_ap_retry_started_ms = 0;
 static bool s_ap_retry_armed = false;
+static int s_sta_reconnects = 0;
+static uint64_t s_sta_reconnect_at_ms = 0;
 
 static void wifi_fallback_to_ap(void);
 static void wifi_monitor_task(void *arg)
@@ -44,12 +46,27 @@ static void wifi_monitor_task(void *arg)
             if (s_wifi_sta_attempted && !s_wifi_sta_got_ip && !s_wifi_fallback_done) {
                 ESP_LOGW(TAG, "STA single attempt failed, switching to AP");
                 wifi_fallback_to_ap();
+            } else if (s_wifi_sta_attempted && s_wifi_sta_got_ip && !s_wifi_fallback_done) {
+                uint64_t now_ms = app_now_ms();
+                if (now_ms < s_sta_reconnect_at_ms) {
+                    s_wifi_sta_disconnected = true;
+                } else if (s_sta_reconnects < STA_RECONNECT_MAX) {
+                    s_sta_reconnects++;
+                    s_sta_reconnect_at_ms = now_ms + STA_RECONNECT_GAP_MS;
+                    ESP_LOGW(TAG, "STA dropped, reconnect %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
+                    app_state_log("Wi-Fi dropped, reconnecting (%d/%d)", s_sta_reconnects, STA_RECONNECT_MAX);
+                    esp_wifi_connect();
+                } else {
+                    ESP_LOGW(TAG, "STA reconnect failed, switching to AP");
+                    s_wifi_sta_got_ip = false;
+                    wifi_fallback_to_ap();
+                }
             } else {
-                ESP_LOGI(TAG, "STA disconnect ignored (already connected or already in AP)");
+                ESP_LOGI(TAG, "STA disconnect ignored (already in AP)");
             }
         }
         if (s_ap_retry_armed && s_wifi_sta_attempted && s_wifi_fallback_done && !s_wifi_sta_got_ip) {
-            uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            uint64_t now_ms = app_now_ms();
             if ((now_ms - s_ap_retry_started_ms) >= AP_STA_RETRY_REBOOT_MS) {
                 ESP_LOGW(TAG, "AP fallback retry: rebooting to join the configured Wi-Fi");
                 app_state_log("AP fallback: rebooting to retry configured Wi-Fi");
@@ -63,12 +80,15 @@ static void wifi_monitor_task(void *arg)
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-        esp_netif_ip_info_t *info = (esp_netif_ip_info_t *)event_data;
+        ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+        esp_netif_ip_info_t *info = event ? &event->ip_info : NULL;
         if (info) {
             ESP_LOGI(TAG, "STA got IP: %d.%d.%d.%d",
                      esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
                      esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
             s_wifi_sta_got_ip = true;
+            s_sta_reconnects = 0;
+            s_sta_reconnect_at_ms = 0;
             if (g_state) {
                 snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
                 g_state->wifi_sta_connected = true;
@@ -83,9 +103,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         if (g_state) g_state->wifi_sta_connected = false;
         /* Do not call esp_wifi_connect() or delay here: the event handler runs
          * in the Wi-Fi task and blocking it causes profile thrash
-         * (wifi:new:<1,0> / <1,1> flapping). Defer to the monitor task,
-         * which does a single AP fallback and never retries STA. */
-        if (s_wifi_sta_attempted && !s_wifi_sta_got_ip && !s_wifi_fallback_done) {
+         * (wifi:new:<1,0> / <1,1> flapping). Defer to the monitor task. */
+        if (s_wifi_sta_attempted && !s_wifi_fallback_done) {
             s_wifi_sta_disconnected = true;
         }
     }
@@ -97,9 +116,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     }
 }
 
-static void wait_for_gap(uint32_t last_ms)
+static void wait_for_gap(uint64_t last_ms)
 {
-    uint32_t elapsed = xTaskGetTickCount() * portTICK_PERIOD_MS - last_ms;
+    uint64_t elapsed = app_now_ms() - last_ms;
     if (elapsed < MIN_COMMAND_GAP_MS) {
         vTaskDelay((MIN_COMMAND_GAP_MS - elapsed) / portTICK_PERIOD_MS);
     }
@@ -111,8 +130,8 @@ void poll_once(void)
     if (!s_polling_enabled) {
         return;
     }
-    uint32_t start_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
-    uint32_t last_request_ms = 0;
+    uint64_t start_ms = app_now_ms();
+    uint64_t last_request_ms = 0;
 
     /* Input registers 0..97 in 45-word chunks (0-44, 45-89, 90-97).
      * The first chunk is the live-verified set; the extra chunks provide
@@ -152,7 +171,7 @@ void poll_once(void)
     } else {
         app_state_log("Input chunk 45-89 failed: %s", g_state->modbus.last_error);
     }
-    last_request_ms = xTaskGetTickCount() * portTICK_PERIOD_MS + 1000;
+    last_request_ms = app_now_ms() + 1000;
     /* Third chunk: 90..97 (8 words) */
     uint16_t input_buf3[8];
     wait_for_gap(last_request_ms);
@@ -172,7 +191,7 @@ void poll_once(void)
         app_state_take_lock();
         memcpy(g_state->growatt.holding, holding_buf, sizeof(holding_buf));
         g_state->growatt.holding_valid = true;
-        g_state->growatt.last_holding_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        g_state->growatt.last_holding_ms = app_now_ms();
         app_state_give_lock();
         app_state_log("Holding poll OK: output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
                       holding_buf[1], holding_buf[39], holding_buf[43], holding_buf[30]);
@@ -278,7 +297,7 @@ static void wifi_fallback_to_ap(void)
     configure_softap_radio();
     ESP_LOGI(TAG, "SoftAP fallback '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
     if (s_wifi_sta_attempted) {
-        s_ap_retry_started_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        s_ap_retry_started_ms = app_now_ms();
         s_ap_retry_armed = true;
         ESP_LOGW(TAG, "Configured Wi-Fi unavailable; rebooting in 30 minutes to retry");
         app_state_log("Configured Wi-Fi unavailable; recovery AP will reboot in 30 minutes to retry");

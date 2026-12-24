@@ -9,11 +9,11 @@ Dual partitions `ota_0` / `ota_1` (see `partitions.csv`, `sdkconfig.defaults`).
 Handler (`ota_handler` in `web_ui.c`):
 
 1. Get next update partition (`esp_ota_get_next_update_partition`).
-2. `polling_stop()` (halts UART/Modbus activity) before `esp_ota_begin()`.
+2. `polling_pause()` (halts UART/Modbus activity without saving polling off) before `esp_ota_begin()`.
 3. Read chunks with `httpd_req_recv`, `esp_ota_write` each.
 4. `esp_ota_end()`, `esp_ota_set_boot_partition()`, then `esp_restart()`.
 
-On begin/write/end failure: abort, `polling_start()`, return error text.
+On begin/write/end failure: abort, `polling_resume()`, return error text.
 `esp_ota_mark_app_valid_cancel_rollback()` in `app_main` confirms a
 successful boot so a bad image rolls back on the next boot.
 

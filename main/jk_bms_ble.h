@@ -14,7 +14,7 @@ typedef struct {
     char name[32];
     int8_t rssi;
     bool has_ffe0;
-    uint32_t last_seen_ms;
+    uint64_t last_seen_ms;
 } jk_bms_scan_entry_t;
 
 typedef struct {
@@ -108,7 +108,7 @@ typedef struct {
     uint16_t emergency_countdown_s;
     uint32_t total_runtime_s;
     int last_frame_type; // 1 settings, 2 cell, 3 device
-    uint32_t last_update_ms;
+    uint64_t last_update_ms;
 } jk_bms_state_t;
 
 typedef struct {

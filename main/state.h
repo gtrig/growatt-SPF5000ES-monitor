@@ -14,7 +14,7 @@ typedef struct {
     modbus_client_t modbus;
     SemaphoreHandle_t mutex;
     char log_lines[MAX_LOG_LINES][128];
-    int log_head;
+    uint32_t log_head;
     int log_count;
     jk_bms_ble_t jk_bms;
     mqtt_client_t mqtt_client;
@@ -50,12 +50,18 @@ extern volatile bool s_poll_requested;
 
 void polling_start(void);
 void polling_stop(void);
+/* Temporary UART pause for OTA and raw diagnostics. Does not write NVS. */
+void polling_pause(void);
+void polling_resume(void);
 void polling_request_once(void);
 bool polling_is_enabled(void);
+uint64_t app_now_ms(void);
 
 /* Queue a holding-register write for the polling task, which owns UART1.
  * Blocks until the write finishes or timeout_ms expires. */
 bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result);
+/* Queue a write and return immediately. Used by MQTT so the event task is not blocked. */
+bool inverter_write_holding_async(uint16_t addr, uint16_t value);
 void inverter_write_service(void);
 
 void app_state_init(void);

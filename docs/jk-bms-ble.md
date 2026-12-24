@@ -53,10 +53,11 @@ accepted for software 11 and newer.
   connects. `POST /jk_bms_disconnect` drops the BLE link, persists
   `jk_bms_enabled=0`, and stops automatic reconnect until the next connect.
   `GET /jk_bms` JSON: enabled, connected, online, mac, name, hw, sw,
-  cell_count, soc, battery voltage/current, avg/delta, mos_temp, errors,
-  charge/discharge MOSFETs, grouped settings and controls, supported
+  cell_count, soc, battery voltage/current/power, remaining capacity,
+  min/max cell numbers, avg/delta, mos_temp, errors, charge/discharge
+  MOSFETs, cell voltages, grouped settings and controls, supported
   command mask, voltage/current/temperature limits, nominal capacity,
-  last_update_ms.
+  last_update_ms. The dashboard reads this JSON for the BMS section.
 - `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register and
   requests the settings frame again. The `/jk-bms` page edits those values.
 

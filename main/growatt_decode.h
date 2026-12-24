@@ -9,9 +9,9 @@ typedef struct {
     bool holding_valid;
     uint32_t poll_count;
     uint32_t failure_count;
-    uint32_t last_poll_ms;
-    uint32_t last_input_ms;
-    uint32_t last_holding_ms;
+    uint64_t last_poll_ms;
+    uint64_t last_input_ms;
+    uint64_t last_holding_ms;
     bool modbus_online;
     char last_error[128];
     char last_request_hex[64];

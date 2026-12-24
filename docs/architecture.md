@@ -28,7 +28,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 2. `esp_netif_init()`, `esp_event_loop_create_default()`, `nvs_flash_init()`
 3. `app_state_init()` — defaults, then `settings_load()` (NVS over defaults)
 4. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
-5. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, try that network once. On failure, start the recovery AP and reboot after `AP_STA_RETRY_REBOOT_MS` (30 minutes) so the next boot can retry. With no STA config, stay on the AP.
+5. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, try that network once. On the first join failure, start the recovery AP and reboot after `AP_STA_RETRY_REBOOT_MS` (30 minutes) so the next boot can retry. After a successful join, a later disconnect is retried `STA_RECONNECT_MAX` times before the recovery AP. With no STA config, stay on the AP.
 6. `web_ui_init()`, `tcp_debug_start()`
 7. `polling_task` (reads input 0-97 in 45-word chunks + holding 0-44)
 8. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`
@@ -38,8 +38,9 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 
 Centralized in `state.c`: `s_polling_enabled` / `s_poll_requested`.
 `polling_start()` / `polling_stop()` persist via `settings_save_polling()`.
+`polling_pause()` / `polling_resume()` halt UART for OTA and raw diagnostics without writing NVS.
 HTTP: `POST /poll_start`, `POST /poll_stop`, `POST /poll` (request once).
-TCP: `START`, `STOP`, `POLLING`. OTA stops polling before `esp_ota_begin()`.
+TCP: `START`, `STOP`, `POLLING`. OTA pauses polling before `esp_ota_begin()`.
 `poll_once()` refuses to run when polling is stopped.
 
 ## State

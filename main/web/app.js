@@ -324,6 +324,55 @@ function renderTables(){
   setText('register-count', `${count} rows` + (mode === 'empty' || mode === 'offline' ? ' · no successful inverter read yet' : mode === 'stale' ? ' · last good reading' : ''));
 }
 
+function renderDashBms(){
+  if (!$('dash-bms-status')) return;
+  const j = state.jk || {};
+  const status = j.enabled === false ? 'Disabled' : (j.online ? 'Connected' : (j.connected ? 'Connecting' : 'Not connected'));
+  setText('dash-bms-status', status);
+  if ($('dash-bms-status')) {
+    $('dash-bms-status').className = 'status-badge ' + (j.online ? 'ok' : (j.enabled === false ? 'warn' : 'bad'));
+  }
+  setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
+  const grid = $('dash-bms-cell-grid');
+  if (!j.online) {
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
+    setText('dash-bms-note', j.enabled === false ? 'JK-BMS monitoring is off. Connect a battery on the JK-BMS page.' : 'The JK-BMS is not sending live data.');
+    if (grid) grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
+    return;
+  }
+  const count = Math.min(Number(j.cell_count) || 0, (j.cell_voltages || []).length);
+  const cells = (j.cell_voltages || []).slice(0, count || (j.cell_voltages || []).length);
+  let minI = 0, maxI = 0;
+  cells.forEach((v, i) => {
+    if (v < cells[minI]) minI = i;
+    if (v > cells[maxI]) maxI = i;
+  });
+  setText('dash-bms-soc', j.soc ?? '—');
+  setText('dash-bms-remain', Number(j.remaining_capacity_ah || 0).toFixed(1));
+  setText('dash-bms-cells', j.cell_count ?? '—');
+  setText('dash-bms-v', Number(j.battery_voltage || 0).toFixed(2));
+  setText('dash-bms-a', Number(j.battery_current || 0).toFixed(2));
+  const packW = (j.battery_power && Math.abs(j.battery_power) > 0.05)
+    ? j.battery_power
+    : ((j.battery_voltage || 0) * (j.battery_current || 0));
+  setText('dash-bms-w', Number(packW).toFixed(0));
+  setText('dash-bms-avg', Number(j.avg_cell_voltage || 0).toFixed(3));
+  setText('dash-bms-delta', Number(j.delta_cell_voltage || 0).toFixed(3));
+  setText('dash-bms-min', cells.length ? ((minI + 1) + ' · ' + cells[minI].toFixed(3) + ' V') : '—');
+  setText('dash-bms-max', cells.length ? ((maxI + 1) + ' · ' + cells[maxI].toFixed(3) + ' V') : '—');
+  setText('dash-bms-mos', Number(j.mos_temp || 0).toFixed(1));
+  setText('dash-bms-charge', j.charge_mosfet ? 'on' : 'off');
+  setText('dash-bms-discharge', j.discharge_mosfet ? 'on' : 'off');
+  setText('dash-bms-errors', '0x' + Number(j.errors || 0).toString(16).padStart(8, '0'));
+  setText('dash-bms-age', ageText(j.last_update_ms));
+  setText('dash-bms-note', '');
+  if (grid) {
+    grid.innerHTML = cells.length
+      ? cells.map((v, i) => `<div class="bms-cell${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}"><span class="n">Cell ${i + 1}${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}</span><span class="v">${Number(v).toFixed(3)} V</span></div>`).join('')
+      : '<span class="muted">No cell voltages yet.</span>';
+  }
+}
+
 function renderJk(){
   const j = state.jk || {};
   if (!$('jk-summary-status')) return;
@@ -565,6 +614,7 @@ function renderDiag(){
 function renderAll(){
   renderBanner();
   renderMetrics();
+  renderDashBms();
   renderControls();
   renderTables();
   renderJk();
@@ -580,7 +630,7 @@ async function pollAll(){
     const s = await fetchJson('/status.json');
     if (s) { state = Object.assign(state, s); fetchFailed = false; }
     else fetchFailed = true;
-    if ($('jk-summary-status')) {
+    if ($('jk-summary-status') || $('dash-bms-status')) {
       const jk = await fetchJson('/jk_bms');
       if (jk) state.jk = jk;
     }

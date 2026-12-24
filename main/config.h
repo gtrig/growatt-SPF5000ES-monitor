@@ -33,5 +33,9 @@
  * so the next boot can try the configured home Wi-Fi again. */
 #define AP_STA_RETRY_REBOOT_MS (30 * 60 * 1000)
 
+/* After a successful join, retry STA this many times before the recovery AP. */
+#define STA_RECONNECT_MAX 8
+#define STA_RECONNECT_GAP_MS 2000
+
 /* Shown in the page footer. Bump this whenever the firmware or UI changes. */
-#define ESPGROWATT_VERSION "1.0.7"
+#define ESPGROWATT_VERSION "1.0.10"

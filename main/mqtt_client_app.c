@@ -3,11 +3,13 @@
 #include "jk_bms_ble.h"
 #include "esp_log.h"
 #include "esp_event.h"
+#include "esp_mac.h"
 #include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "mqtt";
 static mqtt_client_t *s_mqtt = NULL;
+static char s_client_id[32];
 /* Legacy growatt/metrics scaling, matched to the old dongle payload.
  * Power H is the 32-bit pair * 0.1. Power L is that same value * 256.
  * Energy H uses the old (high << 8) | low combine, then * 0.1.
@@ -129,7 +131,13 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     config.broker.address.transport = client->use_tls ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
     config.credentials.authentication.password = client->password;
     config.credentials.username = client->user;
-    config.credentials.client_id = "esp32s3-growatt";
+    uint8_t mac[6] = {0};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        esp_read_mac(mac, ESP_MAC_BASE);
+    }
+    snprintf(s_client_id, sizeof(s_client_id), "esp32s3-%02x%02x%02x%02x%02x%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    config.credentials.client_id = s_client_id;
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     client->handle = esp_mqtt_client_init(&config);
     if (!client->handle) {
@@ -174,6 +182,19 @@ static void mqtt_publish_text(const char *topic, const char *text, int retain)
 {
     if (!s_mqtt || !s_mqtt->handle || !s_mqtt->connected) return;
     esp_mqtt_client_publish(s_mqtt->handle, topic, text, strlen(text), 1, retain);
+}
+
+static float jk_cell_voltage(const jk_bms_state_t *bms, uint8_t cell_num)
+{
+    /* JK reports a 1-based cell number. Accept 0 as the first cell as well. */
+    int idx = cell_num;
+    if (idx >= 1 && idx <= JK_BMS_MAX_CELLS) {
+        idx -= 1;
+    }
+    if (idx < 0 || idx >= JK_BMS_MAX_CELLS) {
+        return bms->avg_cell_voltage;
+    }
+    return bms->cell_voltages[idx] ? bms->cell_voltages[idx] : bms->avg_cell_voltage;
 }
 
 static void mqtt_publish_value(const char *topic, float value, int decimals, int retain)
@@ -337,9 +358,9 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_delta_cell_voltage/state", prefix);
     mqtt_publish_value(topic, bms.delta_cell_voltage, 3, 1);
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_min_cell_voltage/state", prefix);
-    mqtt_publish_value(topic, bms.cell_voltages[bms.min_cell_num] ? bms.cell_voltages[bms.min_cell_num] : bms.avg_cell_voltage, 3, 1);
+    mqtt_publish_value(topic, jk_cell_voltage(&bms, bms.min_cell_num), 3, 1);
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_max_cell_voltage/state", prefix);
-    mqtt_publish_value(topic, bms.cell_voltages[bms.max_cell_num] ? bms.cell_voltages[bms.max_cell_num] : bms.avg_cell_voltage, 3, 1);
+    mqtt_publish_value(topic, jk_cell_voltage(&bms, bms.max_cell_num), 3, 1);
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_min_voltage_cell/state", prefix);
     mqtt_publish_value(topic, (float)bms.min_cell_num, 0, 1);
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_max_voltage_cell/state", prefix);
@@ -366,8 +387,9 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     mqtt_publish_text(topic, "", 1);
 
     /* per-cell voltages / resistances */
+    uint8_t cell_count = bms.cell_count > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : bms.cell_count;
     for (int i = 1; i <= JK_BMS_MAX_CELLS; i++) {
-        if (i > bms.cell_count) break;
+        if (i > cell_count) break;
         snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_cell_voltage_%d/state", prefix, i);
         mqtt_publish_value(topic, bms.cell_voltages[i - 1], 3, 1);
         snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_cell_resistance_%d/state", prefix, i);
@@ -434,11 +456,13 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
     } else if (strstr(topic, "/poll") && strcmp(payload, "now") == 0) {
         polling_request_once();
     } else if (strstr(topic, "/toggle") && strcmp(payload, "on") == 0) {
-        modbus_result_t result = MB_ERR_TIMEOUT;
-        inverter_write_holding(0, 0x0000, 20000, &result);
+        if (!inverter_write_holding_async(0, 0x0000)) {
+            ESP_LOGW(TAG, "Toggle on ignored, inverter write busy");
+        }
     } else if (strstr(topic, "/toggle") && strcmp(payload, "off") == 0) {
-        modbus_result_t result = MB_ERR_TIMEOUT;
-        inverter_write_holding(0, 0x0100, 20000, &result);
+        if (!inverter_write_holding_async(0, 0x0100)) {
+            ESP_LOGW(TAG, "Toggle off ignored, inverter write busy");
+        }
     } else if (strstr(topic, "/reset")) {
         esp_restart();
     }

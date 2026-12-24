@@ -28,6 +28,11 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .metric .value{font-size:2rem;font-weight:700} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted)}
 .metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
 .metric.is-empty .value{color:var(--muted);font-size:1.35rem}
+.bms-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px}
+.bms-cell{border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--card2)}
+.bms-cell .n{display:block;color:var(--muted);font-size:.75rem}
+.bms-cell .v{font-weight:700;font-variant-numeric:tabular-nums}
+.bms-cell.min{border-color:var(--warn)} .bms-cell.max{border-color:var(--ok)}
 .batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)} .batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round} .batt-gauge .track{stroke:var(--card2)} .batt-gauge .fill{stroke:var(--batt)} .batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
 .status-badge{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--card2);font-weight:700}
 .status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)} .status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)} .status-badge.info{background:rgba(33,150,243,.15);color:#64b5f6} .status-badge.warn{background:rgba(255,152,0,.15);color:var(--warn)}

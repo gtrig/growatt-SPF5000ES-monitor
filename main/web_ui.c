@@ -68,7 +68,23 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
 <div class="card metric"><div class="label">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Charge: <span id="m-charge-config">—</span></div></div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<section class="container" id="dash-bms">
+<h2>JK-BMS <a class="small" href="/jk-bms">Open JK-BMS</a></h2>
+<p class="muted" id="dash-bms-note">Waiting for BMS data.</p>
+<div class="grid metrics">
+<div class="card metric metric-batt"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
+<div class="card metric metric-batt"><div class="label">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub">Remaining <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> cells</div></div>
+<div class="card metric metric-batt"><div class="label">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
+<div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
+<div class="card metric metric-temp"><div class="label">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · charge <span id="dash-bms-charge">—</span> · discharge <span id="dash-bms-discharge">—</span></div></div>
+<div class="card metric"><div class="label">BMS errors</div><div class="value"><span id="dash-bms-errors">—</span></div><div class="sub">Updated <span id="dash-bms-age">—</span></div></div>
+</div>
+<div class="card" style="margin-top:16px">
+<div class="label muted">Cell voltages</div>
+<div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
+</div>
+</section>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -122,7 +138,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -198,7 +214,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -253,7 +269,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -313,7 +329,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -501,7 +517,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -569,7 +585,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.7</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.10</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -645,15 +661,52 @@ static esp_err_t ping_handler(httpd_req_t *req)
     return httpd_resp_send(req, "pong", 4);
 }
 
+static void json_escape(char *dst, size_t dst_len, const char *src);
+
+static size_t json_append(char *buf, size_t size, size_t off, const char *fmt, ...)
+{
+    if (!buf || off >= size) {
+        return size;
+    }
+    va_list args;
+    va_start(args, fmt);
+    int written = vsnprintf(buf + off, size - off, fmt, args);
+    va_end(args);
+    if (written < 0) {
+        return off;
+    }
+    if ((size_t)written >= size - off) {
+        return size;
+    }
+    return off + (size_t)written;
+}
+
 static esp_err_t status_json_handler(httpd_req_t *req)
 {
-    char *json = malloc(8192);
+    const size_t json_size = 12288;
+    char *json = malloc(json_size);
     if (!json) {
         return httpd_resp_send(req, NULL, 0);
     }
+    char last_error[256];
+    char last_request[128];
+    char last_response[256];
+    char last_raw[512];
+    char wifi_mode[16];
+    char wifi_ip[32];
     app_state_take_lock();
-    size_t off = snprintf(json, 8192,
-        "{\"polling_enabled\":%s,\"modbus_online\":%s,\"poll_count\":%lu,\"failure_count\":%lu,\"last_poll_ms\":%lu,"
+    json_escape(last_error, sizeof(last_error), g_state->growatt.last_error);
+    json_escape(last_request, sizeof(last_request), g_state->modbus.last_request_hex);
+    json_escape(last_response, sizeof(last_response), g_state->modbus.last_response_hex);
+    json_escape(last_raw, sizeof(last_raw), g_state->modbus.last_raw_hex);
+    json_escape(wifi_mode, sizeof(wifi_mode), g_state->wifi_mode);
+    json_escape(wifi_ip, sizeof(wifi_ip), g_state->wifi_sta_ip);
+    uint64_t poll_age = 0;
+    if (g_state->growatt.last_poll_ms > 0 && app_now_ms() >= g_state->growatt.last_poll_ms) {
+        poll_age = app_now_ms() - g_state->growatt.last_poll_ms;
+    }
+    size_t off = json_append(json, json_size, 0,
+        "{\"polling_enabled\":%s,\"modbus_online\":%s,\"poll_count\":%lu,\"failure_count\":%lu,\"last_poll_ms\":%llu,"
         "\"last_error\":\"%s\",\"last_request_hex\":\"%s\",\"last_response_hex\":\"%s\","
         "\"last_raw_hex\":\"%s\",\"last_raw_count\":%d,"
         "\"status_text\":\"%s\",\"output_config_text\":\"%s\",\"charge_config_text\":\"%s\","
@@ -663,47 +716,40 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         g_state->growatt.modbus_online ? "true" : "false",
         g_state->growatt.poll_count,
         g_state->growatt.failure_count,
-        (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS - g_state->growatt.last_poll_ms),
-        g_state->growatt.last_error,
-        g_state->modbus.last_request_hex,
-        g_state->modbus.last_response_hex,
-        g_state->modbus.last_raw_hex,
+        (unsigned long long)poll_age,
+        last_error,
+        last_request,
+        last_response,
+        last_raw,
         g_state->modbus.last_raw_count,
         growatt_system_status_text(g_state->growatt.input[0]),
         growatt_output_config_text(g_state->growatt.holding[1]),
         growatt_charge_config_text(g_state->growatt.holding[2]),
         growatt_battery_type_text(g_state->growatt.holding[39]),
-        g_state->wifi_mode,
+        wifi_mode,
         g_state->wifi_sta_connected ? "true" : "false",
-        g_state->wifi_sta_ip,
+        wifi_ip,
         g_state->poll_interval_ms,
         g_state->growatt.holding_valid ? "true" : "false");
-    for (int i = 0; i < 98 && off < 8192 - 16; i++) {
-        off += snprintf(json + off, 8192 - off, "%s%u", i ? "," : "", g_state->growatt.input[i]);
+    for (int i = 0; i < 98; i++) {
+        off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.input[i]);
     }
-    off += snprintf(json + off, 8192 - off, "],\"holding\":[");
-    for (int i = 0; i < 45 && off < 8192 - 16; i++) {
-        off += snprintf(json + off, 8192 - off, "%s%u", i ? "," : "", g_state->growatt.holding[i]);
+    off = json_append(json, json_size, off, "],\"holding\":[");
+    for (int i = 0; i < 45; i++) {
+        off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.holding[i]);
     }
-    off += snprintf(json + off, 8192 - off, "],\"log\":[");
-    app_state_give_lock();
-
-    /* Append log lines as a JSON array before closing the object */
-    char log_json[512];
-    app_state_take_lock();
-    size_t offset = strlen(json);
+    off = json_append(json, json_size, off, "],\"log\":[");
     for (int i = 0; i < g_state->log_count; i++) {
-        int idx = (g_state->log_head - 1 - i + MAX_LOG_LINES) % MAX_LOG_LINES;
-        if (idx < 0) idx += MAX_LOG_LINES;
-        snprintf(log_json, sizeof(log_json), "\"%s\"", g_state->log_lines[idx]);
-        if (offset < 8192 - 512) {
-            offset += snprintf(json + offset, 8192 - offset, "%s%s", i ? "," : "", log_json);
-        }
+        uint32_t idx = (g_state->log_head + MAX_LOG_LINES - 1 - (uint32_t)i) % MAX_LOG_LINES;
+        char log_json[256];
+        json_escape(log_json, sizeof(log_json), g_state->log_lines[idx]);
+        off = json_append(json, json_size, off, "%s\"%s\"", i ? "," : "", log_json);
     }
-    if (offset < 8192 - 2) {
-        offset += snprintf(json + offset, 8192 - offset, "]}");
-    }
+    off = json_append(json, json_size, off, "]}");
     app_state_give_lock();
+    if (off >= json_size) {
+        json[json_size - 1] = '\0';
+    }
 
     httpd_resp_set_type(req, "application/json");
     esp_err_t err = httpd_resp_send(req, json, strlen(json));
@@ -722,7 +768,7 @@ static esp_err_t poll_handler(httpd_req_t *req)
 
 static esp_err_t raw_baud_all_handler(httpd_req_t *req)
 {
-    polling_stop();
+    polling_pause();
     char buf[4096];
     size_t off = 0;
     const uint32_t bauds[2] = {115200, 9600};
@@ -745,7 +791,7 @@ static esp_err_t raw_baud_all_handler(httpd_req_t *req)
         }
     }
     modbus_set_baud(&g_state->modbus, MODBUS_BAUD_RATE);
-    polling_start();
+    polling_resume();
     app_state_log("RAW_BAUD_ALL done");
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, buf, off);
@@ -753,7 +799,7 @@ static esp_err_t raw_baud_all_handler(httpd_req_t *req)
 
 static esp_err_t raw_all_handler(httpd_req_t *req)
 {
-    polling_stop();
+    polling_pause();
     bool was_enabled = false; /* raw_all is diagnostic only; polling is stopped above */
     (void)was_enabled;
     if (!polling_is_enabled()) {
@@ -778,7 +824,7 @@ static esp_err_t raw_all_handler(httpd_req_t *req)
         }
     }
     app_state_log("RAW_ALL done");
-    polling_start();
+    polling_resume();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, buf, off);
 }
@@ -787,9 +833,9 @@ static esp_err_t raw_handler(httpd_req_t *req)
 {
     /* Diagnostic: one small read, capture all RX bytes for 1500 ms.
      * Use this to distinguish "no bytes at all" from echo/noise/bad header. */
-    polling_stop();
+    polling_pause();
     int count = modbus_raw_capture(&g_state->modbus, 1500);
-    polling_start();
+    polling_resume();
     app_state_log("RAW capture: %d bytes: %s", count, g_state->modbus.last_raw_hex);
     httpd_resp_set_type(req, "text/plain");
     char buf[512];
@@ -973,7 +1019,8 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
     size_t off = 0;
     off = jk_json_append(buf, sizeof(buf), off,
         "{\"enabled\":%s,\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
-        "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,"
+        "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,\"battery_power\":%.1f,"
+        "\"remaining_capacity_ah\":%.3f,\"min_cell_num\":%u,\"max_cell_num\":%u,"
         "\"avg_cell_voltage\":%.3f,\"delta_cell_voltage\":%.3f,\"mos_temp\":%.1f,\"errors\":%lu,"
         "\"charge_mosfet\":%s,\"discharge_mosfet\":%s,\"settings_valid\":%s,\"device_info_valid\":%s,\"commands\":\"%s\","
         "\"charge_enabled\":%s,\"discharge_enabled\":%s,\"balancer_enabled\":%s,\"heating_enabled\":%s,"
@@ -1004,6 +1051,10 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         bms->soc,
         bms->battery_voltage,
         bms->battery_current,
+        bms->battery_power,
+        bms->remaining_capacity_mAh / 1000.0f,
+        bms->min_cell_num,
+        bms->max_cell_num,
         bms->avg_cell_voltage,
         bms->delta_cell_voltage,
         bms->mos_temp,
@@ -1071,7 +1122,7 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         bms->request_float_time_h,
         bms->emergency_duration_min,
         bms->rebulk_soc,
-        (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS - bms->last_update_ms));
+        (unsigned long long)((bms->last_update_ms && app_now_ms() >= bms->last_update_ms) ? (app_now_ms() - bms->last_update_ms) : 0));
     for (int i = 0; i < JK_BMS_MAX_CELLS; i++) {
         off = jk_json_append(buf, sizeof(buf), off, "%s%.3f", i ? "," : "", bms->cell_voltages[i]);
     }
@@ -1096,9 +1147,9 @@ static esp_err_t jk_bms_scan_handler(httpd_req_t *req)
         "{\"scanning\":%s,\"count\":%u,\"connected_mac\":\"%s\",\"devices\":[",
         jk_bms_ble_is_scanning() ? "true" : "false", count, g_state->jk_bms.mac);
     for (uint8_t i = 0; i < count; i++) {
-        off += snprintf(buf + off, sizeof(buf) - off, "%s{\"index\":%u,\"mac\":\"%s\",\"name\":\"%s\",\"rssi\":%d,\"has_ffe0\":%s,\"last_seen_ms\":%lu}",
+        off += snprintf(buf + off, sizeof(buf) - off, "%s{\"index\":%u,\"mac\":\"%s\",\"name\":\"%s\",\"rssi\":%d,\"has_ffe0\":%s,\"last_seen_ms\":%llu}",
             i ? "," : "", i, entries[i].mac, entries[i].name, entries[i].rssi,
-            entries[i].has_ffe0 ? "true" : "false", entries[i].last_seen_ms);
+            entries[i].has_ffe0 ? "true" : "false", (unsigned long long)entries[i].last_seen_ms);
     }
     off += snprintf(buf + off, sizeof(buf) - off, "]}");
     httpd_resp_set_type(req, "application/json");
@@ -1559,11 +1610,11 @@ static esp_err_t ota_handler(httpd_req_t *req)
              update_partition->label, update_partition->address, (uint32_t)update_partition->size);
     /* Stop Modbus polling / UART activity while flash is being written.
      * poll_once() refuses to run when s_polling_enabled is false. */
-    polling_stop();
+    polling_pause();
     esp_err_t begin_err = esp_ota_begin(update_partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (begin_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s)", (int)begin_err, esp_err_to_name(begin_err));
-        polling_start();
+        polling_resume();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA begin failed", 15);
     }
@@ -1580,7 +1631,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         if (esp_ota_write(handle, buf, ret) != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_write failed");
             esp_ota_abort(handle);
-            polling_start();
+            polling_resume();
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA write failed", 15);
         }
@@ -1588,7 +1639,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
     esp_err_t end_err = esp_ota_end(handle); /* handle freed on success or failure */
     if (end_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_end failed: %d (%s), received %u", (int)end_err, esp_err_to_name(end_err), (uint32_t)received);
-        polling_start();
+        polling_resume();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA end failed", 13);
     }
@@ -1596,7 +1647,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
     esp_err_t boot_err = esp_ota_set_boot_partition(update_partition);
     if (boot_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %d (%s)", (int)boot_err, esp_err_to_name(boot_err));
-        polling_start();
+        polling_resume();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA set boot failed", 16);
     }

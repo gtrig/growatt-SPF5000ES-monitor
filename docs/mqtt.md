@@ -189,6 +189,6 @@ the state topics above.
 ## Implementation
 
 `main/mqtt_client_app.c/.h`: `esp_mqtt_client_init`, `register_event`,
-`publish`, `subscribe_single`. Client ID `esp32s3-growatt`, MQTT 3.1.1.
+`publish`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT 3.1.1.
 Auto-start on boot if persisted `mqtt_enabled` (see
 [architecture.md](architecture.md) and [persistence.md](persistence.md)).
