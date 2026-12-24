@@ -15,7 +15,7 @@ const CHARGE_CFG = ['Solar first','Solar and utility','Only solar'];
 const BATT_TYPE = ['AGM','Flooded','User-Defined','Lithium','User-Defined 2'];
 const OUTPUT_VOLT = {0:'208 V',1:'230 V',2:'240 V',3:'220 V'};
 const AC_INPUT = ['Appliance','UPS','Generator'];
-const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-batt-v','m-soc','m-batt-type','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
+const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-batt-v','m-soc','m-batt-type','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
 
 function statusText(c){ return STATUS_TEXT[c] ?? 'Unknown'; }
 function $(id){ return document.getElementById(id); }
@@ -194,6 +194,9 @@ function renderMetrics(){
   setText('m-out-f', fmt((in_[23] || 0) * 0.01, 2));
   setText('m-out-w', fmt(watts(9), 0));
   setText('m-load-pct', fmt((in_[27] || 0) * 0.1, 1));
+  setText('m-cons-w', fmt(watts(9), 0));
+  setText('m-cons-pct', fmt((in_[27] || 0) * 0.1, 1));
+  setText('m-cons-a', fmt((in_[34] || 0) * 0.1, 1));
   setText('m-batt-v', fmt((in_[17] || 0) * 0.01, 2));
   setText('m-soc', in_[18] ?? '—');
   setText('m-batt-type', BATT_TYPE[hd[39]] ?? 'Unknown');

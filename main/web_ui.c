@@ -63,6 +63,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric"><div class="label">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
 <div class="card metric metric-pv"><div class="label">Solar</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-pv-w">—</span> W · <span id="m-pv-a">—</span> A</div></div>
 <div class="card metric metric-out"><div class="label">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz · <span id="m-out-w">—</span> W · load <span id="m-load-pct">—</span>%</div></div>
+<div class="card metric metric-out"><div class="label">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub">Load <span id="m-cons-pct">—</span>% · <span id="m-cons-a">—</span> A</div></div>
 <div class="card metric metric-batt"><div class="label">Battery</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">SOC <span id="m-soc">—</span>% · <span id="m-batt-type">—</span></div>
 <svg class="batt-gauge" viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="42"></circle><circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle><text class="txt" x="55" y="55" text-anchor="middle" id="batt-gauge-text">—</text></svg></div>
 <div class="card metric metric-grid"><div class="label">Grid</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-grid-f">—</span> Hz · AC charge <span id="m-ac-w">—</span> W</div></div>
@@ -86,7 +87,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -141,7 +142,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -263,7 +264,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -319,7 +320,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -389,7 +390,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -578,7 +579,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -647,7 +648,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.16</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
