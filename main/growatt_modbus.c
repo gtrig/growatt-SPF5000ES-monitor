@@ -1,0 +1,348 @@
+#include "growatt_modbus.h"
+#include "config.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static const char *TAG = "modbus";
+
+uint16_t modbus_crc16(const uint8_t *data, size_t len)
+{
+    uint16_t crc = 0xFFFF;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int j = 0; j < 8; j++) {
+            if (crc & 0x0001) {
+                crc = (crc >> 1) ^ 0xA001;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    return crc;
+}
+
+void modbus_client_init(modbus_client_t *client, uint8_t slave_id, uart_port_t port)
+{
+    client->slave_id = slave_id;
+    client->port = port;
+    client->last_request_hex[0] = '\0';
+    client->last_response_hex[0] = '\0';
+    client->last_error[0] = '\0';
+    client->last_raw_hex[0] = '\0';
+    client->last_raw_count = 0;
+}
+
+static void append_raw(modbus_client_t *client, uint8_t b)
+{
+    if (client->last_raw_count < (int)(sizeof(client->last_raw_hex) / 4) - 1) {
+        snprintf(client->last_raw_hex + strlen(client->last_raw_hex),
+                 sizeof(client->last_raw_hex) - strlen(client->last_raw_hex), "%02x ", b);
+        client->last_raw_count++;
+    }
+}
+
+static void reset_raw(modbus_client_t *client)
+{
+    client->last_raw_hex[0] = '\0';
+    client->last_raw_count = 0;
+}
+
+static void format_hex(const uint8_t *data, size_t len, char *out, size_t out_size)
+{
+    size_t pos = 0;
+    for (size_t i = 0; i < len && pos + 3 < out_size - 1; i++) {
+        pos += snprintf(out + pos, 4, "%02x ", data[i]);
+    }
+    if (pos > 0) {
+        out[pos - 1] = '\0';
+    }
+}
+
+/* Read exactly len bytes into buf, accumulating across partial reads.
+ * Returns len on success, or the number of bytes read before timeout. */
+static int read_exact(uart_port_t port, uint8_t *buf, size_t len, TickType_t deadline)
+{
+    size_t offset = 0;
+    while (offset < len && xTaskGetTickCount() < deadline) {
+        int n = uart_read_bytes(port, buf + offset, len - offset, 100 / portTICK_PERIOD_MS);
+        if (n > 0) {
+            offset += (size_t)n;
+        }
+    }
+    return (int)offset;
+}
+
+/* Scan byte-by-byte for a valid response header, discarding noise and TX echo.
+ * Returns 3 on success (header filled with slave, function, byte_count),
+ * -1 on timeout, 0 on echo discard, and fills header with first 3 bytes.
+ * Echo detection: header[2] == 0x00 (request address high byte) -> discard
+ * remaining 5 bytes of the 8-byte echo frame. Real header: header[2] == count*2. */
+static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *header, uint8_t slave_id,
+                            uint8_t function, uint16_t count, TickType_t deadline)
+{
+    int idx = 0;
+    while (xTaskGetTickCount() < deadline) {
+        uint8_t b;
+        if (uart_read_bytes(port, &b, 1, 100 / portTICK_PERIOD_MS) != 1) {
+            continue;
+        }
+        append_raw(client, b);
+        if (idx == 0) {
+            if (b == slave_id) {
+                header[idx++] = b;
+            }
+            /* discard noise byte */
+        } else if (idx == 1) {
+            if (b == function || b == (function | 0x80)) {
+                header[idx++] = b;
+            } else {
+                idx = 0;
+                ESP_LOGI(TAG, "Discarding noise byte 0x%02x", b);
+            }
+        } else if (idx == 2) {
+            if (b == count * 2) {
+                header[idx++] = b;
+                return 3;
+            } else if (b == 0x00) {
+                /* TX echo: discard remaining 5 bytes of 8-byte echo frame */
+                ESP_LOGI(TAG, "Discarding TX echo header: %02x %02x %02x", header[0], header[1], b);
+                uint8_t discard[5];
+                if (read_exact(port, discard, 5, deadline) != 5) {
+                    return -1;
+                }
+                idx = 0;
+            } else if (b == (function | 0x80) && idx == 1) {
+                /* exception handled below */
+                idx = 0;
+            } else {
+                /* Bad byte count / noise */
+                ESP_LOGI(TAG, "Discarding bad header byte 0x%02x (expected %u)", b, count * 2);
+                idx = 0;
+            }
+        }
+    }
+    return -1;
+}
+
+static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t function,
+                                          uint16_t address, uint16_t count, uint16_t *out)
+{
+    uint8_t request[8];
+    size_t request_len = 0;
+
+    request[0] = client->slave_id;
+    request[1] = function;
+    request[2] = (uint8_t)(address >> 8);
+    request[3] = (uint8_t)(address & 0xFF);
+    request[4] = (uint8_t)(count >> 8);
+    request[5] = (uint8_t)(count & 0xFF);
+    request_len = 6;
+
+    if (function == 0x06) {
+        /* write single register: caller passes address and value in count? */
+        /* This path is handled separately in write_single_register */
+        return MB_ERR_BAD_RESPONSE;
+    }
+
+    uint16_t crc = modbus_crc16(request, request_len);
+    request[request_len++] = (uint8_t)(crc & 0xFF);       /* low first */
+    request[request_len++] = (uint8_t)(crc >> 8);         /* high second */
+
+    format_hex(request, request_len, client->last_request_hex, sizeof(client->last_request_hex));
+    ESP_LOGI(TAG, "TX: %s", client->last_request_hex);
+
+    /* Flush stale bytes before sending */
+    uart_flush_input(client->port);
+    reset_raw(client);
+    int sent = uart_write_bytes(client->port, request, request_len);
+    if (sent != (int)request_len) {
+        snprintf(client->last_error, sizeof(client->last_error), "UART write failed: %d", sent);
+        return MB_ERR_TX;
+    }
+
+    /* Wait for response header - byte-by-byte scan, discarding noise/echo.
+     * Header is 3 bytes: slave, function, byte_count. */
+    uint8_t header[3];
+    TickType_t deadline = xTaskGetTickCount() + (MODBUS_RESPONSE_TIMEOUT_MS / portTICK_PERIOD_MS);
+    int header_read = read_header_scan(client, client->port, header, client->slave_id, function, count, deadline);
+    if (header_read != 3) {
+        snprintf(client->last_error, sizeof(client->last_error),
+                 "Response timeout (raw=%d bytes)", client->last_raw_count);
+        /* Preserve raw capture in last_response_hex for diagnostics */
+        strncpy(client->last_response_hex, client->last_raw_hex, sizeof(client->last_response_hex) - 1);
+        client->last_response_hex[sizeof(client->last_response_hex) - 1] = '\0';
+        return MB_ERR_TIMEOUT;
+    }
+    format_hex(header, 3, client->last_response_hex, sizeof(client->last_response_hex));
+    ESP_LOGI(TAG, "RX header: %s", client->last_response_hex);
+
+    if (header[0] != client->slave_id) {
+        snprintf(client->last_error, sizeof(client->last_error), "Bad slave id: 0x%02x", header[0]);
+        return MB_ERR_BAD_RESPONSE;
+    }
+    if (header[1] == (function | 0x80)) {
+        /* Exception response: 3-byte header + 2 CRC bytes total */
+        snprintf(client->last_error, sizeof(client->last_error), "Exception: 0x%02x", header[2]);
+        uint8_t crc_bytes[2];
+        if (read_exact(client->port, crc_bytes, 2, deadline) == 2) {
+            return MB_ERR_EXCEPTION;
+        }
+        return MB_ERR_EXCEPTION;
+    }
+    if (header[1] != function) {
+        snprintf(client->last_error, sizeof(client->last_error), "Bad function: 0x%02x", header[1]);
+        return MB_ERR_BAD_RESPONSE;
+    }
+    uint8_t byte_count = header[2];
+
+    uint8_t data[96];
+    uint8_t crc_bytes[2];
+    TickType_t data_deadline = xTaskGetTickCount() + (MODBUS_RESPONSE_TIMEOUT_MS / portTICK_PERIOD_MS);
+    if (read_exact(client->port, data, byte_count, data_deadline) != (int)byte_count) {
+        snprintf(client->last_error, sizeof(client->last_error), "Short data");
+        return MB_ERR_BAD_RESPONSE;
+    }
+    if (read_exact(client->port, crc_bytes, 2, data_deadline) != 2) {
+        snprintf(client->last_error, sizeof(client->last_error), "Short CRC");
+        return MB_ERR_BAD_RESPONSE;
+    }
+
+    uint8_t full_response[3 + 96 + 2];
+    memcpy(full_response, header, 3);
+    memcpy(full_response + 3, data, byte_count);
+    memcpy(full_response + 3 + byte_count, crc_bytes, 2);
+    format_hex(full_response, 3 + byte_count + 2, client->last_response_hex, sizeof(client->last_response_hex));
+    ESP_LOGI(TAG, "RX: %s", client->last_response_hex);
+
+    uint16_t received_crc = (uint16_t)crc_bytes[0] | ((uint16_t)crc_bytes[1] << 8);
+    uint16_t computed_crc = modbus_crc16(full_response, 3 + byte_count);
+    if (received_crc != computed_crc) {
+        snprintf(client->last_error, sizeof(client->last_error), "CRC mismatch: rx 0x%04x, calc 0x%04x",
+                 received_crc, computed_crc);
+        return MB_ERR_BAD_CRC;
+    }
+
+    for (uint16_t i = 0; i < count; i++) {
+        out[i] = (uint16_t)((data[i * 2] << 8) | data[i * 2 + 1]);
+    }
+    return MB_OK;
+}
+
+modbus_result_t modbus_read_input_registers(modbus_client_t *client, uint16_t start, uint16_t count, uint16_t *out)
+{
+    return modbus_transaction(client, 0x04, start, count, out);
+}
+
+modbus_result_t modbus_read_holding_registers(modbus_client_t *client, uint16_t start, uint16_t count, uint16_t *out)
+{
+    return modbus_transaction(client, 0x03, start, count, out);
+}
+
+modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t address, uint16_t value)
+{
+    uint8_t request[8];
+    request[0] = client->slave_id;
+    request[1] = 0x06;
+    request[2] = (uint8_t)(address >> 8);
+    request[3] = (uint8_t)(address & 0xFF);
+    request[4] = (uint8_t)(value >> 8);
+    request[5] = (uint8_t)(value & 0xFF);
+    uint16_t crc = modbus_crc16(request, 6);
+    request[6] = (uint8_t)(crc & 0xFF);
+    request[7] = (uint8_t)(crc >> 8);
+
+    format_hex(request, 8, client->last_request_hex, sizeof(client->last_request_hex));
+    ESP_LOGI(TAG, "TX: %s", client->last_request_hex);
+
+    uart_flush_input(client->port);
+    int sent = uart_write_bytes(client->port, request, 8);
+    if (sent != 8) {
+        snprintf(client->last_error, sizeof(client->last_error), "UART write failed: %d", sent);
+        return MB_ERR_TX;
+    }
+
+    uint8_t response[8];
+    TickType_t deadline = xTaskGetTickCount() + (MODBUS_RESPONSE_TIMEOUT_MS / portTICK_PERIOD_MS);
+    if (read_exact(client->port, response, 8, deadline) != 8) {
+        snprintf(client->last_error, sizeof(client->last_error), "Response timeout");
+        return MB_ERR_TIMEOUT;
+    }
+
+    if (response[0] != client->slave_id || response[1] != 0x06) {
+        snprintf(client->last_error, sizeof(client->last_error), "Bad write response");
+        return MB_ERR_BAD_RESPONSE;
+    }
+    uint16_t received_crc = (uint16_t)response[6] | ((uint16_t)response[7] << 8);
+    if (received_crc != modbus_crc16(response, 6)) {
+        snprintf(client->last_error, sizeof(client->last_error), "CRC mismatch");
+        return MB_ERR_BAD_CRC;
+    }
+
+    format_hex(response, 8, client->last_response_hex, sizeof(client->last_response_hex));
+    ESP_LOGI(TAG, "RX: %s", client->last_response_hex);
+    return MB_OK;
+}
+
+int modbus_raw_capture_ex(modbus_client_t *client, uint8_t slave_id, uint8_t function,
+                          uint16_t address, uint16_t count, uint32_t capture_ms)
+{
+    uint8_t request[8];
+    request[0] = slave_id;
+    request[1] = function;
+    request[2] = (uint8_t)(address >> 8);
+    request[3] = (uint8_t)(address & 0xFF);
+    request[4] = (uint8_t)(count >> 8);
+    request[5] = (uint8_t)(count & 0xFF);
+    uint16_t crc = modbus_crc16(request, 6);
+    request[6] = (uint8_t)(crc & 0xFF);
+    request[7] = (uint8_t)(crc >> 8);
+    format_hex(request, 8, client->last_request_hex, sizeof(client->last_request_hex));
+    ESP_LOGI(TAG, "RAW TX: %s", client->last_request_hex);
+
+    uart_flush_input(client->port);
+    reset_raw(client);
+    uart_write_bytes(client->port, request, 8);
+
+    TickType_t deadline = xTaskGetTickCount() + (capture_ms / portTICK_PERIOD_MS);
+    while (xTaskGetTickCount() < deadline) {
+        uint8_t b;
+        if (uart_read_bytes(client->port, &b, 1, 100 / portTICK_PERIOD_MS) == 1) {
+            append_raw(client, b);
+            ESP_LOGI(TAG, "RAW RX byte: 0x%02x", b);
+        }
+    }
+    ESP_LOGI(TAG, "RAW capture done: %d bytes: %s", client->last_raw_count, client->last_raw_hex);
+    return client->last_raw_count;
+}
+
+void modbus_set_baud(modbus_client_t *client, uint32_t baud)
+{
+    uart_config_t config = {
+        .baud_rate = baud,
+        .data_bits = UART_DATA_8_BITS,
+        .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    uart_param_config(client->port, &config);
+    ESP_LOGI(TAG, "UART baud set to %u", baud);
+}
+
+int modbus_raw_capture_baud_ex(modbus_client_t *client, uint32_t baud, uint8_t slave_id,
+                               uint8_t function, uint16_t address, uint16_t count,
+                               uint32_t capture_ms)
+{
+    modbus_set_baud(client, baud);
+    int n = modbus_raw_capture_ex(client, slave_id, function, address, count, capture_ms);
+    modbus_set_baud(client, MODBUS_BAUD_RATE);
+    return n;
+}
+
+int modbus_raw_capture(modbus_client_t *client, uint32_t capture_ms)
+{
+    return modbus_raw_capture_ex(client, client->slave_id, 0x04, 0, 1, capture_ms);
+}

@@ -1,0 +1,22 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "growatt_modbus.c"
+        "growatt_decode.c"
+        "state.c"
+        "web_ui.c"
+        "tcp_debug.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        esp_wifi
+        esp_http_server
+        esp_netif
+        esp_driver_uart
+        nvs_flash
+        esp_system
+        esp_common
+        freertos
+        app_update
+        esp_partition
+)
