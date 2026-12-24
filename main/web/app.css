@@ -55,4 +55,6 @@ pre.mini{font-size:.75em} .muted{color:var(--muted)} .small{font-size:.85em} .ok
 .stack{display:grid;gap:16px}
 .danger-zone{border-color:var(--bad)}
 footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--border);padding:16px;margin-top:24px}
+footer .footer-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0}
+footer .footer-version{margin-left:auto;white-space:nowrap}
 .note{margin:12px 0 0}

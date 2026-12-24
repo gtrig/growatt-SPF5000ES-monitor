@@ -34,4 +34,4 @@
 #define AP_STA_RETRY_REBOOT_MS (30 * 60 * 1000)
 
 /* Shown in the page footer. Bump this whenever the firmware or UI changes. */
-#define ESPGROWATT_VERSION "1.0.6"
+#define ESPGROWATT_VERSION "1.0.7"
