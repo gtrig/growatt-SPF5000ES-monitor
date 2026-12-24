@@ -2,11 +2,14 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#define GROWATT_HOLDING_COUNT 113 /* 0-112: settings through battery equalization */
+
 typedef struct {
     uint16_t input[128]; /* 0-97 polled in 45-word chunks; 98-127 reserved */
-    uint16_t holding[45];
+    uint16_t holding[GROWATT_HOLDING_COUNT];
     bool input_valid;
     bool holding_valid;
+    bool holding_ext_valid; /* holding 45-112 */
     uint32_t poll_count;
     uint32_t failure_count;
     uint64_t last_poll_ms;

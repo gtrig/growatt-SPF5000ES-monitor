@@ -163,7 +163,7 @@ static void tcp_debug_handle_command(int sock, const char *line)
     }
     if (strncmp(line, "REGISTERS", 9) == 0) {
         static uint16_t input_copy[45];
-        static uint16_t holding_copy[45];
+        static uint16_t holding_copy[GROWATT_HOLDING_COUNT];
         bool input_valid = false;
         bool holding_valid = false;
 
@@ -185,7 +185,7 @@ static void tcp_debug_handle_command(int sock, const char *line)
             }
         }
         if (holding_valid) {
-            for (int i = 0; i < 45; i++) {
+            for (int i = 0; i < GROWATT_HOLDING_COUNT; i++) {
                 snprintf(buf, sizeof(buf), "holding[%d]=%u (0x%04x)\n", i, holding_copy[i], holding_copy[i]);
                 tcp_debug_send_line(sock, buf);
             }

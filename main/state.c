@@ -96,7 +96,7 @@ void inverter_write_service(void)
     modbus_result_t result = modbus_write_holding_register(&g_state->modbus, s_write_addr, s_write_value);
     if (result == MB_OK) {
         app_state_take_lock();
-        if (s_write_addr < 45) {
+        if (s_write_addr < GROWATT_HOLDING_COUNT) {
             g_state->growatt.holding[s_write_addr] = s_write_value;
         }
         app_state_give_lock();

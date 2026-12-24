@@ -40,11 +40,22 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .btn:hover{background:#222d3a} .btn:disabled,.btn.disabled{opacity:.5;cursor:not-allowed}
 .btn.primary{background:var(--accent);color:#111;border-color:var(--accent)} .btn.danger{background:rgba(244,67,54,.15);color:var(--bad);border-color:var(--bad)} .btn.success{background:rgba(76,175,80,.15);color:var(--ok);border-color:var(--ok)}
 .btn-row{display:flex;flex-wrap:wrap;gap:10px} .btn-row .btn{flex:1 1 auto;min-width:120px} @media(min-width:640px){.btn-row .btn{flex:0 1 auto;min-width:0}}
+.poll-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.poll-actions .btn{width:100%;min-width:0}
+.poll-interval{min-width:0}
+@media(min-width:760px){.poll-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
 input,select{padding:8px 10px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;min-height:44px}
 input[type="checkbox"]{width:20px;height:20px;min-height:20px;accent-color:var(--accent)}
 label{display:flex;flex-direction:column;gap:6px;font-size:.9rem;color:var(--muted)} label input,label select{width:100%}
 label.check{flex-direction:row;align-items:center;gap:10px}
-.mqtt-form,.wifi-form,.jk-form,.settings-form{display:grid;gap:14px;grid-template-columns:1fr} @media(min-width:640px){.mqtt-form,.wifi-form,.jk-form,.settings-form{grid-template-columns:repeat(2,1fr)}} @media(min-width:1024px){.mqtt-form,.wifi-form,.jk-form,.settings-form{grid-template-columns:repeat(3,1fr)}}
+.mqtt-form,.wifi-form,.jk-form{display:grid;gap:14px;grid-template-columns:1fr} @media(min-width:640px){.mqtt-form,.wifi-form,.jk-form{grid-template-columns:repeat(2,1fr)}} @media(min-width:1024px){.mqtt-form,.wifi-form,.jk-form{grid-template-columns:repeat(3,1fr)}}
+.settings-form{display:grid;gap:18px}
+.settings-note{margin:0 0 4px;max-width:72ch}
+.settings-group{display:grid;gap:14px;grid-template-columns:1fr;align-items:stretch} @media(min-width:640px){.settings-group{grid-template-columns:repeat(2,minmax(0,1fr))}} @media(min-width:1024px){.settings-group{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.settings-group h3{grid-column:1/-1;margin:0}
+.settings-group label{min-width:0;height:100%}
+.settings-group .field-name{display:block;line-height:1.35;overflow-wrap:anywhere}
+.settings-group label input,.settings-group label select{margin-top:auto;min-width:0}
 .span-all{grid-column:1/-1}
 .jk-config-group{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--card2)}
 .jk-config-group h3{margin:0 0 10px;font-size:1rem}

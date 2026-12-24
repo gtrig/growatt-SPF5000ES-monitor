@@ -15,7 +15,7 @@ Commands (one per line):
 |---|---|
 | `PING` | `PONG` |
 | `STATUS` | online / polls / failures / last_poll / free_heap / last_error |
-| `REGISTERS` | dump input 0-44 and holding 0-44 |
+| `REGISTERS` | dump input 0-44 and holding 0-112 |
 | `LOG` | dump log ring (newest first) |
 | `HEAP` | free heap size |
 | `UPTIME` | uptime in ms |

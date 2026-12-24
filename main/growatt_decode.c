@@ -7,6 +7,7 @@ void growatt_state_init(growatt_state_t *state)
     memset(state, 0, sizeof(*state));
     state->input_valid = false;
     state->holding_valid = false;
+    state->holding_ext_valid = false;
     state->modbus_online = false;
     state->last_error[0] = '\0';
     state->last_request_hex[0] = '\0';
@@ -54,9 +55,9 @@ const char *growatt_battery_type_text(uint16_t type)
     switch (type) {
         case 0: return "AGM";
         case 1: return "Flooded";
-        case 2: return "User-defined";
+        case 2: return "User-Defined";
         case 3: return "Lithium";
-        case 4: return "User-defined 2";
+        case 4: return "User-Defined 2";
         default: return "Unknown";
     }
 }
@@ -64,10 +65,10 @@ const char *growatt_battery_type_text(uint16_t type)
 const char *growatt_output_config_text(uint16_t value)
 {
     switch (value) {
-        case 0: return "Battery First";
-        case 1: return "PV First";
-        case 2: return "Utility First";
-        case 3: return "PV & Utility First";
+        case 0: return "Solar battery utility (SBU)";
+        case 1: return "Solar first";
+        case 2: return "Utility first";
+        case 3: return "Solar utility battery (SUB)";
         default: return "Unknown";
     }
 }
@@ -75,9 +76,9 @@ const char *growatt_output_config_text(uint16_t value)
 const char *growatt_charge_config_text(uint16_t value)
 {
     switch (value) {
-        case 0: return "PV First";
-        case 1: return "PV & Utility";
-        case 2: return "PV Only";
+        case 0: return "Solar first";
+        case 1: return "Solar and utility";
+        case 2: return "Only solar";
         default: return "Unknown";
     }
 }

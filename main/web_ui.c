@@ -85,7 +85,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -139,7 +139,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -179,27 +179,72 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card">
 <h2>Inverter polling</h2>
 <p><strong id="ctrl-poll-state">Checking…</strong> · <span id="ctrl-modbus-state">—</span></p>
-<div class="btn-row">
+<div class="poll-actions">
 <button class="btn primary" id="btn-poll-now">Read now</button>
 <button class="btn success" id="btn-start">Start polling</button>
 <button class="btn" id="btn-stop">Stop polling</button>
-<label>Read interval <select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label>
+<label class="poll-interval">Read interval<select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label>
 </div>
 <p class="small muted">Stopping polling freezes dashboard values. Start polling to resume live reads.</p>
 </div>
 <div class="card">
 <h2>Inverter settings</h2>
-<p class="small muted" id="settings-note">Values load after the inverter answers a holding-register read.</p>
+<p class="small muted settings-note" id="settings-note">Values load after the inverter answers a holding-register read.</p>
 <form class="settings-form" id="settings-form">
+<div class="settings-group span-all">
+<h3>Output</h3>
 <label>AC output<select id="set-output-enable"><option value="0">Enabled</option><option value="256">Disabled</option></select></label>
-<label>Output priority<select id="set-output-config"><option value="0">Battery first</option><option value="1">PV first</option><option value="2">Utility first</option><option value="3">PV and utility first</option></select></label>
-<label>Charge priority<select id="set-charge-config"><option value="0">PV first</option><option value="1">PV and utility</option><option value="2">PV only</option></select></label>
-<label>Battery type<select id="set-battery-type"><option value="0">AGM</option><option value="1">Flooded</option><option value="2">User-defined</option><option value="3">Lithium</option><option value="4">User-defined 2</option></select></label>
-<label>Max charge current (A)<input id="set-max-charge" type="number" min="0" max="180" step="1"></label>
-<label>AC charge current (A)<input id="set-ac-charge" type="number" min="0" max="100" step="1"></label>
-<label>Bulk charge voltage (V)<input id="set-bulk" type="number" min="50" max="64" step="0.1"></label>
-<label>Float charge voltage (V)<input id="set-float" type="number" min="50" max="56" step="0.1"></label>
-<label>Battery to utility <span id="set-bat-low-unit">switch</span><input id="set-bat-low" type="number" step="0.1"></label>
+<label>Output source priority<select id="set-output-config"><option value="0">Solar battery utility (SBU)</option><option value="1">Solar first</option><option value="2">Utility first</option><option value="3">Solar utility battery (SUB)</option></select></label>
+<label>AC output start hour<select id="set-out-start"></select></label>
+<label>AC output end hour<select id="set-out-end"></select></label>
+<label>Output voltage<select id="set-output-volt"><option value="0">208 V</option><option value="3">220 V</option><option value="1">230 V</option><option value="2">240 V</option></select></label>
+<label>Output frequency<select id="set-output-freq"><option value="0">50 Hz</option><option value="1">60 Hz</option></select></label>
+<label>Power saving mode<select id="set-power-save"><option value="0">Saving mode disable</option><option value="1">Saving mode enable</option></select></label>
+<label>Overload bypass<select id="set-bypass"><option value="0">Bypass disable</option><option value="1">Bypass enable</option></select></label>
+</div>
+<div class="settings-group span-all">
+<h3>Charging</h3>
+<label>Charger source priority<select id="set-charge-config"><option value="0">Solar first</option><option value="1">Solar and utility</option><option value="2">Only solar</option></select></label>
+<label>Maximum charging current (A)<input id="set-max-charge" type="number" min="0" max="180" step="1"></label>
+<label>Maximum utility charging current (A)<input id="set-ac-charge" type="number" min="0" max="100" step="1"></label>
+<label>Utility charging start hour<select id="set-chg-start"></select></label>
+<label>Utility charging end hour<select id="set-chg-end"></select></label>
+<label>C.V. charging voltage (V)<input id="set-bulk" type="number" min="50" max="64" step="0.1"></label>
+<label>Floating charging voltage (V)<input id="set-float" type="number" min="50" max="56" step="0.1"></label>
+</div>
+<div class="settings-group span-all">
+<h3>Battery</h3>
+<label>Battery type<select id="set-battery-type"><option value="0">AGM</option><option value="1">Flooded</option><option value="2">User-Defined</option><option value="3">Lithium</option><option value="4">User-Defined 2</option></select></label>
+<label>Number of series batteries<input id="set-batt-count" type="number" min="1" max="16" step="1"></label>
+<label><span class="field-name">Back to utility source <span id="set-bat-low-unit">(V)</span></span><input id="set-bat-low" type="number" step="0.1"></label>
+<label><span class="field-name">Back to battery mode <span id="set-bat-back-unit">(V)</span></span><input id="set-bat-back" type="number" step="0.1"></label>
+<label><span class="field-name">Low DC cut-off <span id="set-cutoff-unit">(V)</span></span><input id="set-cutoff" type="number" step="0.1"></label>
+<label>Communication protocol<select id="set-li-protocol"></select></label>
+<label>Battery equalization<select id="set-eq-enable"><option value="0">Battery equalization disable</option><option value="1">Battery equalization enable</option></select></label>
+<label>Battery equalization voltage (V)<input id="set-eq-volt" type="number" min="48" max="58.4" step="0.1"></label>
+<label>Battery equalized time (min)<input id="set-eq-time" type="number" min="5" max="900" step="1"></label>
+<label>Battery equalized timeout (min)<input id="set-eq-timeout" type="number" min="5" max="900" step="1"></label>
+<label>Equalization interval (days)<input id="set-eq-interval" type="number" min="1" max="90" step="1"></label>
+</div>
+<div class="settings-group span-all">
+<h3>Inverter</h3>
+<label>AC input voltage range<select id="set-ac-input"><option value="0">Appliance</option><option value="1">UPS</option><option value="2">Generator</option></select></label>
+<label>PV input mode<select id="set-pv-mode"><option value="0">Independent</option><option value="1">Parallel</option></select></label>
+<label>Auto restart when overload occurs<select id="set-overload-restart"><option value="0">Restart enable</option><option value="1">Restart disable</option><option value="2">Switch to utility</option></select></label>
+<label>Auto restart when over temperature occurs<select id="set-overtemp-restart"><option value="0">Restart enable</option><option value="1">Restart disable</option></select></label>
+<label>Alarm control<select id="set-buzzer"><option value="1">Alarm on</option><option value="0">Alarm off</option></select></label>
+<label>Backlight control<select id="set-backlight"><option value="1">Backlight on</option><option value="0">Backlight off</option></select></label>
+<label>Beeps while primary source is interrupted<select id="set-source-beep"><option value="1">Alarm on</option><option value="0">Alarm off</option></select></label>
+<label>LCD language<select id="set-language"><option value="0">Language 0</option><option value="1">English</option></select></label>
+<label>Address setting<input id="set-address" type="number" min="1" max="247" step="1"></label>
+<label>Year<input id="set-year" type="number" min="2000" max="2099" step="1"></label>
+<label>Month<input id="set-month" type="number" min="1" max="12" step="1"></label>
+<label>Date<input id="set-day" type="number" min="1" max="31" step="1"></label>
+<label>Hour<input id="set-hour" type="number" min="0" max="23" step="1"></label>
+<label>Minute<input id="set-minute" type="number" min="0" max="59" step="1"></label>
+<label>Second<input id="set-second" type="number" min="0" max="59" step="1"></label>
+<label>Weekday<input id="set-weekday" type="number" min="0" max="6" step="1"></label>
+</div>
 <div class="btn-row span-all"><button type="submit" class="btn primary" id="btn-settings-save">Save changed settings</button></div>
 </form>
 <p id="settings-status" class="muted"></p>
@@ -215,7 +260,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -270,7 +315,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -330,7 +375,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -518,7 +563,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -586,7 +631,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.11</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -684,7 +729,7 @@ static size_t json_append(char *buf, size_t size, size_t off, const char *fmt, .
 
 static esp_err_t status_json_handler(httpd_req_t *req)
 {
-    const size_t json_size = 12288;
+    const size_t json_size = 16384;
     char *json = malloc(json_size);
     if (!json) {
         return httpd_resp_send(req, NULL, 0);
@@ -712,7 +757,7 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         "\"last_raw_hex\":\"%s\",\"last_raw_count\":%d,"
         "\"status_text\":\"%s\",\"output_config_text\":\"%s\",\"charge_config_text\":\"%s\","
         "\"battery_type_text\":\"%s\",\"wifi_mode\":\"%s\",\"wifi_sta_connected\":%s,\"wifi_sta_ip\":\"%s\","
-        "\"poll_interval_ms\":%lu,\"holding_valid\":%s,\"input\":[",
+        "\"poll_interval_ms\":%lu,\"holding_valid\":%s,\"holding_ext_valid\":%s,\"input\":[",
         polling_is_enabled() ? "true" : "false",
         g_state->growatt.modbus_online ? "true" : "false",
         g_state->growatt.poll_count,
@@ -731,12 +776,13 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         g_state->wifi_sta_connected ? "true" : "false",
         wifi_ip,
         g_state->poll_interval_ms,
-        g_state->growatt.holding_valid ? "true" : "false");
+        g_state->growatt.holding_valid ? "true" : "false",
+        g_state->growatt.holding_ext_valid ? "true" : "false");
     for (int i = 0; i < 98; i++) {
         off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.input[i]);
     }
     off = json_append(json, json_size, off, "],\"holding\":[");
-    for (int i = 0; i < 45; i++) {
+    for (int i = 0; i < GROWATT_HOLDING_COUNT; i++) {
         off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.holding[i]);
     }
     off = json_append(json, json_size, off, "],\"log\":[");
@@ -858,51 +904,115 @@ static esp_err_t poll_stop_handler(httpd_req_t *req)
     return httpd_resp_send(req, "Polling stopped", 15);
 }
 
+static bool holding_range(int value, int min, int max, const char *message, char *err, size_t err_len)
+{
+    if (value >= min && value <= max) return true;
+    snprintf(err, err_len, "%s", message);
+    return false;
+}
+
+static bool holding_switch_point(int value, uint16_t battery_type, int li_min, int li_max,
+                                 const char *li_message, const char *volt_message,
+                                 char *err, size_t err_len)
+{
+    if (battery_type == 3) return holding_range(value, li_min, li_max, li_message, err, err_len);
+    return holding_range(value, 200, 640, volt_message, err, err_len);
+}
+
 static bool holding_write_allowed(int addr, int value, char *err, size_t err_len)
 {
     uint16_t battery_type = g_state->growatt.holding[39];
+    if (addr >= 45 && !g_state->growatt.holding_ext_valid) {
+        snprintf(err, err_len, "Wait until the inverter returns the extended settings");
+        return false;
+    }
     switch (addr) {
     case 0:
         if (value == 0 || value == 0x0100) return true;
-        snprintf(err, err_len, "Output state must be enabled or disabled");
+        snprintf(err, err_len, "AC output must be enabled or disabled");
         return false;
     case 1:
-        if (value >= 0 && value <= 3) return true;
-        snprintf(err, err_len, "Output priority must be 0-3");
-        return false;
+        return holding_range(value, 0, 3, "Output source priority must be SBU, solar first, utility first, or SUB", err, err_len);
     case 2:
-        if (value >= 0 && value <= 2) return true;
-        snprintf(err, err_len, "Charge priority must be 0-2");
+        return holding_range(value, 0, 2, "Charger source priority must be solar first, solar and utility, or only solar", err, err_len);
+    case 3:
+    case 4:
+    case 5:
+    case 6:
+        return holding_range(value, 0, 23, "Hour must be 0-23", err, err_len);
+    case 7:
+        return holding_range(value, 0, 1, "PV input mode must be independent or parallel", err, err_len);
+    case 8:
+        return holding_range(value, 0, 2, "AC input voltage range must be appliance, UPS, or generator", err, err_len);
+    case 15:
+        return holding_range(value, 0, 1, "LCD language must be 0 or English", err, err_len);
+    case 18:
+        if (value == 0 || value == 1 || value == 2 || value == 3) return true;
+        snprintf(err, err_len, "Output voltage must be 208 V, 220 V, 230 V, or 240 V");
         return false;
+    case 19:
+        return holding_range(value, 0, 1, "Output frequency must be 50 Hz or 60 Hz", err, err_len);
+    case 20:
+        return holding_range(value, 0, 2, "Overload restart must be enable, disable, or switch to utility", err, err_len);
+    case 21:
+        return holding_range(value, 0, 1, "Over-temperature restart must be enable or disable", err, err_len);
+    case 22:
+    case 96:
+    case 97:
+    case 104:
+    case 107:
+    case 108:
+        return holding_range(value, 0, 1, "That switch must be on or off", err, err_len);
+    case 30:
+        return holding_range(value, 1, 247, "Address must be 1-247", err, err_len);
     case 34:
-        if (value >= 0 && value <= 180) return true;
-        snprintf(err, err_len, "Max charge current must be 0-180 A");
-        return false;
+        return holding_range(value, 0, 180, "Maximum charging current must be 0-180 A", err, err_len);
     case 35:
-        if (value >= 500 && value <= 640) return true;
-        snprintf(err, err_len, "Bulk charge voltage must be 50.0-64.0 V");
-        return false;
+        return holding_range(value, 500, 640, "C.V. charging voltage must be 50.0-64.0 V", err, err_len);
     case 36:
-        if (value >= 500 && value <= 560) return true;
-        snprintf(err, err_len, "Float charge voltage must be 50.0-56.0 V");
-        return false;
+        return holding_range(value, 500, 560, "Floating charging voltage must be 50.0-56.0 V", err, err_len);
     case 37:
-        if (battery_type == 3) {
-            if (value >= 5 && value <= 100) return true;
-            snprintf(err, err_len, "Battery-to-utility switch must be 5-100%% for lithium");
-            return false;
-        }
-        if (value >= 200 && value <= 640) return true;
-        snprintf(err, err_len, "Battery-to-utility switch must be 20.0-64.0 V");
-        return false;
+        return holding_switch_point(value, battery_type, 5, 100,
+                                    "Back to utility source must be 5-100% for lithium",
+                                    "Back to utility source must be 20.0-64.0 V", err, err_len);
     case 38:
-        if (value >= 0 && value <= 100) return true;
-        snprintf(err, err_len, "AC charge current must be 0-100 A");
-        return false;
+        return holding_range(value, 0, 100, "Maximum utility charging current must be 0-100 A", err, err_len);
     case 39:
-        if (value >= 0 && value <= 4) return true;
-        snprintf(err, err_len, "Battery type must be 0-4");
+        return holding_range(value, 0, 4, "Battery type must be AGM, flooded, user-defined, lithium, or user-defined 2", err, err_len);
+    case 45:
+        if ((value >= 0 && value <= 99) || (value >= 2000 && value <= 2099)) return true;
+        snprintf(err, err_len, "Year must be 2000-2099");
         return false;
+    case 46:
+        return holding_range(value, 1, 12, "Month must be 1-12", err, err_len);
+    case 47:
+        return holding_range(value, 1, 31, "Date must be 1-31", err, err_len);
+    case 48:
+        return holding_range(value, 0, 23, "Hour must be 0-23", err, err_len);
+    case 49:
+    case 50:
+        return holding_range(value, 0, 59, "Minute and second must be 0-59", err, err_len);
+    case 72:
+        return holding_range(value, 0, 6, "Weekday must be 0-6", err, err_len);
+    case 81:
+        return holding_range(value, 1, 16, "Number of series batteries must be 1-16", err, err_len);
+    case 82:
+        return holding_switch_point(value, battery_type, 5, 100,
+                                    "Low DC cut-off must be 5-100% for lithium",
+                                    "Low DC cut-off must be 20.0-64.0 V", err, err_len);
+    case 95:
+        return holding_switch_point(value, battery_type, 5, 100,
+                                    "Back to battery mode must be 5-100% for lithium",
+                                    "Back to battery mode must be 20.0-64.0 V", err, err_len);
+    case 106:
+        return holding_range(value, 1, 99, "Communication protocol must be L01-L99", err, err_len);
+    case 109:
+        return holding_range(value, 480, 584, "Battery equalization voltage must be 48.0-58.4 V", err, err_len);
+    case 110:
+    case 111:
+        return holding_range(value, 5, 900, "Equalization time must be 5-900 min", err, err_len);
+    case 112:
+        return holding_range(value, 1, 90, "Equalization interval must be 1-90 days", err, err_len);
     default:
         snprintf(err, err_len, "That setting cannot be changed from the dashboard");
         return false;
@@ -925,6 +1035,9 @@ static esp_err_t write_holding_setting(httpd_req_t *req, int addr, int value)
     char json[192];
     if (!polling_is_enabled()) {
         return send_write_json(req, 409, "{\"ok\":false,\"error\":\"Start polling before changing inverter settings\"}");
+    }
+    if (addr < 0 || addr >= GROWATT_HOLDING_COUNT) {
+        return send_write_json(req, 400, "{\"ok\":false,\"error\":\"That setting cannot be changed from the dashboard\"}");
     }
     if (!holding_write_allowed(addr, value, err, sizeof(err))) {
         snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}", err);
@@ -1552,24 +1665,18 @@ static esp_err_t mqtt_disconnect_handler(httpd_req_t *req)
 
 static esp_err_t controls_handler(httpd_req_t *req)
 {
-    // GET /controls -> JSON of all holding 0-44 controls
-    char buf[4096];
+    char buf[2048];
     app_state_take_lock();
-    snprintf(buf, sizeof(buf),
-        "{\"holding\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u],"
-        "\"output_config\":%u,\"charge_config\":%u,\"max_charge_current\":%u,\"bulk_charge_volt\":%u,\"float_charge_volt\":%u,\"bat_low_to_uti\":%u,\"ac_charge_current\":%u,\"battery_type\":%u,\"com_address\":%u}",
-        g_state->growatt.holding[0], g_state->growatt.holding[1], g_state->growatt.holding[2], g_state->growatt.holding[3], g_state->growatt.holding[4],
-        g_state->growatt.holding[5], g_state->growatt.holding[6], g_state->growatt.holding[7], g_state->growatt.holding[8], g_state->growatt.holding[9],
-        g_state->growatt.holding[10], g_state->growatt.holding[11], g_state->growatt.holding[12], g_state->growatt.holding[13], g_state->growatt.holding[14],
-        g_state->growatt.holding[15], g_state->growatt.holding[16], g_state->growatt.holding[17], g_state->growatt.holding[18], g_state->growatt.holding[19],
-        g_state->growatt.holding[20], g_state->growatt.holding[21], g_state->growatt.holding[22], g_state->growatt.holding[23], g_state->growatt.holding[24],
-        g_state->growatt.holding[25], g_state->growatt.holding[26], g_state->growatt.holding[27], g_state->growatt.holding[28], g_state->growatt.holding[29],
-        g_state->growatt.holding[30], g_state->growatt.holding[31], g_state->growatt.holding[32], g_state->growatt.holding[33], g_state->growatt.holding[34],
-        g_state->growatt.holding[35], g_state->growatt.holding[36], g_state->growatt.holding[37], g_state->growatt.holding[38], g_state->growatt.holding[39],
-        g_state->growatt.holding[40], g_state->growatt.holding[41], g_state->growatt.holding[42], g_state->growatt.holding[43], g_state->growatt.holding[44],
+    size_t off = json_append(buf, sizeof(buf), 0, "{\"holding\":[");
+    for (int i = 0; i < GROWATT_HOLDING_COUNT; i++) {
+        off = json_append(buf, sizeof(buf), off, "%s%u", i ? "," : "", g_state->growatt.holding[i]);
+    }
+    off = json_append(buf, sizeof(buf), off,
+        "],\"output_config\":%u,\"charge_config\":%u,\"max_charge_current\":%u,\"bulk_charge_volt\":%u,\"float_charge_volt\":%u,\"bat_low_to_uti\":%u,\"ac_charge_current\":%u,\"battery_type\":%u,\"com_address\":%u}",
         g_state->growatt.holding[1], g_state->growatt.holding[2], g_state->growatt.holding[34], g_state->growatt.holding[35], g_state->growatt.holding[36],
         g_state->growatt.holding[37], g_state->growatt.holding[38], g_state->growatt.holding[39], g_state->growatt.holding[30]);
     app_state_give_lock();
+    if (off >= sizeof(buf)) buf[sizeof(buf) - 1] = '\0';
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }

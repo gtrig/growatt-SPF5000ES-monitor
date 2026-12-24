@@ -8,12 +8,12 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 |---|---|---|
 | `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows inverter metrics plus live JK-BMS pack, current, charge direction, cell, and MOSFET data. |
 | `/ping` | GET | `pong` |
-| `/status.json` | GET | Polling state, input/holding arrays (45/45 — input array is 128, first 45 used for the dashboard), status/charge/battery text, last request/response, log |
+| `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, status/charge/battery text, last request/response, log |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.0.11", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.14", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -24,7 +24,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/jk_bms_connect` | POST | `?mac=AA:BB:CC:DD:EE:FF` — connect, enable, persist MAC |
 | `/jk_bms_disconnect` | POST | Disconnect JK-BMS, persist disabled, stop auto-reconnect |
 | `/jk_bms_config` | POST | `?key=&value=` write one JK-BMS setting. Keys cover the grouped controls and numeric settings on `/jk-bms`, including charge/discharge/balancer/heating switches, protection limits, and the device-info times. |
-| `/controls` | GET | Holding 0-44 JSON |
+| `/controls` | GET | Holding 0-112 JSON. The Controls page groups the SPF 5000 ES settings and uses the manual names, including Solar battery utility (SBU) and Solar utility battery (SUB). |
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
 | `/mqtt_status` | GET | MQTT config + connected state, JK MAC/enabled |

@@ -8,11 +8,13 @@ let mqttLogHold = false;
 
 const NAMES = {0:'System Status',1:'PV1 voltage',2:'PV2 voltage',3:'PV1 power high',4:'PV1 power low',5:'PV2 power high',6:'PV2 power low',7:'PV1 current',8:'PV2 current',9:'Load power high',10:'Load power low',11:'Output VA high',12:'Output VA low',13:'AC charge power high',14:'AC charge power low',17:'Battery voltage',18:'Battery SOC',20:'Grid voltage',21:'Grid frequency',22:'Output voltage',23:'Output frequency',24:'Output DC voltage',25:'Inverter temperature',26:'DC-DC temperature',27:'Load percent',30:'Runtime high',31:'Runtime low',32:'Buck1 temperature',34:'AC output current',35:'Inverter current',36:'AC input power high',37:'AC input power low',40:'Fault bit',41:'Warning bit',42:'Fault value',43:'Warning value',44:'Constant power OK',48:'PV today high',49:'PV today low',50:'PV total high',51:'PV total low',68:'AC charge current',77:'Battery power high',78:'Battery power low',81:'MPPT fan',82:'Inverter fan'};
 const UNITS = {1:'V',2:'V',7:'A',8:'A',17:'V',18:'%',20:'V',21:'Hz',22:'V',23:'Hz',24:'V',25:'°C',26:'°C',27:'%',32:'°C',34:'A',35:'A',68:'A'};
-const HOLD_NAMES = {0:'On/Off',1:'Output Config',2:'Charge Config',30:'Com Address',34:'Max Charge Current',35:'Bulk Charge Volt',36:'Float Charge Volt',37:'Bat Low to Utility',38:'AC Charge Current',39:'Battery Type',43:'DTC'};
+const HOLD_NAMES = {0:'AC output',1:'Output source priority',2:'Charger source priority',3:'AC output start hour',4:'AC output end hour',5:'Utility charging start hour',6:'Utility charging end hour',7:'PV input mode',8:'AC input voltage range',15:'LCD language',18:'Output voltage',19:'Output frequency',20:'Auto restart when overload occurs',21:'Auto restart when over temperature occurs',22:'Alarm control',30:'Address setting',34:'Maximum charging current',35:'C.V. charging voltage',36:'Floating charging voltage',37:'Back to utility source',38:'Maximum utility charging current',39:'Battery type',43:'DTC',45:'Year',46:'Month',47:'Date',48:'Hour',49:'Minute',50:'Second',72:'Weekday',81:'Number of series batteries',82:'Low DC cut-off',95:'Back to battery mode',96:'Overload bypass',97:'Power saving mode',104:'Backlight control',106:'Communication protocol',107:'Beeps while primary source is interrupted',108:'Battery equalization',109:'Battery equalization voltage',110:'Battery equalized time',111:'Battery equalized timeout',112:'Equalization interval'};
 const STATUS_TEXT = ['Standby','PV & Grid Supporting Loads','Battery Discharging','Fault','Flash','PV Charging','Grid Charging','PV & Grid Charging','PV & Grid Charging + Bypass','PV Charging + Bypass','Grid Charging + Bypass','Bypass','PV Charging + Discharge'];
-const OUTPUT_CFG = ['Battery First','PV First','Utility First','PV & Utility First'];
-const CHARGE_CFG = ['PV First','PV & Utility','PV Only'];
-const BATT_TYPE = ['AGM','Flooded','User-defined','Lithium','User-defined 2'];
+const OUTPUT_CFG = ['Solar battery utility (SBU)','Solar first','Utility first','Solar utility battery (SUB)'];
+const CHARGE_CFG = ['Solar first','Solar and utility','Only solar'];
+const BATT_TYPE = ['AGM','Flooded','User-Defined','Lithium','User-Defined 2'];
+const OUTPUT_VOLT = {0:'208 V',1:'230 V',2:'240 V',3:'220 V'};
+const AC_INPUT = ['Appliance','UPS','Generator'];
 const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-batt-v','m-soc','m-batt-type','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
 
 function statusText(c){ return STATUS_TEXT[c] ?? 'Unknown'; }
@@ -49,7 +51,9 @@ function dataMode(){
   if (hasGoodRead()) return 'stale';
   return 'empty';
 }
-function chunkOf(i){ return i < 45 ? '0–44' : i < 90 ? '45–89' : '90–97'; }
+function chunkOf(i){ return i < 45 ? '0–44' : i < 90 ? '45–89' : '90–112'; }
+function lithiumType(type){ return Number(type) === 3; }
+function switchPointText(raw, lithium){ return lithium ? String(raw) + '%' : fmt(raw / 10, 1) + ' V'; }
 function plainError(err){
   const text = err || '';
   if (/raw=0 bytes/.test(text) || text === 'Response timeout') return 'The inverter did not reply. Check the RS-232 cable and that the inverter is switched on.';
@@ -62,11 +66,29 @@ function plainError(err){
 
 function decodeValue(i, v, holding){
   if (holding) {
-    if (i === 0) return v === 0 ? 'Output enabled' : 'Output disabled';
+    const lithium = lithiumType((state.holding || [])[39]);
+    if (i === 0) return v === 0 ? 'Enabled' : 'Disabled';
     if (i === 1) return OUTPUT_CFG[v] || 'Unknown';
     if (i === 2) return CHARGE_CFG[v] || 'Unknown';
-    if (i === 35 || i === 36 || i === 37) return fmt(v / 10, 1) + ' V';
+    if (i === 7) return v === 1 ? 'Parallel' : 'Independent';
+    if (i === 8) return AC_INPUT[v] || 'Unknown';
+    if (i === 15) return v === 1 ? 'English' : 'Language ' + v;
+    if (i === 18) return OUTPUT_VOLT[v] || String(v);
+    if (i === 19) return v === 1 ? '60 Hz' : '50 Hz';
+    if (i === 20) return v === 2 ? 'Switch to utility' : (v === 1 ? 'Restart disable' : 'Restart enable');
+    if (i === 21) return v === 1 ? 'Restart disable' : 'Restart enable';
+    if (i === 22 || i === 107) return v ? 'Alarm on' : 'Alarm off';
+    if (i === 35 || i === 36 || i === 109) return fmt(v / 10, 1) + ' V';
+    if (i === 37 || i === 82 || i === 95) return switchPointText(v, lithium);
     if (i === 39) return BATT_TYPE[v] || 'Unknown';
+    if (i === 45) return String(v >= 100 ? v : 2000 + v);
+    if (i === 81 && v === 65535) return 'Not reported';
+    if (i === 109 && (v < 480 || v > 584)) return String(v);
+    if (i === 96) return v ? 'Bypass enable' : 'Bypass disable';
+    if (i === 97) return v ? 'Saving mode enable' : 'Saving mode disable';
+    if (i === 104) return v ? 'Backlight on' : 'Backlight off';
+    if (i === 106) return 'L' + String(v).padStart(2, '0');
+    if (i === 108) return v ? 'Battery equalization enable' : 'Battery equalization disable';
     return String(v);
   }
   if (i === 0) return statusText(v);
@@ -204,22 +226,123 @@ function renderControls(){
 
 let settingsDirty = false;
 let settingsBusy = false;
+let settingsClock = null;
 
 function lithiumBattery(){ return ((state.holding || [])[39] || 0) === 3; }
 
+function fillHourSelect(id){
+  const el = $(id);
+  if (!el || el.options.length) return;
+  for (let hour = 0; hour <= 23; hour++) {
+    const opt = document.createElement('option');
+    opt.value = String(hour);
+    opt.textContent = String(hour).padStart(2, '0') + ':00';
+    el.appendChild(opt);
+  }
+}
+
+function fillProtocolSelect(){
+  const el = $('set-li-protocol');
+  if (!el || el.options.length) return;
+  for (let n = 1; n <= 99; n++) {
+    const opt = document.createElement('option');
+    opt.value = String(n);
+    opt.textContent = 'L' + String(n).padStart(2, '0') + (n <= 50 ? ' RS485' : ' CAN');
+    el.appendChild(opt);
+  }
+}
+
+function setSelectValue(id, value){
+  const el = $(id);
+  if (!el) return;
+  const text = String(value);
+  if (![...el.options].some(opt => opt.value === text)) {
+    const opt = document.createElement('option');
+    opt.value = text;
+    opt.textContent = id === 'set-li-protocol' && text === '0' ? 'Not set' : 'Value ' + text;
+    el.appendChild(opt);
+  }
+  el.value = text;
+}
+
+function setNumberValue(id, value){
+  const el = $(id);
+  if (!el) return;
+  const n = Number(value);
+  if (Number.isFinite(n)) {
+    if (el.min !== '' && n < Number(el.min)) el.min = String(n);
+    if (el.max !== '' && n > Number(el.max)) el.max = String(n);
+  }
+  el.value = String(value);
+}
+
+function equalizationReady(hd){
+  return (hd[109] >= 480 && hd[109] <= 584) && (hd[110] >= 5 && hd[110] <= 900) && (hd[111] >= 5 && hd[111] <= 900) && (hd[112] >= 1 && hd[112] <= 90);
+}
+
+function switchPointValue(id, lithium){
+  const n = Number($(id).value);
+  return lithium ? Math.round(n) : Math.round(n * 10);
+}
+
 function settingsPayload(){
   const lithium = Number($('set-battery-type').value) === 3;
-  return [
+  const items = [
     {addr:0, value:Number($('set-output-enable').value), label:'AC output'},
-    {addr:1, value:Number($('set-output-config').value), label:'Output priority'},
-    {addr:2, value:Number($('set-charge-config').value), label:'Charge priority'},
+    {addr:1, value:Number($('set-output-config').value), label:'Output source priority'},
+    {addr:2, value:Number($('set-charge-config').value), label:'Charger source priority'},
+    {addr:3, value:Number($('set-out-start').value), label:'AC output start hour'},
+    {addr:4, value:Number($('set-out-end').value), label:'AC output end hour'},
+    {addr:5, value:Number($('set-chg-start').value), label:'Utility charging start hour'},
+    {addr:6, value:Number($('set-chg-end').value), label:'Utility charging end hour'},
+    {addr:7, value:Number($('set-pv-mode').value), label:'PV input mode'},
+    {addr:8, value:Number($('set-ac-input').value), label:'AC input voltage range'},
+    {addr:15, value:Number($('set-language').value), label:'LCD language'},
+    {addr:18, value:Number($('set-output-volt').value), label:'Output voltage'},
+    {addr:19, value:Number($('set-output-freq').value), label:'Output frequency'},
+    {addr:20, value:Number($('set-overload-restart').value), label:'Auto restart when overload occurs'},
+    {addr:21, value:Number($('set-overtemp-restart').value), label:'Auto restart when over temperature occurs'},
+    {addr:22, value:Number($('set-buzzer').value), label:'Alarm control'},
+    {addr:30, value:Number($('set-address').value), label:'Address setting'},
+    {addr:38, value:Number($('set-ac-charge').value), label:'Maximum utility charging current'},
     {addr:39, value:Number($('set-battery-type').value), label:'Battery type'},
-    {addr:34, value:Number($('set-max-charge').value), label:'Max charge current'},
-    {addr:38, value:Number($('set-ac-charge').value), label:'AC charge current'},
-    {addr:35, value:Math.round(Number($('set-bulk').value) * 10), label:'Bulk charge voltage'},
-    {addr:36, value:Math.round(Number($('set-float').value) * 10), label:'Float charge voltage'},
-    {addr:37, value: lithium ? Math.round(Number($('set-bat-low').value)) : Math.round(Number($('set-bat-low').value) * 10), label:'Battery to utility'}
+    {addr:35, value:Math.round(Number($('set-bulk').value) * 10), label:'C.V. charging voltage'},
+    {addr:36, value:Math.round(Number($('set-float').value) * 10), label:'Floating charging voltage'},
+    {addr:37, value:switchPointValue('set-bat-low', lithium), label:'Back to utility source'}
   ];
+  if (!lithium) items.splice(17, 0, {addr:34, value:Number($('set-max-charge').value), label:'Maximum charging current'});
+  if (state.holding_ext_valid) {
+    items.push(
+      {addr:45, value:Number($('set-year').value), label:'Year'},
+      {addr:46, value:Number($('set-month').value), label:'Month'},
+      {addr:47, value:Number($('set-day').value), label:'Date'},
+      {addr:48, value:Number($('set-hour').value), label:'Hour'},
+      {addr:49, value:Number($('set-minute').value), label:'Minute'},
+      {addr:50, value:Number($('set-second').value), label:'Second'},
+      {addr:72, value:Number($('set-weekday').value), label:'Weekday'},
+      {addr:82, value:switchPointValue('set-cutoff', lithium), label:'Low DC cut-off'},
+      {addr:95, value:switchPointValue('set-bat-back', lithium), label:'Back to battery mode'},
+      {addr:96, value:Number($('set-bypass').value), label:'Overload bypass'},
+      {addr:97, value:Number($('set-power-save').value), label:'Power saving mode'},
+      {addr:104, value:Number($('set-backlight').value), label:'Backlight control'},
+      {addr:106, value:Number($('set-li-protocol').value), label:'Communication protocol'},
+      {addr:107, value:Number($('set-source-beep').value), label:'Beeps while primary source is interrupted'}
+    );
+    const hd = state.holding || [];
+    if ((hd[81] ?? 65535) !== 65535) {
+      items.push({addr:81, value:Number($('set-batt-count').value), label:'Number of series batteries'});
+    }
+    if (equalizationReady(hd)) {
+      items.push(
+        {addr:108, value:Number($('set-eq-enable').value), label:'Battery equalization'},
+        {addr:109, value:Math.round(Number($('set-eq-volt').value) * 10), label:'Battery equalization voltage'},
+        {addr:110, value:Number($('set-eq-time').value), label:'Battery equalized time'},
+        {addr:111, value:Number($('set-eq-timeout').value), label:'Battery equalized timeout'},
+        {addr:112, value:Number($('set-eq-interval').value), label:'Equalization interval'}
+      );
+    }
+  }
+  return items;
 }
 
 function renderSettings(){
@@ -238,27 +361,92 @@ function renderSettings(){
   }
   const hd = state.holding || [];
   const lithium = hd[39] === 3;
-  setText('set-bat-low-unit', lithium ? 'switch (%)' : 'switch (V)');
-  $('set-bat-low').step = lithium ? '1' : '0.1';
-  $('set-bat-low').min = lithium ? '5' : '20';
-  $('set-bat-low').max = lithium ? '100' : '64';
+  const ext = !!state.holding_ext_valid;
+  fillHourSelect('set-out-start');
+  fillHourSelect('set-out-end');
+  fillHourSelect('set-chg-start');
+  fillHourSelect('set-chg-end');
+  fillProtocolSelect();
+  ['set-batt-count','set-bat-back','set-cutoff','set-li-protocol','set-eq-enable','set-eq-volt','set-eq-time','set-eq-timeout','set-eq-interval','set-power-save','set-bypass','set-backlight','set-source-beep','set-year','set-month','set-day','set-hour','set-minute','set-second','set-weekday'].forEach(id => {
+    if ($(id)) $(id).disabled = !ready || !polling || settingsBusy || !ext;
+  });
+  if ($('set-max-charge')) $('set-max-charge').disabled = !ready || !polling || settingsBusy || lithium;
+  const battCountReady = ext && (hd[81] ?? 65535) !== 65535;
+  const eqReady = ext && equalizationReady(hd);
+  if ($('set-batt-count')) $('set-batt-count').disabled = !ready || !polling || settingsBusy || !battCountReady;
+  ['set-eq-enable','set-eq-volt','set-eq-time','set-eq-timeout','set-eq-interval'].forEach(id => {
+    if ($(id)) $(id).disabled = !ready || !polling || settingsBusy || !eqReady;
+  });
+  const unit = lithium ? '(%)' : '(V)';
+  setText('set-bat-low-unit', unit);
+  setText('set-bat-back-unit', unit);
+  setText('set-cutoff-unit', unit);
+  ['set-bat-low','set-bat-back','set-cutoff'].forEach(id => {
+    if (!$(id)) return;
+    $(id).step = lithium ? '1' : '0.1';
+    $(id).min = lithium ? (id === 'set-bat-low' ? '6' : id === 'set-bat-back' ? '10' : '5') : (id === 'set-cutoff' ? '40' : id === 'set-bat-back' ? '48' : '44');
+    $(id).max = lithium ? (id === 'set-cutoff' ? '50' : id === 'set-bat-low' ? '95' : '100') : (id === 'set-cutoff' ? '48' : id === 'set-bat-back' ? '58' : '51.2');
+  });
   if (settingsDirty || editing('settings-form') || settingsBusy) {
     setText('settings-note', 'Unsaved changes are not overwritten by live reads.');
     return;
   }
-  $('set-output-enable').value = String(hd[0] === 0x0100 ? 256 : 0);
-  $('set-output-config').value = String(hd[1] ?? 0);
-  $('set-charge-config').value = String(hd[2] ?? 0);
-  $('set-battery-type').value = String(hd[39] ?? 0);
-  $('set-max-charge').value = String(hd[34] ?? 0);
-  $('set-ac-charge').value = String(hd[38] ?? 0);
-  $('set-bulk').value = ((hd[35] || 0) / 10).toFixed(1);
-  $('set-float').value = ((hd[36] || 0) / 10).toFixed(1);
-  $('set-bat-low').value = lithium ? String(hd[37] ?? 0) : ((hd[37] || 0) / 10).toFixed(1);
+  setSelectValue('set-output-enable', hd[0] === 0x0100 ? 256 : 0);
+  setSelectValue('set-output-config', hd[1] ?? 0);
+  setSelectValue('set-charge-config', hd[2] ?? 0);
+  setSelectValue('set-out-start', hd[3] ?? 0);
+  setSelectValue('set-out-end', hd[4] ?? 0);
+  setSelectValue('set-chg-start', hd[5] ?? 0);
+  setSelectValue('set-chg-end', hd[6] ?? 0);
+  setSelectValue('set-pv-mode', hd[7] ?? 0);
+  setSelectValue('set-ac-input', hd[8] ?? 0);
+  setSelectValue('set-language', hd[15] ?? 0);
+  setSelectValue('set-output-volt', hd[18] ?? 0);
+  setSelectValue('set-output-freq', hd[19] ?? 0);
+  setSelectValue('set-overload-restart', hd[20] ?? 0);
+  setSelectValue('set-overtemp-restart', hd[21] ?? 0);
+  setSelectValue('set-buzzer', hd[22] ?? 0);
+  setSelectValue('set-battery-type', hd[39] ?? 0);
+  setNumberValue('set-max-charge', hd[34] ?? 0);
+  setNumberValue('set-ac-charge', hd[38] ?? 0);
+  setNumberValue('set-bulk', ((hd[35] || 0) / 10).toFixed(1));
+  setNumberValue('set-float', ((hd[36] || 0) / 10).toFixed(1));
+  setNumberValue('set-bat-low', lithium ? String(hd[37] ?? 0) : ((hd[37] || 0) / 10).toFixed(1));
+  setNumberValue('set-address', hd[30] ?? 1);
+  if (ext) {
+    setSelectValue('set-power-save', hd[97] ?? 0);
+    setSelectValue('set-bypass', hd[96] ?? 0);
+    setSelectValue('set-backlight', hd[104] ?? 0);
+    setSelectValue('set-source-beep', hd[107] ?? 0);
+    setSelectValue('set-eq-enable', hd[108] ?? 0);
+    setSelectValue('set-li-protocol', hd[106] ?? 0);
+    setNumberValue('set-batt-count', battCountReady ? hd[81] : '');
+    setNumberValue('set-bat-back', lithium ? String(hd[95] ?? 0) : ((hd[95] || 0) / 10).toFixed(1));
+    setNumberValue('set-cutoff', lithium ? String(hd[82] ?? 0) : ((hd[82] || 0) / 10).toFixed(1));
+    setNumberValue('set-eq-volt', eqReady ? ((hd[109] || 0) / 10).toFixed(1) : '');
+    setNumberValue('set-eq-time', eqReady ? hd[110] : '');
+    setNumberValue('set-eq-timeout', eqReady ? hd[111] : '');
+    setNumberValue('set-eq-interval', eqReady ? hd[112] : '');
+    setNumberValue('set-year', (hd[45] || 0) >= 100 ? hd[45] : 2000 + (hd[45] || 0));
+    setNumberValue('set-month', hd[46] ?? 0);
+    setNumberValue('set-day', hd[47] ?? 0);
+    setNumberValue('set-hour', hd[48] ?? 0);
+    setNumberValue('set-minute', hd[49] ?? 0);
+    setNumberValue('set-second', hd[50] ?? 0);
+    setNumberValue('set-weekday', hd[72] ?? 0);
+    settingsClock = {45: (hd[45] || 0) >= 100 ? hd[45] : 2000 + (hd[45] || 0), 46: hd[46] ?? 0, 47: hd[47] ?? 0, 48: hd[48] ?? 0, 49: hd[49] ?? 0, 50: hd[50] ?? 0, 72: hd[72] ?? 0};
+  }
   const userDefined = hd[39] === 2 || hd[39] === 4;
-  setText('settings-note', userDefined
-    ? 'Bulk and float voltages apply to user-defined battery types. Battery type can be changed only in standby.'
-    : 'Bulk and float voltages are used when the battery type is user-defined. Battery type can be changed only in standby.');
+  setText('settings-note', (userDefined
+    ? 'C.V. and floating voltages apply to User-Defined battery types. '
+    : 'C.V. and floating voltages are used when the battery type is User-Defined. ')
+    + 'Battery type, output voltage, and output frequency can be changed only in standby. '
+    + 'AC output time and utility charging time use 00:00 to 00:00 for all day. '
+    + 'The monitor talks to address 1, so changing the address setting disconnects this inverter from the monitor.'
+    + (lithium ? ' Maximum charging current cannot be changed while the battery type is Lithium.' : '')
+    + (ext ? '' : ' Extended settings stay locked until the inverter returns holding registers 45-112.')
+    + (ext && !battCountReady ? ' The inverter did not report the number of series batteries.' : '')
+    + (ext && !eqReady ? ' The inverter did not report battery equalization voltage, time, timeout, and interval.' : ''));
 }
 
 async function saveSettings(){
@@ -266,8 +454,16 @@ async function saveSettings(){
   const hd = state.holding || [];
   const changes = settingsPayload().filter(item => {
     if (!Number.isFinite(item.value)) return false;
+    if (settingsClock && Object.prototype.hasOwnProperty.call(settingsClock, item.addr)) {
+      return item.value !== settingsClock[item.addr];
+    }
     return item.value !== (hd[item.addr] ?? 0);
   });
+  const backUtility = changes.find(item => item.addr === 37);
+  const backBattery = changes.find(item => item.addr === 95);
+  if (backUtility && backBattery && backUtility.value > backBattery.value) {
+    changes.sort((a, b) => (a.addr === 95 ? -1 : b.addr === 95 ? 1 : 0));
+  }
   if (!changes.length) {
     setText('settings-status', 'No settings changed.');
     return;
@@ -307,7 +503,7 @@ function renderTables(){
   const showDecoded = $('btn-decoded')?.getAttribute('aria-pressed') !== 'false';
   const tbody = $('register-tbody');
   const arr = currentTab === 'input' ? (state.input || []) : (state.holding || []);
-  const max = currentTab === 'input' ? 98 : 45;
+  const max = currentTab === 'input' ? 98 : 113;
   let html = '', count = 0;
   for (let i = 0; i < max; i++) {
     const raw = arr[i] ?? 0;
@@ -317,7 +513,7 @@ function renderTables(){
     const row = [String(i), chunkOf(i), String(raw), name, decoded].join(' ').toLowerCase();
     if (search && !row.includes(search)) continue;
     count++;
-    html += `<tr><td><b>${i}</b></td><td>${currentTab === 'input' ? chunkOf(i) : '—'}</td><td>${raw}</td>${showDecoded ? `<td>${decoded}</td>` : '<td>—</td>'}<td>${unit}</td><td>${name}</td></tr>`;
+    html += `<tr><td><b>${i}</b></td><td>${chunkOf(i)}</td><td>${raw}</td>${showDecoded ? `<td>${decoded}</td>` : '<td>—</td>'}<td>${unit}</td><td>${name}</td></tr>`;
   }
   tbody.innerHTML = html || '<tr><td colspan="6">No registers match.</td></tr>';
   const mode = dataMode();

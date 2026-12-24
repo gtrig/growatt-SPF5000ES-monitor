@@ -30,7 +30,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 4. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
 5. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, try that network once. On the first join failure, start the recovery AP and reboot after `AP_STA_RETRY_REBOOT_MS` (30 minutes) so the next boot can retry. After a successful join, a later disconnect is retried `STA_RECONNECT_MAX` times before the recovery AP. With no STA config, stay on the AP.
 6. `web_ui_init()`, `tcp_debug_start()`
-7. `polling_task` (reads input 0-97 in 45-word chunks + holding 0-44)
+7. `polling_task` (reads input 0-97 and holding 0-112 in Modbus chunks)
 8. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`
 9. MQTT auto-start if persisted `mqtt_enabled` and host set
 
@@ -46,7 +46,7 @@ TCP: `START`, `STOP`, `POLLING`. OTA pauses polling before `esp_ota_begin()`.
 ## State
 
 `app_state_t` (state.h):
-- `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[45]` for 0-44)
+- `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[113]` for 0-112)
 - `modbus` (`modbus_client_t`)
 - `jk_bms` (`jk_bms_ble_t` with `jk_bms_state_t` — cell voltages, SOC, temps, errors)
 - `mqtt_client` (`mqtt_client_t`) + `mqtt_host/user/password/topic/jk_bms_topic`

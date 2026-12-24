@@ -199,6 +199,35 @@ void poll_once(void)
         app_state_log("Holding poll failed: %s", g_state->modbus.last_error);
     }
 
+    last_request_ms = app_now_ms() + 1000;
+    wait_for_gap(last_request_ms);
+    uint16_t holding_ext[45];
+    bool ext_ok = false;
+    if (modbus_read_holding_registers(&g_state->modbus, 45, 45, holding_ext) == MB_OK) {
+        app_state_take_lock();
+        memcpy(&g_state->growatt.holding[45], holding_ext, sizeof(holding_ext));
+        app_state_give_lock();
+        last_request_ms = app_now_ms() + 1000;
+        wait_for_gap(last_request_ms);
+        uint16_t holding_tail[23];
+        if (modbus_read_holding_registers(&g_state->modbus, 90, 23, holding_tail) == MB_OK) {
+            app_state_take_lock();
+            memcpy(&g_state->growatt.holding[90], holding_tail, sizeof(holding_tail));
+            g_state->growatt.holding_ext_valid = true;
+            app_state_give_lock();
+            ext_ok = true;
+        } else {
+            app_state_log("Holding poll 90-112 failed: %s", g_state->modbus.last_error);
+        }
+    } else {
+        app_state_log("Holding poll 45-89 failed: %s", g_state->modbus.last_error);
+    }
+    if (!ext_ok) {
+        app_state_take_lock();
+        g_state->growatt.holding_ext_valid = false;
+        app_state_give_lock();
+    }
+
     if (g_state && g_state->mqtt_client.connected) {
         mqtt_client_publish_status(&g_state->mqtt_client);
         mqtt_client_publish_holding(&g_state->mqtt_client);

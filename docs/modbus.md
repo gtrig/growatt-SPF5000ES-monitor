@@ -8,7 +8,7 @@
   RS-232 RXD -> inverter TX (USB-A pin 2).
 - 9600 8N1, slave ID 1, CRC-16 (poly 0xA001, init 0xFFFF).
 - Minimum 900 ms between commands (`MIN_COMMAND_GAP_MS`).
-- Max 45 words per request (input/holding 0-44, plus 45-89 and 90-97 chunks).
+- Max 45 words per request (input 0-44, 45-89, and 90-97; holding 0-44, 45-89, and 90-112).
 - `MODBUS_SWAP_TX_RX=1` swaps TX/RX in software (TTL side only). Do NOT
   swap software and RS-232 wires together — verified live: swap + flag
   gives `modbus_online: true`, `RAW: 01 04 02 00 08 b8 f6`.
@@ -22,14 +22,18 @@
 2. Input 45-89 (45 words)
 3. Input 90-97 (8 words)
 4. Holding 0-44 (45 words, FC03)
+5. Holding 45-89 (45 words)
+6. Holding 90-112 (23 words)
 
 `polling_task` runs every `g_state->poll_interval_ms` (persisted, default
 5000 ms) and only while `s_polling_enabled`.
 
-Holding 0-44 is read-only by default (`ENABLE_WRITE_TEST=0` in `config.h`).
-Writes go through `modbus_write_holding_register()` / `modbus_set_*()` in
-`growatt_modbus.c`; HTTP `POST /write?addr=&value=` and `POST /toggle`
-require polling enabled (and `ENABLE_WRITE_TEST` for toggle).
+Holding 0-44 stays valid if the later holding reads fail. `holding_ext_valid`
+is true only after holding 45-112 succeeds.
+
+The Controls page writes the SPF 5000 ES settings listed below through
+`POST /write?addr=&value=` while polling is enabled. `ENABLE_WRITE_TEST`
+still gates only the `/toggle` helper.
 
 ## Register map (verified / inferred)
 
@@ -102,17 +106,41 @@ require polling enabled (and `ENABLE_WRITE_TEST` for toggle).
 
 | Index | Meaning |
 |---|---|
-| 0 | On/Off (`0x0000` enable, `0x0100` disable) |
-| 1 | Output config (0 Battery First, 1 PV First, 2 Utility First, 3 PV&Utility First) |
-| 2 | Charge config (0 PV First, 1 PV&Utility, 2 PV Only) |
-| 3-6 | Time windows (start/end hours, 0-23) — unverified, do not write |
-| 34 | Max charge current (A) |
-| 35 | Bulk charge voltage (decivolts) |
-| 36 | Float charge voltage (decivolts) |
-| 37 | Bat low to utility (decivolts / %) |
-| 38 | AC charge current (A) |
-| 39 | Battery type (0 AGM, 1 Flooded, 2 User-defined, 3 Lithium, 4 User-defined 2) |
-| 18/19 | Output voltage / frequency — unverified |
+Names follow the SPF 3500/5000 ES user manual. Register numbers follow the OffGrid SPF5000 protocol.
+
+| Index | Manual name |
+|---|---|
+| 0 | AC output (`0x0000` enabled, `0x0100` disabled) |
+| 1 | Output source priority (0 Solar battery utility / SBU, 1 Solar first, 2 Utility first, 3 Solar utility battery / SUB) |
+| 2 | Charger source priority (0 Solar first, 1 Solar and utility, 2 Only solar) |
+| 3-4 | AC output time, start and end hour. 00 and 00 means all day |
+| 5-6 | Utility charging time, start and end hour. 00 and 00 means all day |
+| 7 | PV input mode (0 Independent, 1 Parallel) |
+| 8 | AC input voltage range (0 Appliance, 1 UPS, 2 Generator) |
+| 15 | LCD language (1 English) |
+| 18 | Output voltage (0 208 V, 1 230 V, 2 240 V, 3 220 V), standby only |
+| 19 | Output frequency (0 50 Hz, 1 60 Hz), standby only |
+| 20 | Auto restart when overload occurs (0 enable, 1 disable, 2 switch to utility) |
+| 21 | Auto restart when over temperature occurs (0 enable, 1 disable) |
+| 22 | Alarm control (1 on, 0 off) |
+| 30 | Address setting |
+| 34 | Maximum charging current (A). The manual says this cannot be changed when battery type is Lithium |
+| 35 | C.V. charging voltage (decivolts) |
+| 36 | Floating charging voltage (decivolts) |
+| 37 | Back to utility source (decivolts, or % when Lithium) |
+| 38 | Maximum utility charging current (A) |
+| 39 | Battery type (0 AGM, 1 Flooded, 2 User-Defined, 3 Lithium, 4 User-Defined 2), standby only |
+| 45-50 | Year, month, date, hour, minute, second. These SPF 5000 ES units report and keep the four-digit year |
+| 72 | Weekday |
+| 81 | Number of series batteries |
+| 82 | Low DC cut-off (decivolts, or % when Lithium) |
+| 95 | Back to battery mode (decivolts, or % when Lithium) |
+| 96 | Overload bypass (1 enable, 0 disable) |
+| 97 | Power saving mode (1 enable, 0 disable) |
+| 104 | Backlight control (1 on, 0 off) |
+| 106 | Communication protocol (1-50 RS485 L01-L50, 51-99 CAN L51-L99) |
+| 107 | Beeps while primary source is interrupted (1 on, 0 off) |
+| 108-112 | Battery equalization enable, voltage, equalized time, timeout, interval |
 
 See [mqtt.md](mqtt.md) for the pair handling used in the legacy
 `growatt/metrics` payload. Power uses the 32-bit pair. Energy keeps the
