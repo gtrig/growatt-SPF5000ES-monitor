@@ -52,6 +52,7 @@ TCP: `START`, `STOP`, `POLLING`. OTA pauses polling before `esp_ota_begin()`.
 - `mqtt_client` (`mqtt_client_t`) + `mqtt_host/user/password/topic/jk_bms_topic`
 - `wifi_ssid/password/channel/max_sta/enabled`
 - `poll_interval_ms` (persisted, default `POLL_INTERVAL_MS` = 5000)
+- `device_id` (persisted header name, empty by default)
 - Log ring `log_lines[32]`, mutex.
 
 ## Include-path note

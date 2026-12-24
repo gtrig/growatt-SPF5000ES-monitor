@@ -36,6 +36,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -85,7 +86,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -101,6 +102,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -139,7 +141,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -155,6 +157,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -260,7 +263,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -276,6 +279,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -315,7 +319,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -331,6 +335,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -352,6 +357,15 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </div></div>
 <section class="container">
 <h1>Wi-Fi</h1>
+<div class="card" style="margin-bottom:16px">
+<h2>Device identifier</h2>
+<p class="muted">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
+<form class="device-form" id="device-id-form">
+<label>Device identifier <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House"></label>
+<button type="submit" class="btn primary">Save identifier</button>
+</form>
+<p id="device-id-status" class="muted"></p>
+</div>
 <div class="card">
 <p>Current: <strong id="wifi-current">—</strong></p>
 <p class="small muted">Home Wi-Fi <span id="wifi-sta">—</span></p>
@@ -375,7 +389,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -391,6 +405,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -563,7 +578,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -579,6 +594,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
+<span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge">Connecting</span>
 <nav>
 <a href="/">Dashboard</a>
@@ -631,7 +647,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.15</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -740,6 +756,7 @@ static esp_err_t status_json_handler(httpd_req_t *req)
     char last_raw[512];
     char wifi_mode[16];
     char wifi_ip[32];
+    char device_id[64];
     app_state_take_lock();
     json_escape(last_error, sizeof(last_error), g_state->growatt.last_error);
     json_escape(last_request, sizeof(last_request), g_state->modbus.last_request_hex);
@@ -747,6 +764,7 @@ static esp_err_t status_json_handler(httpd_req_t *req)
     json_escape(last_raw, sizeof(last_raw), g_state->modbus.last_raw_hex);
     json_escape(wifi_mode, sizeof(wifi_mode), g_state->wifi_mode);
     json_escape(wifi_ip, sizeof(wifi_ip), g_state->wifi_sta_ip);
+    json_escape(device_id, sizeof(device_id), g_state->device_id);
     uint64_t poll_age = 0;
     if (g_state->growatt.last_poll_ms > 0 && app_now_ms() >= g_state->growatt.last_poll_ms) {
         poll_age = app_now_ms() - g_state->growatt.last_poll_ms;
@@ -757,7 +775,7 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         "\"last_raw_hex\":\"%s\",\"last_raw_count\":%d,"
         "\"status_text\":\"%s\",\"output_config_text\":\"%s\",\"charge_config_text\":\"%s\","
         "\"battery_type_text\":\"%s\",\"wifi_mode\":\"%s\",\"wifi_sta_connected\":%s,\"wifi_sta_ip\":\"%s\","
-        "\"poll_interval_ms\":%lu,\"holding_valid\":%s,\"holding_ext_valid\":%s,\"input\":[",
+        "\"poll_interval_ms\":%lu,\"holding_valid\":%s,\"holding_ext_valid\":%s,\"device_id\":\"%s\",\"input\":[",
         polling_is_enabled() ? "true" : "false",
         g_state->growatt.modbus_online ? "true" : "false",
         g_state->growatt.poll_count,
@@ -777,7 +795,8 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         wifi_ip,
         g_state->poll_interval_ms,
         g_state->growatt.holding_valid ? "true" : "false",
-        g_state->growatt.holding_ext_valid ? "true" : "false");
+        g_state->growatt.holding_ext_valid ? "true" : "false",
+        device_id);
     for (int i = 0; i < 98; i++) {
         off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.input[i]);
     }
@@ -1079,6 +1098,66 @@ static bool httpd_get_query_str(httpd_req_t *req, const char *key, char *out, si
     char qstr[512];
     if (httpd_req_get_url_query_str(req, qstr, sizeof(qstr)) != ESP_OK) return false;
     return httpd_query_key_value(qstr, key, out, out_size) == ESP_OK;
+}
+
+static int hex_digit(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void url_decode_inplace(char *s)
+{
+    char *r = s;
+    char *w = s;
+    if (!s) return;
+    while (*r) {
+        int hi = hex_digit(r[1]);
+        int lo = hex_digit(r[2]);
+        if (*r == '+') {
+            *w++ = ' ';
+            r++;
+        } else if (*r == '%' && hi >= 0 && lo >= 0) {
+            *w++ = (char)((hi << 4) | lo);
+            r += 3;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = '\0';
+}
+
+static void device_id_sanitize(char *dst, size_t dst_size, const char *src)
+{
+    size_t o = 0;
+    if (!dst || dst_size == 0) return;
+    dst[0] = '\0';
+    if (!src) return;
+    while (*src == ' ' || *src == '\t') src++;
+    for (; *src && o + 1 < dst_size; src++) {
+        unsigned char c = (unsigned char)*src;
+        if (c < 0x20 || c == 0x7f) continue;
+        dst[o++] = (char)c;
+    }
+    while (o > 0 && (dst[o - 1] == ' ' || dst[o - 1] == '\t')) o--;
+    if (o > 0) {
+        size_t start = o;
+        while (start > 0 && ((unsigned char)dst[start - 1] & 0xC0) == 0x80) start--;
+        if (start == 0) {
+            o = 0;
+        } else {
+            unsigned char lead = (unsigned char)dst[start - 1];
+            size_t need = 1;
+            if ((lead & 0xE0) == 0xC0) need = 2;
+            else if ((lead & 0xF0) == 0xE0) need = 3;
+            else if ((lead & 0xF8) == 0xF0) need = 4;
+            else if (lead & 0x80) need = 0;
+            if (need == 0 || (o - (start - 1)) < need) o = start - 1;
+        }
+    }
+    dst[o] = '\0';
 }
 
 static esp_err_t write_handler(httpd_req_t *req)
@@ -1602,6 +1681,22 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
     return httpd_resp_send(req, "MQTT configured", 13);
 }
 
+static esp_err_t device_id_handler(httpd_req_t *req)
+{
+    char raw[96] = {0};
+    if (!httpd_get_query_str(req, "id", raw, sizeof(raw))) {
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "Missing id", 10);
+    }
+    url_decode_inplace(raw);
+    device_id_sanitize(g_state->device_id, sizeof(g_state->device_id), raw);
+    settings_save_device_id();
+    app_state_log("Device identifier %s", g_state->device_id[0] ? g_state->device_id : "cleared");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "Device identifier saved", 23);
+}
+
 static esp_err_t wifi_config_handler(httpd_req_t *req)
 {
     // POST /wifi_config?ssid=...&password=...&enabled=1
@@ -1855,6 +1950,9 @@ void web_ui_register_handlers(void)
     httpd_uri_t wifi_config = { .uri = "/wifi_config", .method = HTTP_POST, .handler = wifi_config_handler };
     httpd_register_uri_handler(s_server, &wifi_config);
 
+    httpd_uri_t device_id = { .uri = "/device_id", .method = HTTP_POST, .handler = device_id_handler };
+    httpd_register_uri_handler(s_server, &device_id);
+
     httpd_uri_t mqtt_status = { .uri = "/mqtt_status", .method = HTTP_GET, .handler = mqtt_status_handler };
     httpd_register_uri_handler(s_server, &mqtt_status);
 
@@ -1920,7 +2018,7 @@ void web_ui_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
     config.stack_size = 32768;
-    config.max_uri_handlers = 52; /* pages, JSON, assets, diagnostics, JK config */
+    config.max_uri_handlers = 54; /* pages, JSON, assets, diagnostics, JK config, device id */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
     config.uri_match_fn = httpd_uri_match_wildcard;

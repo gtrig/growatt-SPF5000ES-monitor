@@ -800,6 +800,12 @@ function renderMqtt(){
   const d = $('btn-mqtt-disconnect'); if (d) d.disabled = !m.connected;
 }
 
+function renderDeviceId(){
+  const id = String(state.device_id || '').trim();
+  setText('device-id', id ? '· ' + id : '');
+  if ($('device-id-input') && !editing('device-id-form')) $('device-id-input').value = state.device_id || '';
+}
+
 function renderWifi(){
   const w = state.wifi || {};
   if (!$('wifi-current')) return;
@@ -823,6 +829,7 @@ function renderDiag(){
 }
 
 function renderAll(){
+  renderDeviceId();
   renderBanner();
   renderMetrics();
   renderDashBms();
@@ -1017,6 +1024,21 @@ if ($('btn-mqtt-disconnect')) $('btn-mqtt-disconnect').addEventListener('click',
   setText('mqtt-log', 'MQTT disconnected.');
   pollAll();
   setTimeout(() => { mqttLogHold = false; }, 4000);
+});
+
+if ($('device-id-form')) $('device-id-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = ($('device-id-input').value || '').trim();
+  setText('device-id-status', 'Saving…');
+  const ok = await post('/device_id?id=' + encodeURIComponent(id));
+  if (!ok) {
+    setText('device-id-status', 'Could not save the device identifier.');
+    return;
+  }
+  state.device_id = id;
+  $('device-id-input').value = id;
+  renderDeviceId();
+  setText('device-id-status', id ? 'Device identifier saved.' : 'Device identifier cleared.');
 });
 
 if ($('wifi-form')) $('wifi-form').addEventListener('submit', async e => {

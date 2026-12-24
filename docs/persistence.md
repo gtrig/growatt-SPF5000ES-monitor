@@ -31,6 +31,7 @@ typedef struct {
 
     bool polling_enabled;
     uint32_t poll_interval_ms;
+    char device_id[32];        // header name, empty by default
 } persisted_settings_t;
 ```
 
@@ -41,7 +42,7 @@ typedef struct {
 Fallbacks: `wifi_channel` -> `AP_CHANNEL`, `wifi_max_sta` -> `AP_MAX_STA`,
 `mqtt_port` -> 1883, `mqtt_topic` -> `growatt`, `jk_bms_topic` -> `jk-bms`,
 `poll_interval_ms` -> `POLL_INTERVAL_MS`, `polling_enabled` -> true,
-`jk_bms_enabled` -> true, `mqtt_enabled` -> false.
+`jk_bms_enabled` -> true, `mqtt_enabled` -> false. Missing `device_id` stays empty.
 
 ## Save points
 
@@ -52,6 +53,7 @@ Fallbacks: `wifi_channel` -> `AP_CHANNEL`, `wifi_max_sta` -> `AP_MAX_STA`,
 - `settings_save_jk_bms()` — on JK connect, and on
   `POST /jk_bms_disconnect` which stores `jk_bms_enabled=0`.
 - `settings_save_wifi()` — on `POST /wifi_config` (followed by `esp_restart()`).
+- `settings_save_device_id()` — on `POST /device_id`. Does not reboot.
 
 All `settings_save_*()` delegate to `settings_save_internal()` (opens,
 writes, commits, closes). `settings_load()` is the only reader.

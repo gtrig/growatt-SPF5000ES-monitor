@@ -39,6 +39,8 @@ typedef struct {
     char wifi_sta_ip[16];
     /* Poll interval (persisted, default POLL_INTERVAL_MS) */
     uint32_t poll_interval_ms;
+    /* Short name shown in the page header. Empty keeps the header as ESPGrowatt. */
+    char device_id[32];
 } app_state_t;
 
 extern app_state_t *g_state;

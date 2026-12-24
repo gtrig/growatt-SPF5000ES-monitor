@@ -8,12 +8,12 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 |---|---|---|
 | `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows inverter metrics plus live JK-BMS pack, current, charge direction, cell, and MOSFET data. |
 | `/ping` | GET | `pong` |
-| `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, status/charge/battery text, last request/response, log |
+| `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.0.14", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.15", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -28,12 +28,14 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
 | `/mqtt_status` | GET | MQTT config + connected state, JK MAC/enabled |
+| `/wifi` | GET | Wi-Fi page. The Device identifier card saves a header name with `POST /device_id` and does not reboot. |
 | `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=&open=` — persist, `esp_restart()`. Blank password keeps the saved one. `open=1` stores an empty password for an open network. |
+| `/device_id` | POST | `?id=` — persist the header name. Empty clears it. Does not reboot. |
 | `/wifi_scan_start` | POST | Start an async nearby-network scan. SoftAP switches to AP+STA for the scan. |
 | `/wifi_scan` | GET | `{"scanning":...,"count":...,"error":"...","networks":[{"ssid","rssi","channel","auth","bssid","open"}]}` |
 | `/*` | GET | 302 redirect to `http://192.168.4.1/` |
 
-`max_uri_handlers` is 52.
+`max_uri_handlers` is 54.
 
 ## Dashboard mockup
 

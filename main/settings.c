@@ -93,15 +93,17 @@ void settings_load(void)
     uint32_t interval = POLL_INTERVAL_MS;
     settings_get_u32(handle, "poll_interval_ms", &interval, POLL_INTERVAL_MS);
     g_state->poll_interval_ms = interval;
+    settings_get_str(handle, "device_id", g_state->device_id, sizeof(g_state->device_id));
 
     nvs_close(handle);
-    ESP_LOGI(TAG, "Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u",
+    ESP_LOGI(TAG, "Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u device=%s",
              g_state->wifi_ssid[0] ? g_state->wifi_ssid : "(default)",
              g_state->mqtt_host[0] ? g_state->mqtt_host : "(default)",
              g_state->mqtt_topic[0] ? g_state->mqtt_topic : "(default)",
              g_state->mqtt_client.port, g_state->mqtt_enabled,
              g_state->jk_bms.mac[0] ? g_state->jk_bms.mac : "(none)",
-             g_state->jk_bms.enabled, s_polling_enabled, g_state->poll_interval_ms);
+             g_state->jk_bms.enabled, s_polling_enabled, g_state->poll_interval_ms,
+             g_state->device_id[0] ? g_state->device_id : "(none)");
 }
 
 static void settings_save_internal(void)
@@ -132,6 +134,7 @@ static void settings_save_internal(void)
 
     nvs_set_u8(handle, "polling_enabled", s_polling_enabled ? 1 : 0);
     nvs_set_u32(handle, "poll_interval_ms", g_state->poll_interval_ms);
+    settings_set_str(handle, "device_id", g_state->device_id);
 
     nvs_commit(handle);
     nvs_close(handle);
@@ -143,3 +146,4 @@ void settings_save_mqtt(void) { settings_save_internal(); }
 void settings_save_polling(void) { settings_save_internal(); }
 void settings_save_jk_bms(void) { settings_save_internal(); }
 void settings_save_wifi(void) { settings_save_internal(); }
+void settings_save_device_id(void) { settings_save_internal(); }

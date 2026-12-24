@@ -26,6 +26,7 @@ typedef struct {
 
     bool polling_enabled;
     uint32_t poll_interval_ms;
+    char device_id[32];
 } persisted_settings_t;
 
 void settings_load(void);
@@ -34,3 +35,4 @@ void settings_save_mqtt(void);
 void settings_save_polling(void);
 void settings_save_jk_bms(void);
 void settings_save_wifi(void);
+void settings_save_device_id(void);
