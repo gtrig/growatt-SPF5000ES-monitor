@@ -687,9 +687,13 @@ if ($('btn-poll-now')) $('btn-poll-now').addEventListener('click', async () => {
 if ($('btn-start')) $('btn-start').addEventListener('click', async () => { await post('/poll_start'); pollAll(); });
 if ($('btn-stop')) $('btn-stop').addEventListener('click', async () => { await post('/poll_stop'); pollAll(); });
 if ($('poll-interval')) $('poll-interval').addEventListener('change', async e => { await post('/poll_interval?interval=' + e.target.value); pollAll(); });
-if ($('btn-reset')) $('btn-reset').addEventListener('click', async () => {
-  if (confirm('Restart the ESP? The dashboard will drop for a few seconds.')) { await post('/reset'); }
-});
+async function rebootDevice(statusId){
+  if (!confirm('Reboot the ESP? The dashboard will drop for a few seconds.')) return;
+  if (statusId) setText(statusId, 'Rebooting…');
+  await post('/reset');
+}
+if ($('btn-reset')) $('btn-reset').addEventListener('click', async () => { await rebootDevice(); });
+if ($('btn-reboot')) $('btn-reboot').addEventListener('click', async () => { await rebootDevice('reboot-status'); });
 if ($('ota-form')) $('ota-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = $('ota-file').files[0];

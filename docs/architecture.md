@@ -28,7 +28,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 2. `esp_netif_init()`, `esp_event_loop_create_default()`, `nvs_flash_init()`
 3. `app_state_init()` — defaults, then `settings_load()` (NVS over defaults)
 4. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
-5. `init_uart()`, `init_wifi_ap()` (persisted SSID/password/channel/max_sta)
+5. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, try that network once. On failure, start the recovery AP and reboot after `AP_STA_RETRY_REBOOT_MS` (30 minutes) so the next boot can retry. With no STA config, stay on the AP.
 6. `web_ui_init()`, `tcp_debug_start()`
 7. `polling_task` (reads input 0-97 in 45-word chunks + holding 0-44)
 8. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`

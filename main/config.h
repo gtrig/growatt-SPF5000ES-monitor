@@ -29,5 +29,9 @@
 
 #define WEB_PORT 80
 
+/* If STA join fails and the recovery AP starts, reboot after this interval
+ * so the next boot can try the configured home Wi-Fi again. */
+#define AP_STA_RETRY_REBOOT_MS (30 * 60 * 1000)
+
 /* Shown in the page footer. Bump this whenever the firmware or UI changes. */
-#define ESPGROWATT_VERSION "1.0.5"
+#define ESPGROWATT_VERSION "1.0.6"

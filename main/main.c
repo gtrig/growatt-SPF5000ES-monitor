@@ -28,6 +28,8 @@ static bool s_wifi_sta_attempted = false;
 static bool s_wifi_sta_got_ip = false;
 static bool s_wifi_fallback_done = false;
 static volatile bool s_wifi_sta_disconnected = false;
+static uint32_t s_ap_retry_started_ms = 0;
+static bool s_ap_retry_armed = false;
 
 static void wifi_fallback_to_ap(void);
 static void wifi_monitor_task(void *arg)
@@ -35,13 +37,24 @@ static void wifi_monitor_task(void *arg)
     while (true) {
         if (s_wifi_sta_disconnected) {
             s_wifi_sta_disconnected = false;
-            /* Single attempt only: never retry STA. One disconnect after a
-             * STA attempt (and no IP) means "unable to connect" -> AP. */
+            /* Single attempt per boot: one disconnect after a STA attempt
+             * (and no IP) means "unable to connect" -> AP. The recovery AP
+             * then reboots on AP_STA_RETRY_REBOOT_MS so the next boot can
+             * try the configured home Wi-Fi again. */
             if (s_wifi_sta_attempted && !s_wifi_sta_got_ip && !s_wifi_fallback_done) {
-                ESP_LOGW(TAG, "STA single attempt failed, switching to AP (no retry)");
+                ESP_LOGW(TAG, "STA single attempt failed, switching to AP");
                 wifi_fallback_to_ap();
             } else {
                 ESP_LOGI(TAG, "STA disconnect ignored (already connected or already in AP)");
+            }
+        }
+        if (s_ap_retry_armed && s_wifi_sta_attempted && s_wifi_fallback_done && !s_wifi_sta_got_ip) {
+            uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            if ((now_ms - s_ap_retry_started_ms) >= AP_STA_RETRY_REBOOT_MS) {
+                ESP_LOGW(TAG, "AP fallback retry: rebooting to join the configured Wi-Fi");
+                app_state_log("AP fallback: rebooting to retry configured Wi-Fi");
+                vTaskDelay(200 / portTICK_PERIOD_MS);
+                esp_restart();
             }
         }
         vTaskDelay(100 / portTICK_PERIOD_MS);
@@ -264,6 +277,12 @@ static void wifi_fallback_to_ap(void)
     ESP_ERROR_CHECK(esp_wifi_start());
     configure_softap_radio();
     ESP_LOGI(TAG, "SoftAP fallback '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+    if (s_wifi_sta_attempted) {
+        s_ap_retry_started_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        s_ap_retry_armed = true;
+        ESP_LOGW(TAG, "Configured Wi-Fi unavailable; rebooting in 30 minutes to retry");
+        app_state_log("Configured Wi-Fi unavailable; recovery AP will reboot in 30 minutes to retry");
+    }
 }
 
 static void init_wifi(void)

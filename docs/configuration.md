@@ -18,6 +18,8 @@
 | `POLL_INTERVAL_MS` | 5000 | Default poll interval (persisted via `poll_interval_ms`) |
 | `ENABLE_WRITE_TEST` | 0 | 1 allows web toggle of holding 0 |
 | `WEB_PORT` | 80 | HTTP port |
+| `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
+| `ESPGROWATT_VERSION` | `1.0.6` | UI version shown in the page footer |
 
 ## `sdkconfig.defaults`
 
