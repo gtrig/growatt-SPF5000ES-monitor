@@ -16,83 +16,290 @@
 static const char *TAG = "web";
 
 static const char DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESPGrowatt Test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESPGrowatt Dashboard</title>
 <style>
-body { font-family: system-ui, sans-serif; margin: 20px; background: #111; color: #eee; }
-h1 { color: #ffcc00; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #444; padding: 6px; text-align: left; }
-th { background: #222; }
-.ok { color: #4caf50; } .bad { color: #f44336; }
-button { padding: 8px 12px; }
-pre { background: #222; padding: 10px; overflow: auto; }
+:root{--bg:#0b0f14;--bg2:#121a22;--card:#161e28;--card2:#1c2634;--border:#33404e;--text:#e6eef2;--muted:#93a5b1;--accent:#ffcc00;--ok:#4caf50;--bad:#f44336;--warn:#ff9800;--pv:#ffb74d;--out:#4caf50;--batt:#00d2aa;--grid:#2196f3;--temp:#ff7043;--radius:12px;--gap:16px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:16px;line-height:1.5;padding-bottom:24px}
+a{color:var(--accent);text-decoration:none}
+h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.9rem} h2{font-size:1.35rem} h3{font-size:1.05rem}
+.header{position:sticky;top:0;z-index:10;background:var(--bg2);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.header .logo{font-weight:700;color:var(--accent)}
+.header nav{display:flex;gap:8px;flex-wrap:wrap} .header nav a{padding:6px 10px;border-radius:6px} .header nav a:hover{background:var(--card)}
+.badge{border:1px solid var(--ok);color:var(--ok);border-radius:999px;padding:2px 10px;font-size:.75rem;font-weight:700}
+.container{max-width:1200px;margin:0 auto;padding:0 16px}
+.section{margin:24px 0}
+.grid{display:grid;gap:var(--gap);grid-template-columns:1fr}
+@media(min-width:640px){.grid.metrics{grid-template-columns:repeat(2,1fr)} .grid.two{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(3,1fr)} .grid.two{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1280px){.grid.metrics{grid-template-columns:repeat(4,1fr)}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:16px 0}
+.banner.online{border-color:var(--ok)} .banner.offline{border-color:var(--bad)}
+.banner .dot{width:12px;height:12px;border-radius:50%;background:var(--bad)} .banner .dot.online{background:var(--ok)}
+.banner .pill{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--bg)}
+.metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.metric .value{font-size:2rem;font-weight:700} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted)}
+.metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
+.batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)} .batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round} .batt-gauge .track{stroke:var(--card2)} .batt-gauge .fill{stroke:var(--batt)} .batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
+.status-badge{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--card2);font-weight:700} .status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)} .status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)} .status-badge.info{background:rgba(33,150,243,.15);color:var(--info)}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:10px 16px;border:1px solid var(--border);background:var(--card2);color:var(--text);border-radius:8px;cursor:pointer;font-size:1rem;font-weight:600;min-height:44px}
+.btn:hover{background:#222d3a} .btn.primary{background:var(--accent);color:#111;border-color:var(--accent)} .btn.danger{background:rgba(244,67,54,.15);color:var(--bad);border-color:var(--bad)} .btn.success{background:rgba(76,175,80,.15);color:var(--ok);border-color:var(--ok)} .btn.disabled{opacity:.5;cursor:not-allowed}
+.btn-row{display:flex;flex-wrap:wrap;gap:10px} .btn-row .btn{flex:1 1 auto;min-width:120px} @media(min-width:640px){.btn-row .btn{flex:0 1 auto;min-width:0}}
+input,select{padding:8px 10px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;min-height:44px}
+label{display:flex;flex-direction:column;gap:6px;font-size:.9rem;color:var(--muted)} label input{width:100%}
+.mqtt-form,.wifi-form,.jk-form{display:grid;gap:14px;grid-template-columns:1fr} @media(min-width:640px){.mqtt-form,.wifi-form,.jk-form{grid-template-columns:repeat(2,1fr)}} @media(min-width:1024px){.mqtt-form,.wifi-form,.jk-form{grid-template-columns:repeat(3,1fr)}}
+table{border-collapse:separate;border-spacing:0;width:100%} th,td{border-bottom:1px solid var(--border);padding:8px 12px;text-align:left} th{background:var(--card2);color:var(--muted);font-size:.85rem;text-transform:uppercase}
+pre{font-family:monospace;font-size:.85em;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto}
+pre.mini{font-size:.75em} .muted{color:var(--muted)} .small{font-size:.85em} .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .verify{color:var(--warn);font-weight:700;font-size:.85em}
+.tabbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px} .tabbar button{padding:8px 14px;border-radius:8px;background:transparent;color:var(--muted);border:1px solid transparent;font-weight:600;cursor:pointer} .tabbar button.active{background:var(--card2);color:var(--text);border-color:var(--border)}
+.log-stream{height:180px;overflow:auto;background:#0a0d12;border:1px solid var(--border);border-radius:8px;padding:10px;font-family:monospace;font-size:.8rem;white-space:pre}
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50;padding:16px} .modal{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;max-width:420px;width:100%}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px} .kv dt{color:var(--muted);font-weight:600} .kv dd{margin:0}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--border);padding:16px}
 </style>
 </head>
 <body>
-<h1>Growatt SPF5000ES — Modbus Test</h1>
-<p id="summary">Polling…</p>
-<p><button onclick="fetch('/poll',{method:'POST'}).then(r=>r.text()).then(()=>location.reload())">Poll Now</button>
-<button onclick="fetch('/poll_start',{method:'POST'}).then(r=>r.text()).then(t=>alert(t))">Start Polling</button>
-<button onclick="fetch('/poll_stop',{method:'POST'}).then(r=>r.text()).then(t=>alert(t))">Stop Polling</button>
-<button onclick="location.href='/reset'">Reset ESP</button></p>
-<p><strong>OTA firmware upload</strong> (select a .bin, then upload — device will reboot)</p>
-<form id="otaForm"><input type="file" id="otaFile" accept=".bin"><button type="button" onclick="uploadOta()">Upload Firmware</button></p>
-<table>
-<tr><th>Register</th><th>Raw</th><th>Decoded</th><th>Unit</th></tr>
-<tbody id="rows"></tbody>
-</table>
-<p id="status"></p>
-<p><strong>Last request / response</strong></p>
-<pre id="frames"></pre>
-<p><strong>Log</strong></p>
-<pre id="log"></pre>
+<header class="header"><span class="logo">⚡ ESPGrowatt</span>
+<strong>Growatt SPF5000ES · ESP32-S3 · ESP-IDF · UART1 TX 17 / RX 18 · 9600 8N1 · slave 1 · CRC-16 · ≥900 ms gap · max 45 words</strong>
+<span class="badge">LIVE</span>
+<nav><a href="#status">Status</a> <a href="#metrics">Metrics</a> <a href="#registers">Registers</a> <a href="#controls">Controls</a> <a href="#mqtt">MQTT</a> <a href="#wifi-jk">Wi-Fi / JK-BMS</a> <a href="#diagnostics">Diagnostics</a></nav>
+</header>
+<div class="container"><h1>Dashboard — Live</h1><p class="muted">Real backend: polls <code>GET /status.json</code>, <code>GET /jk_bms</code>, <code>GET /mqtt_status</code>, <code>GET /wifi_status</code> every 2 s. Input 0–97 in 45-word chunks, holding 0–44. U32 pairs marked verify.</p></div>
+
+<section id="status" class="container"><h2>1. Status banner</h2>
+<div class="banner offline" id="banner"><span class="dot" id="banner-dot"></span><strong id="banner-title">Modbus: OFFLINE · Polling: STOPPED</strong>
+<span class="pill">Polls <b id="stat-polls">0</b></span><span class="pill">Failures <b id="stat-failures">0</b></span>
+<span class="pill">Last poll <b id="stat-last-poll">—</b></span><span class="pill">Wi-Fi: <b id="wifi-mode">—</b></span>
+<span class="pill">MQTT: <b id="mqtt-status">—</b></span><span class="pill">JK-BMS: <b id="jk-status">OFFLINE</b></span></div></section>
+
+<section id="metrics" class="container"><h2>2. Live Metrics</h2>
+<div class="grid metrics">
+<div class="card metric metric-status"><div class="label">System Status · input 0</div><div class="value"><span class="status-badge info" id="m-status">—</span></div><div class="sub">Code <span id="m-status-code">—</span> · Holding 0: <span id="m-holding0">—</span></div><div class="sub">MQTT <code>growatt/status</code>: <span id="m-mqtt-status">—</span></div></div>
+<div class="card metric metric-pv"><div class="label">PV1 · input 1 / 3</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub">PV power H <span id="m-pv-w-h">—</span> · L <span id="m-pv-w-l">—</span> W <span class="warn">(verify)</span></div></div>
+<div class="card metric metric-out"><div class="label">Output · 22 / 23 / 9</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span> · <span id="m-out-f">—</span> <span class="unit">Hz</span></div><div class="sub">Output power H <span id="m-out-w-h">—</span> · L <span id="m-out-w-l">—</span> W <span class="warn">(verify)</span></div></div>
+<div class="card metric metric-batt"><div class="label">Battery · 17 / 18</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">SOC <span id="m-soc">—</span>% · <span id="m-batt-type">—</span> (holding 39) · Bat_Watt H/L <span id="m-bat-w">—</span> <span class="warn">(verify)</span></div>
+<svg class="batt-gauge" viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="42"></circle><circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle><text class="txt" x="55" y="55" text-anchor="middle" id="batt-gauge-text">—</text></svg></div>
+<div class="card metric metric-grid"><div class="label">Grid · 20 / 21 / 13</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub">AC charge H <span id="m-ac-w-h">—</span> · L <span id="m-ac-w-l">—</span> W <span class="warn">(verify)</span></div></div>
+<div class="card metric metric-temp"><div class="label">Temperature · 25 / 26</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter <span id="m-temp2">—</span> · DcDc <span id="m-temp3">—</span> °C</div></div>
+<div class="card metric"><div class="label">Output / Charge Config</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Holding 2: <span id="m-charge-config">—</span> · 30: <span id="m-com-addr">—</span> · 34: <span id="m-max-charge">—</span> · 35/36: <span id="m-bulk-float">—</span></div></div>
+<div class="card metric"><div class="label">U32 pairs (verify)</div><div class="value"><span id="m-u32-sample">—</span></div><table><tr><th>Pair</th><th>Raw H/L</th><th>U32</th></tr><tr><td>PV1 (3/4)</td><td id="u32-3">—</td><td id="u32-3v">—</td></tr><tr><td>Output (9/10)</td><td id="u32-9">—</td><td id="u32-9v">—</td></tr><tr><td>Epv1 today (48/49)</td><td id="u32-48">—</td><td id="u32-48v">—</td></tr></table></div>
+</div></section>
+
+<section id="registers" class="container"><h2>3. Register Tables</h2>
+<div class="card"><div class="tabbar"><button class="tab active" data-tab="input">Input 0–97</button><button class="tab" data-tab="holding">Holding 0–44</button>
+<label style="flex:1">Search <input type="search" id="register-search"></label>
+<button class="btn" id="btn-decoded" aria-pressed="true">Show decoded: on</button>
+<button class="btn" id="btn-export-input">Export input CSV</button><button class="btn" id="btn-export-holding">Export holding CSV</button></div>
+<table class="register-table"><thead><tr><th>Index</th><th>Chunk</th><th>Raw</th><th>Decoded</th><th>Unit</th><th>Name</th><th>Flag</th></tr></thead><tbody id="register-tbody"></tbody></table><p class="small muted" id="register-count">0 rows</p></div></section>
+
+<section id="controls" class="container"><h2>4. Controls</h2><div class="card">
+<div class="btn-row"><button class="btn primary" id="btn-poll-now">Poll Now</button><button class="btn success" id="btn-start">Start Polling</button><button class="btn" id="btn-stop">Stop Polling</button>
+<label>Poll interval (persisted) <select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label></div>
+<div class="btn-row" style="margin-top:12px"><button class="btn danger" id="btn-toggle" disabled>Toggle Output (holding 0) — disabled</button><button class="btn" id="btn-preview-toggle">Preview confirm</button><button class="btn" id="btn-reset">Reset ESP</button></div>
+<p class="note small">Toggle disabled: <code>ENABLE_WRITE_TEST=0</code>. Preview opens the guard modal without writing.</p>
+<h3>OTA firmware upload</h3><form id="ota-form" style="display:flex;gap:10px;flex-wrap:wrap"><input type="file" id="ota-file" accept=".bin" style="flex:1;min-width:240px"><button type="submit" class="btn">Upload Firmware</button><span id="ota-status" class="muted">Ready.</span></form>
+<p class="small muted"><button class="btn" id="btn-version" style="padding:4px 10px">Fetch version</button> <span id="version-status" class="muted">—</span></p>
+</div></section>
+
+<section id="mqtt" class="container"><h2>5. MQTT</h2><div class="card"><h3>Broker / topic config</h3>
+<div class="btn-row"><button class="btn primary" id="btn-mqtt-save">Save config</button><button class="btn" id="btn-mqtt-connect">Connect</button><button class="btn" id="btn-mqtt-disconnect" disabled>Disconnect</button><button class="btn" id="btn-mqtt-refresh">Refresh status</button><span class="pill" id="mqtt-card-status">MQTT: <b>—</b></span></div>
+<form class="mqtt-form" id="mqtt-form" style="margin-top:16px">
+<label>Broker host <input id="mqtt-host" value="192.168.8.200"></label><label>Port <input id="mqtt-port" type="number" value="1883"></label>
+<label>Username <input id="mqtt-user" value="growatt"></label><label>Password <input id="mqtt-pass" type="password" value="test1234"></label>
+<label>Growatt topic (<code>growatt_topic</code>) <input id="mqtt-topic" value="growatt"></label>
+<label>JK-BMS topic (<code>jk_topic</code>) <input id="mqtt-jk-topic" value="jk-bms"></label>
+<label class="full">Use TLS <input type="checkbox" id="mqtt-tls"></label></form>
+<p class="small muted">Save → <code>POST /mqtt_config</code> (host/port/user/password/growatt_topic/jk_topic/use_tls). Topic preview updates live.</p>
+<h3>Topics (preview)</h3><ul class="topic-list"><li><code id="tp-status">growatt/status</code> — <code id="tp-status-text">—</code></li><li><code id="tp-metrics">growatt/metrics</code></li><li><code id="tp-holding">growatt/holding</code> · <code id="tp-controls">growatt/controls</code></li><li><code id="tp-cmd">growatt/command/#</code> — subscribed</li><li><code id="tp-jk-status">jk-bms/status</code> — retained</li><li><code id="tp-jk-cmd">jk-bms/command/#</code> and <code>jk-bms/#</code> — subscribed</li></ul>
+<h3>Publish preview — <code>growatt/metrics</code> JSON</h3><pre id="mqtt-publish" class="mini">No connection. Connect to preview.</pre>
+<h3>Status (<code>GET /mqtt_status</code>)</h3><pre id="mqtt-status-json" class="mini">{}</pre>
+<h3>Subscribe commands</h3><table><tr><th>Topic</th><th>Payload</th><th>Effect</th></tr><tr><td class="mono" id="cmd-polling">growatt/command/polling</td><td>start / stop</td><td>polling_start/stop</td></tr><tr><td class="mono" id="cmd-poll">growatt/command/poll</td><td>now</td><td>polling_request_once</td></tr><tr><td class="mono" id="cmd-toggle">growatt/command/toggle</td><td>on / off</td><td>holding 0 0x0000/0x0100</td></tr><tr><td class="mono" id="cmd-reset">growatt/command/reset</td><td>(any)</td><td>esp_restart</td></tr></table>
+<p class="small muted">MQTT log:</p><pre id="mqtt-log" class="mini">—</pre></div></section>
+
+<section id="wifi-jk" class="container"><h2>6. Wi-Fi + JK-BMS</h2><div class="grid two">
+<div class="card"><h3>Wi-Fi (dual mode)</h3><p class="muted small">Current: <strong id="wifi-current">—</strong> (mode <span id="wifi-mode2">—</span>, STA <span id="wifi-sta">—</span>). Save STA SSID/password → reboot to join as client. Empty/disabled → AP fallback <code>ESPGrowatt-Test / test1234</code> at 192.168.4.1.</p>
+<form class="wifi-form" id="wifi-form" style="margin-top:12px"><label>STA SSID <input id="wifi-ssid" placeholder="home-wifi"></label><label>STA Password <input id="wifi-password" type="password"></label><label>AP channel <input id="wifi-channel" type="number" value="1" min="1" max="13"></label><label>AP Max STA <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label><label class="full">STA enabled <input type="checkbox" id="wifi-enabled"></label><button type="submit" class="btn primary">Save Wi-Fi config (reboot)</button></form>
+<p class="small muted">POST /wifi_config → persisted in NVS <code>settings</code>. <code>GET /wifi_status</code> shows current mode.</p></div>
+<div class="card"><h3>JK-BMS BLE — service 0xFFE0 / char 0xFFE1</h3><p class="muted small">300-byte frames, header AA 55 90 EB / 55 AA EB 90, CRC sum8. 0x96 settings, 0x97 device info, 0x02 cell info. BLE only.</p>
+<form class="jk-form" id="jk-form" style="margin-top:12px"><label>MAC <input id="jk-mac" placeholder="AA:BB:CC:DD:EE:FF"></label><label class="full">Enabled <input type="checkbox" id="jk-enabled" checked></label><button type="submit" class="btn primary">Connect by MAC</button><button class="btn" id="btn-jk-settings">Request settings (0x96)</button><button class="btn" id="btn-jk-info">Request device info (0x97)</button><button class="btn" id="btn-jk-refresh">Refresh <code>GET /jk_bms</code></button></form>
+<dl class="kv"><dt>Status</dt><dd id="jk-summary-status">—</dd><dt>MAC</dt><dd id="jk-summary-mac">—</dd><dt>Cell count</dt><dd id="jk-summary-cells">—</dd><dt>SOC</dt><dd id="jk-summary-soc">—</dd><dt>Battery V/A/W</dt><dd id="jk-summary-power">—</dd><dt>Avg / Δ</dt><dd id="jk-summary-avg">—</dd><dt>MOS temp</dt><dd id="jk-summary-mos">—</dd><dt>Errors</dt><dd id="jk-summary-errors">—</dd></dl>
+<h3>Cell table</h3><table id="jk-table"><thead><tr><th>#</th><th>Voltage</th><th>Resistance</th><th>Max/Min</th><th>Chg/Dis</th><th>UVP/OVP</th></tr></thead><tbody id="jk-cells"></tbody></table>
+<p class="small muted">Settings: <span id="jk-settings">—</span></p><pre id="jk-bms-json" class="mini">{}</pre>
+</div></div></section>
+
+<section id="diagnostics" class="container"><h2>7. Diagnostics</h2><div class="grid two">
+<div class="card"><h3>Last request / response</h3><p><strong>REQ</strong> <span id="diag-req" class="mono">—</span></p><p><strong>RESP</strong> <span id="diag-resp" class="mono">—</span></p><p><strong>Last error</strong> <span id="diag-error" class="bad">—</span></p>
+<div class="btn-row"><button class="btn" id="btn-raw">Raw capture</button><button class="btn" id="btn-raw-all">Raw all</button><button class="btn" id="btn-raw-baud">Raw baud all</button></div></div>
+<div class="card"><h3>Device / Log</h3><dl class="kv"><dt>Version</dt><dd id="diag-version">—</dd><dt>TCP debug</dt><dd>192.168.4.1:1234 (PING/STATUS/REGISTERS/LOG/HELP)</dd></dl>
+<div class="log-stream" id="log-stream">—</div><div class="btn-row"><button class="btn" id="btn-clear-log">Clear log</button></div></div>
+</div></section>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal"><h3>Confirm: Toggle Output (holding 0)</h3><p>Current <strong id="modal-current">—</strong>. Toggling writes <strong id="modal-next">—</strong>.</p><p class="muted small">Disabled: ENABLE_WRITE_TEST=0. Preview only, no write.</p><div class="btn-row"><button class="btn danger" id="modal-confirm" disabled>Confirm toggle (disabled)</button><button class="btn" id="modal-cancel">Cancel</button></div></div></div>
+<footer class="container"><p>Live firmware. AP: <code>ESPGrowatt-Test</code> / <code>test1234</code> · UART1 TX 17 / RX 18 · 9600 8N1 · slave 1 · CRC-16 · ≥900 ms gap · max 45 words.</p></footer>
+
 <script>
-async function update() {
-  try {
-    const r = await fetch('/status.json');
-    const j = await r.json();
-    document.getElementById('summary').innerHTML =
-      'Polling: <span class="' + (j.polling_enabled ? 'ok' : 'bad') + '">' + (j.polling_enabled ? 'ENABLED' : 'STOPPED') + '</span>' +
-      ' Online: <span class="' + (j.modbus_online ? 'ok' : 'bad') + '">' + (j.modbus_online ? 'YES' : 'NO') + '</span>' +
-      ' Polls: ' + j.poll_count + ' Failures: ' + j.failure_count +
-      ' Last poll: ' + j.last_poll_ms + ' ms ago';
-    const rows = [
-      ['System Status (input 0)', j.input[0], j.status_text, ''],
-      ['PV1 Voltage (input 1)', j.input[1], (j.input[1] * 0.1).toFixed(1), 'V'],
-      ['Battery Voltage (input 17)', j.input[17], (j.input[17] * 0.01).toFixed(2), 'V'],
-      ['Battery SOC (input 18)', j.input[18], j.input[18], '%'],
-      ['Grid Voltage (input 20)', j.input[20], (j.input[20] * 0.1).toFixed(1), 'V'],
-      ['Output Voltage (input 22)', j.input[22], (j.input[22] * 0.1).toFixed(1), 'V'],
-      ['Output Frequency (input 23)', j.input[23], (j.input[23] * 0.01).toFixed(2), 'Hz'],
-      ['Inverter Temp (input 25)', j.input[25], (j.input[25] * 0.1).toFixed(1), 'C'],
-      ['Holding 0 (On/Off)', j.holding[0], j.holding[0].toString(16), 'hex'],
-      ['Holding 1 (OutputConfig)', j.holding[1], j.output_config_text, ''],
-      ['Holding 2 (ChargeConfig)', j.holding[2], j.charge_config_text, ''],
-      ['Holding 30 (Com Address)', j.holding[30], j.holding[30], ''],
-      ['Holding 39 (Battery Type)', j.holding[39], j.battery_type_text, ''],
-      ['Holding 43 (DTC)', j.holding[43], j.holding[43], ''],
-    ];
-    document.getElementById('rows').innerHTML = rows.map(r =>
-      '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td></tr>').join('');
-    document.getElementById('frames').textContent = 'REQ: ' + j.last_request_hex + '\nRESP: ' + j.last_response_hex + '\n' + j.last_error;
-    document.getElementById('log').textContent = j.log.join('\n');
-    document.getElementById('status').textContent = j.last_error;
-  } catch(e) { console.error(e); }
+let state = {polling:true,online:false,pollCount:0,failures:0,lastPollMs:0,input:[],holding:[],log:[],wifi:{mode:'AP',sta_connected:false,sta_ip:''},jk:{},mqtt:{}};
+let currentTab='input';
+const NAMES={0:'System Status',1:'Vpv1',2:'PV2 voltage',3:'Ppv1 H/L (verify)',4:'Ppv1 L',5:'PV2 power H',6:'PV2 power L',7:'Buck1Curr',8:'PV2 current',9:'OP_Watt H/L (verify)',10:'OP_Watt L',11:'OP_VA H/L (verify)',12:'OP_VA L',13:'ACChr_Watt H/L (verify)',14:'ACChr_VA L',15:'—',16:'—',17:'Bat_Volt',18:'BatterySOC',20:'Bus/Grid Volt',21:'Line_Freq',22:'OutputVolt',23:'OutputFreq',24:'Ouput_DCV',25:'InvTemp',26:'DcDc_Temp',27:'LoadPercent',30:'Time_Total H',31:'Time_Total L',32:'Buck1_NTC',34:'OP_Curr',35:'Inv_Curr',36:'AC_InWatt H/L (verify)',37:'AC_InWatt L',40:'FaultBit',41:'WarningBit',42:'FaultValue',43:'WarningValue',44:'ConstantPowerOKFlag',48:'Epv1_today H/L (verify)',49:'Epv1_today L',50:'Epv1_total H/L (verify)',51:'Epv1_total L',56:'Eac_chrToday H/L (verify)',57:'Eac_chrToday L',58:'Eac_chrTotal H/L (verify)',59:'Eac_chrTotal L',60:'Ebat_dischrToday H/L (verify)',61:'Ebat_dischrToday L',62:'Ebat_dischrTotal H/L (verify)',63:'Ebat_dischrTotal L',64:'Eac_dischrToday H/L (verify)',65:'Eac_dischrToday L',66:'Eac_dischrTotal H/L (verify)',67:'Eac_dischrTotal L',68:'ACChrCurr (verify)',69:'AC_DisChrWatt H/L (verify)',70:'AC_DisChrVA L',77:'Bat_DisChrWatt H/L (verify)',78:'Bat_DisChrVA L',80:'BatOverCharge',81:'MpptFanSpeed',82:'InvFanSpeed'};
+const UNITS={1:'V',17:'V',18:'%',20:'V',21:'Hz',22:'V',23:'Hz',25:'°C',26:'°C',27:'%',34:'A',35:'A',36:'W'};
+const HOLD_NAMES={0:'On/Off',1:'Output Config',2:'Charge Config',30:'Com Address',34:'Max Charge Current',35:'Bulk Charge Volt',36:'Float Charge Volt',37:'Bat Low to Utility',38:'AC Charge Current',39:'Battery Type',43:'DTC'};
+const STATUS_TEXT=['Standby','PV & Grid Supporting Loads','Battery Discharging','Fault','Flash','PV Charging','Grid Charging','PV & Grid Charging','PV & Grid Charging + Bypass','PV Charging + Bypass','Grid Charging + Bypass','Bypass','PV Charging + Discharge'];
+function statusText(c){return STATUS_TEXT[c]??'Unknown'}
+function format(v,s){return (v*s).toFixed(s===0.01?2:1)}
+function u32(hi){return ((state.input[hi]<<16)|state.input[hi+1])}
+function chunkOf(i){return i<45?'0–44':i<90?'45–89':'90–97'}
+function decodeValue(i,v,holding){if(holding){if(i===0)return v===0?'0x0000 (enable)':'0x0100 (disable)';if(i===1)return ['Battery First','PV First','Utility First','PV & Utility First'][v]||'Unknown';if(i===2)return ['PV First','PV & Utility','PV Only'][v]||'Unknown';if(i===39)return ['AGM','Flooded','User-defined','Lithium','User-defined 2'][v]||'Unknown';return '—'}if(i===0)return statusText(v);if(i===1||i===17||i===20||i===22)return format(v,.1)+' V';if(i===18)return v+'%';if(i===23)return format(v,.01)+' Hz';if(i===25)return format(v,.1)+' °C';if(i===48||i===50||i===56||i===58||i===60||i===62||i===64||i===66||i===68||i===77)return `U32: 0x${u32(i).toString(16).padStart(8,'0')} (verify)`;return '—'}
+async function fetchJson(url){try{const r=await fetch(url);return await r.json()}catch(e){return null}}
+async function pollAll(){
+  const s=await fetchJson('/status.json'); if(s){state=s;renderStatus();renderTables();}
+  const jk=await fetchJson('/jk_bms'); if(jk){state.jk=jk;renderJk();}
+  const mqtt=await fetchJson('/mqtt_status'); if(mqtt){state.mqtt=mqtt;renderMqtt();}
+  const wifi=await fetchJson('/wifi_status'); if(wifi){state.wifi=wifi;renderWifi();}
+  const ver=await fetchJson('/version'); if(ver) document.getElementById('diag-version').textContent=ver.version+' ('+ver.partition+')';
 }
-async function uploadOta() {
-  const f = document.getElementById('otaFile').files[0];
-  if (!f) { alert('Select a .bin file'); return; }
-  const buf = await f.arrayBuffer();
-  fetch('/ota', {method:'POST', body: buf}).then(r=>r.text()).then(t=>alert(t));
+function renderStatus(){
+  const b=document.getElementById('banner'); b.className='banner '+(state.online?'online':'offline');
+  document.getElementById('banner-dot').className='dot'+(state.online?' online':'');
+  document.getElementById('banner-title').textContent=`Modbus: ${state.online?'ONLINE':'OFFLINE'} · Polling: ${state.polling_enabled?'ENABLED':'STOPPED'}`;
+  document.getElementById('stat-polls').textContent=state.pollCount; document.getElementById('stat-failures').textContent=state.failure_count;
+  document.getElementById('stat-last-poll').textContent=`${state.last_poll_ms} ms ago`;
+  const in_=state.input||[]; const hd=state.holding||[];
+  document.getElementById('m-status').textContent=statusText(in_[0]); document.getElementById('m-status').className='status-badge '+(in_[0]===3?'bad':'info');
+  document.getElementById('m-status-code').textContent=in_[0]; document.getElementById('m-holding0').textContent='0x'+(hd[0]??0).toString(16).padStart(4,'0');
+  document.getElementById('m-batt-type').textContent=['AGM','Flooded','User-defined','Lithium','User-defined 2'][hd[39]]??'Unknown';
+  document.getElementById('m-output-config').textContent=['Battery First','PV First','Utility First','PV & Utility First'][hd[1]]??'Unknown';
+  document.getElementById('m-charge-config').textContent=['PV First','PV & Utility','PV Only'][hd[2]]??'Unknown';
+  document.getElementById('m-com-addr').textContent=hd[30]; document.getElementById('m-max-charge').textContent=hd[34];
+  document.getElementById('m-bulk-float').textContent=(hd[35]??0)+'/'+(hd[36]??0);
+  document.getElementById('m-grid-v').textContent=format(in_[20]||0,.1); document.getElementById('m-pv-v').textContent=format(in_[1]||0,.1);
+  document.getElementById('m-out-v').textContent=format(in_[22]||0,.1); document.getElementById('m-out-f').textContent=format(in_[23]||0,.01);
+  document.getElementById('m-batt-v').textContent=format(in_[17]||0,.01); document.getElementById('m-soc').textContent=in_[18];
+  document.getElementById('m-temp').textContent=format(in_[25]||0,.1); document.getElementById('m-temp2').textContent=format(in_[26]||0,.1); document.getElementById('m-temp3').textContent=format(in_[32]||0,.1);
+  document.getElementById('m-pv-w-h').textContent=(in_[3]||0)*0.1; document.getElementById('m-pv-w-l').textContent=(in_[3]||0)*25.6;
+  document.getElementById('m-out-w-h').textContent=(in_[9]||0)*0.1; document.getElementById('m-out-w-l').textContent=(in_[9]||0)*25.6;
+  document.getElementById('m-bat-w').textContent=`H ${(in_[77]||0)*0.1} / L ${(in_[78]||0)*0.1}`;
+  document.getElementById('m-ac-w-h').textContent=(in_[13]||0)*0.1; document.getElementById('m-ac-w-l').textContent=(in_[13]||0)*25.6;
+  const soc=in_[18]||0; document.getElementById('batt-gauge').style.strokeDashoffset=263.9*(1-soc/100); document.getElementById('batt-gauge-text').textContent=soc+'%';
+  document.getElementById('m-u32-sample').textContent=`0x${u32(48).toString(16).padStart(8,'0')} (verify)`;
+  document.getElementById('u32-3').textContent=`${in_[3]} / ${in_[4]}`; document.getElementById('u32-3v').textContent=`0x${u32(3).toString(16).padStart(8,'0')}`;
+  document.getElementById('u32-9').textContent=`${in_[9]} / ${in_[10]}`; document.getElementById('u32-9v').textContent=`0x${u32(9).toString(16).padStart(8,'0')}`;
+  document.getElementById('u32-48').textContent=`${in_[48]} / ${in_[49]}`; document.getElementById('u32-48v').textContent=`0x${u32(48).toString(16).padStart(8,'0')}`;
+  document.getElementById('m-mqtt-status').textContent=state.online?'Success reading modbus':'Trying to read MODBUS';
+  document.getElementById('diag-error').textContent=state.last_error||'—'; document.getElementById('diag-req').textContent=state.last_request_hex||'—'; document.getElementById('diag-resp').textContent=state.last_response_hex||'—';
+  document.getElementById('log-stream').textContent=(state.log||[]).slice(-12).join('\n');
+  document.getElementById('poll-interval').value=state.poll_interval_ms||5000;
 }
-update(); setInterval(update, 2000);
+function renderTables(){
+  const search=(document.getElementById('register-search')?.value||'').toLowerCase();
+  const showDecoded=document.getElementById('btn-decoded').getAttribute('aria-pressed')!=='false';
+  const tbody=document.getElementById('register-tbody'); let html='',count=0;
+  const arr=currentTab==='input'?state.input:state.holding; const max=currentTab==='input'?98:45;
+  for(let i=0;i<max;i++){const raw=arr[i]??0; const name=currentTab==='input'?(NAMES[i]||`Input ${i}`):(HOLD_NAMES[i]||`Holding ${i}`);
+  const decoded=currentTab==='input'?(NAMES[i]?decodeValue(i,raw):'—'):(HOLD_NAMES[i]?decodeValue(i,raw,true):'—');
+  const unit=currentTab==='input'?(UNITS[i]||''):'';
+  const flag=(currentTab==='input'&&(NAMES[i]||'').includes('verify'))||(i>=45&&currentTab==='input'&&!NAMES[i])?'verify':'';
+  const row=[String(i),chunkOf(i),String(raw),name,decoded,flag].join(' ').toLowerCase();
+  if(search&&!row.includes(search))continue; count++;
+  html+=`<tr><td><b>${i}</b></td><td>${currentTab==='input'?chunkOf(i):'—'}</td><td class="mono">${raw}</td>${showDecoded?`<td>${decoded}</td>`:'<td>—</td>'}<td>${unit}</td><td>${name}</td><td>${flag?'<span class="verify">verify</span>':''}</td></tr>`}
+  tbody.innerHTML=html||'<tr><td colspan="7">No registers match.</td></tr>';
+  document.getElementById('register-count').textContent=`${count} rows (${currentTab}: ${max} total)`;
+}
+function renderJk(){
+  const j=state.jk||{}; if(!j.mac){return}
+  document.getElementById('jk-summary-status').textContent=j.online?'ONLINE':'OFFLINE';
+  document.getElementById('jk-summary-mac').textContent=j.mac||'—';
+  document.getElementById('jk-summary-cells').textContent=j.cell_count??'—';
+  document.getElementById('jk-summary-soc').textContent=(j.soc??'—')+'%';
+  document.getElementById('jk-summary-power').textContent=`${(j.battery_voltage||0).toFixed(2)} V · ${(j.battery_current||0).toFixed(2)} A · ${(j.battery_power||0).toFixed(1)} W`;
+  document.getElementById('jk-summary-avg').textContent=`${(j.avg_cell_voltage||0).toFixed(3)} V / Δ ${(j.delta_cell_voltage||0).toFixed(3)} V`;
+  document.getElementById('jk-summary-mos').textContent=(j.mos_temp||0).toFixed(1)+' °C';
+  document.getElementById('jk-summary-errors').textContent='0x'+(j.errors||0).toString(16).padStart(8,'0');
+  document.getElementById('jk-status').textContent=j.online?'ONLINE':'OFFLINE';
+  const cells=(j.cell_voltages||[]).map((v,i)=>({voltage:v,resistance:(j.cell_resistances||[])[i]||0}));
+  if(cells.length){
+    const maxC=cells.reduce((a,c,i)=>c.voltage>a.v?{i:i+1,v:c.voltage}:{i:1,v:0},{i:1,v:0});
+    const minC=cells.reduce((a,c,i)=>c.voltage<a.v?{i:i+1,v:c.voltage}:{i:1,v:999},{i:1,v:999});
+    document.getElementById('jk-cells').innerHTML=cells.map((c,idx)=>`<tr><td>${idx+1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${idx+1===maxC.i?'MAX':idx+1===minC.i?'MIN':''}</td><td>${j.charge_mosfet?'ON':'OFF'} / ${j.discharge_mosfet?'ON':'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`).join('');
+    document.getElementById('jk-settings').textContent=`cell_count=${j.cell_count}, max_charge=${j.max_charge_current} A, max_discharge=${j.max_discharge_current} A, UVP=${j.cell_uvp} V, OVP=${j.cell_ovp} V, nominal=${j.nominal_capacity_ah} Ah`;
+  }
+  document.getElementById('jk-bms-json').textContent=JSON.stringify(j,null,2);
+}
+function renderMqtt(){
+  const m=state.mqtt||{};
+  document.getElementById('mqtt-status').textContent=m.connected?'CONNECTED':(m.enabled?'ENABLED':'NOT CONFIGURED');
+  document.getElementById('mqtt-card-status').innerHTML='MQTT: <b>'+(m.connected?'CONNECTED':'NOT CONFIGURED')+'</b>';
+  document.getElementById('mqtt-status-json').textContent=JSON.stringify(m,null,2);
+  if(m.host) document.getElementById('mqtt-host').value=m.host;
+  if(m.port) document.getElementById('mqtt-port').value=m.port;
+  if(m.user) document.getElementById('mqtt-user').value=m.user;
+  if(m.growatt_topic) document.getElementById('mqtt-topic').value=m.growatt_topic;
+  if(m.jk_bms_topic) document.getElementById('mqtt-jk-topic').value=m.jk_bms_topic;
+  document.getElementById('btn-mqtt-disconnect').disabled=!m.connected;
+  updateTopicPreview();
+}
+function renderWifi(){
+  const w=state.wifi||{}; document.getElementById('wifi-mode').textContent=w.mode||'—';
+  document.getElementById('wifi-mode2').textContent=w.mode||'—';
+  document.getElementById('wifi-sta').textContent=w.sta_connected?('ON '+w.sta_ip):'OFF';
+  document.getElementById('wifi-current').textContent=w.sta_ssid?`STA: ${w.sta_ssid}`:`AP: ${w.ap_ssid||'ESPGrowatt-Test'} · 192.168.4.1`;
+  if(w.sta_ssid) document.getElementById('wifi-ssid').value=w.sta_ssid;
+  document.getElementById('wifi-enabled').checked=!!w.sta_enabled;
+}
+function updateTopicPreview(){
+  const g=document.getElementById('mqtt-topic').value||'growatt'; const k=document.getElementById('mqtt-jk-topic').value||'jk-bms';
+  const set=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val};
+  set('tp-status',`${g}/status`); set('tp-metrics',`${g}/metrics`); set('tp-holding',`${g}/holding`); set('tp-controls',`${g}/controls`);
+  set('tp-cmd',`${g}/command/#`); set('tp-jk-status',`${k}/status`); set('tp-jk-cmd',`${k}/command/#`);
+  set('cmd-polling',`${g}/command/polling`); set('cmd-poll',`${g}/command/poll`); set('cmd-toggle',`${g}/command/toggle`); set('cmd-reset',`${g}/command/reset`);
+}
+function buildMetricsPreview(){
+  const in_=state.input||[]; const H=v=>v*0.1, L=v=>v*25.6;
+  return {System_Status:H(in_[0]),Vpv1:H(in_[1]),Ppv1_H:H(in_[3]),Ppv1_L:L(in_[3]),Buck1Curr:H(in_[7]),OP_Watt_H:H(in_[9]),OP_Watt_L:L(in_[9]),OP_VA_H:H(in_[11]),OP_VA_L:L(in_[11]),ACChr_Watt_H:H(in_[13]),ACChr_Watt_L:L(in_[13]),ACChr_VA_H:H(in_[13]),ACChr_VA_L:H(in_[14]),Bat_Volt:in_[17]*0.01,BatterySOC:in_[18],Bus_Volt:H(in_[20]),Grid_Volt:H(in_[20]),Line_Freq:in_[21]*0.01,OutputVolt:H(in_[22]),OutputFreq:in_[23]*0.01,Ouput_DCV:H(in_[24]),InvTemp:H(in_[25]),DcDc_Temp:H(in_[26]),LoadPercent:in_[30],Time_Total_H:in_[30],Time_Total_L:in_[31],Buck1_NTC:H(in_[32]),OP_Curr:H(in_[34]),Inv_Curr:H(in_[35]),AC_InWatt_H:H(in_[36]),AC_InWatt_L:L(in_[36]),AC_InVA_H:H(in_[36]),AC_InVA_L:L(in_[36]),FaultBit:in_[40],WarningBit:in_[41],FaultValue:in_[42],WarningValue:in_[43],ConstantPowerOKFlag:in_[44],Epv1_today_H:H(in_[48]),Epv1_today_L:L(in_[48]),Epv1_Total_H:H(in_[50]),Epv1_Total_L:L(in_[50]),Eac_chrToday_H:H(in_[56]),Eac_chrToday_L:L(in_[56]),Eac_chrTotal_H:H(in_[58]),Eac_chrTotal_L:L(in_[58]),Ebat_dischrToday_H:H(in_[60]),Ebat_dischrToday_L:L(in_[60]),Ebat_dischrTotal_H:H(in_[62]),Ebat_dischrTotal_L:L(in_[62]),Eac_dischrToday_H:H(in_[64]),Eac_dischrToday_L:L(in_[64]),Eac_dischrTotal_H:H(in_[66]),Eac_dischrTotal_L:L(in_[66]),ACChrCurr:H(in_[68]),AC_DisChrWatt_H:H(in_[69]),AC_DisChrWatt_L:L(in_[69]),AC_DisChrVA_H:H(in_[69]),AC_DisChrVA_L:H(in_[70]),Bat_DisChrWatt_H:H(in_[77]),Bat_DisChrWatt_L:L(in_[77]),Bat_DisChrVA_H:H(in_[77]),Bat_DisChrVA_L:H(in_[78]),Bat_Watt_H:H(in_[77]),Bat_Watt_L:H(in_[78]),BatOverCharge:in_[80],MpptFanSpeed:in_[81],InvFanSpeed:in_[82]};
+}
+document.querySelectorAll('.tab').forEach(btn=>{btn.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');currentTab=btn.dataset.tab;renderTables()})});
+document.getElementById('register-search').addEventListener('input',renderTables);
+document.getElementById('btn-decoded').addEventListener('click',e=>{const on=e.target.getAttribute('aria-pressed')==='true';e.target.setAttribute('aria-pressed',String(!on));e.target.textContent=`Show decoded: ${!on?'on':'off'}`;renderTables()});
+document.getElementById('btn-export-input').addEventListener('click',()=>{const csv=['index,chunk,raw,decoded,unit,name'].concat(state.input.map((v,i)=>`${i},${chunkOf(i)},${v},${decodeValue(i,v)},${UNITS[i]||''},${NAMES[i]||'Input '+i}`)).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='growatt-input.csv';a.click()});
+document.getElementById('btn-export-holding').addEventListener('click',()=>{const csv=['index,raw,decoded,name'].concat(state.holding.map((v,i)=>`${i},${v},${decodeValue(i,v,true)},${HOLD_NAMES[i]||'Holding '+i}`)).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='growatt-holding.csv';a.click()});
+async function post(url){try{await fetch(url,{method:'POST'})}catch(e){console.error(e)}}
+document.getElementById('btn-poll-now').addEventListener('click',async()=>{await post('/poll');pollAll()});
+document.getElementById('btn-start').addEventListener('click',async()=>{await post('/poll_start');pollAll()});
+document.getElementById('btn-stop').addEventListener('click',async()=>{await post('/poll_stop');pollAll()});
+document.getElementById('poll-interval').addEventListener('change',async e=>{await post(`/poll_interval?interval=${e.target.value}`);document.getElementById('mqtt-log').textContent=`POST /poll_interval?interval=${e.target.value}`;pollAll()});
+document.getElementById('btn-preview-toggle').addEventListener('click',()=>{const cur=state.holding[0]||0;document.getElementById('modal-current').textContent='0x'+cur.toString(16).padStart(4,'0');document.getElementById('modal-next').textContent=cur===0?'0x0100 (output disabled)':'0x0000 (output enabled)';document.getElementById('modal-backdrop').style.display='flex'});
+document.getElementById('modal-cancel').addEventListener('click',()=>document.getElementById('modal-backdrop').style.display='none');
+document.getElementById('btn-reset').addEventListener('click',async()=>{if(confirm('Reset ESP?'))await post('/reset')});
+document.getElementById('ota-form').addEventListener('submit',async e=>{e.preventDefault();const f=document.getElementById('ota-file').files[0];if(!f){alert('Select a .bin file');return}const buf=await f.arrayBuffer();try{await fetch('/ota',{method:'POST',body:buf});document.getElementById('ota-status').textContent='OTA upload sent. Device will reboot.'}catch(err){document.getElementById('ota-status').textContent='OTA failed: '+err}});
+document.getElementById('btn-version').addEventListener('click',async()=>{const j=await fetchJson('/version');document.getElementById('version-status').textContent=JSON.stringify(j)});
+document.getElementById('btn-raw').addEventListener('click',async()=>{await post('/raw');pollAll()});
+document.getElementById('btn-raw-all').addEventListener('click',async()=>{await post('/raw_all');pollAll()});
+document.getElementById('btn-raw-baud').addEventListener('click',async()=>{await post('/raw_baud_all');pollAll()});
+document.getElementById('btn-clear-log').addEventListener('click',()=>{document.getElementById('log-stream').textContent='—'});
+// MQTT
+['mqtt-host','mqtt-port','mqtt-user','mqtt-topic','mqtt-jk-topic','mqtt-tls'].forEach(id=>{document.getElementById(id).addEventListener('change',updateTopicPreview)});
+async function saveMqtt(){const q=new URLSearchParams({host:document.getElementById('mqtt-host').value,port:document.getElementById('mqtt-port').value,user:document.getElementById('mqtt-user').value,password:document.getElementById('mqtt-pass').value,growatt_topic:document.getElementById('mqtt-topic').value,jk_topic:document.getElementById('mqtt-jk-topic').value,use_tls:document.getElementById('mqtt-tls').checked?'1':'0'});await fetch(`/mqtt_config?${q}`,{method:'POST'});document.getElementById('mqtt-log').textContent=`POST /mqtt_config → saved`;renderMqtt()}
+document.getElementById('mqtt-form').addEventListener('submit',e=>{e.preventDefault();saveMqtt()});
+document.getElementById('btn-mqtt-save').addEventListener('click',saveMqtt);
+document.getElementById('btn-mqtt-connect').addEventListener('click',async()=>{await post('/mqtt_connect');document.getElementById('mqtt-log').textContent='POST /mqtt_connect';renderMqtt()});
+document.getElementById('btn-mqtt-disconnect').addEventListener('click',async()=>{await post('/mqtt_disconnect');document.getElementById('mqtt-log').textContent='POST /mqtt_disconnect';renderMqtt()});
+document.getElementById('btn-mqtt-refresh').addEventListener('click',async()=>{const j=await fetchJson('/mqtt_status');document.getElementById('mqtt-status-json').textContent=JSON.stringify(j,null,2);if(j)document.getElementById('mqtt-publish').textContent=JSON.stringify({topic:`${j.growatt_topic||'growatt'}/metrics`,payload:buildMetricsPreview()},null,2);renderMqtt()});
+// Wi-Fi
+document.getElementById('wifi-form').addEventListener('submit',async e=>{e.preventDefault();const q=new URLSearchParams({ssid:document.getElementById('wifi-ssid').value,password:document.getElementById('wifi-password').value,channel:document.getElementById('wifi-channel').value,max_sta:document.getElementById('wifi-max-sta').value,enabled:document.getElementById('wifi-enabled').checked?'1':'0'});await fetch(`/wifi_config?${q}`,{method:'POST'});document.getElementById('wifi-current').textContent='Rebooting… STA mode set (if enabled)'});
+// JK-BMS
+document.getElementById('jk-form').addEventListener('submit',async e=>{e.preventDefault();const mac=document.getElementById('jk-mac').value;await fetch(`/jk_bms_connect?mac=${encodeURIComponent(mac)}`,{method:'POST'});pollAll()});
+document.getElementById('btn-jk-settings').addEventListener('click',async()=>{await fetch('/jk_settings',{method:'POST'});pollAll()});
+document.getElementById('btn-jk-info').addEventListener('click',async()=>{await fetch('/jk_info',{method:'POST'});pollAll()});
+document.getElementById('btn-jk-refresh').addEventListener('click',async()=>{const j=await fetchJson('/jk_bms');document.getElementById('jk-bms-json').textContent=JSON.stringify(j,null,2);renderJk()});
+pollAll(); setInterval(pollAll,2000); updateTopicPreview(); document.getElementById('mqtt-publish').textContent=JSON.stringify({topic:'growatt/metrics',payload:buildMetricsPreview()},null,2);
 </script>
 </body>
-</html>)HTML";
+</html>
+)HTML";
 
 static esp_err_t root_handler(httpd_req_t *req)
 {
@@ -108,18 +315,18 @@ static esp_err_t ping_handler(httpd_req_t *req)
 
 static esp_err_t status_json_handler(httpd_req_t *req)
 {
-    char *json = malloc(4096);
+    char *json = malloc(8192);
     if (!json) {
         return httpd_resp_send(req, NULL, 0);
     }
     app_state_take_lock();
-    snprintf(json, 4096,
+    size_t off = snprintf(json, 8192,
         "{\"polling_enabled\":%s,\"modbus_online\":%s,\"poll_count\":%lu,\"failure_count\":%lu,\"last_poll_ms\":%lu,"
         "\"last_error\":\"%s\",\"last_request_hex\":\"%s\",\"last_response_hex\":\"%s\","
         "\"last_raw_hex\":\"%s\",\"last_raw_count\":%d,"
         "\"status_text\":\"%s\",\"output_config_text\":\"%s\",\"charge_config_text\":\"%s\","
-        "\"battery_type_text\":\"%s\",\"input\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u],"
-        "\"holding\":[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u],\"log\":[",
+        "\"battery_type_text\":\"%s\",\"wifi_mode\":\"%s\",\"wifi_sta_connected\":%s,\"wifi_sta_ip\":\"%s\","
+        "\"poll_interval_ms\":%lu,\"input\":[",
         polling_is_enabled() ? "true" : "false",
         g_state->growatt.modbus_online ? "true" : "false",
         g_state->growatt.poll_count,
@@ -134,24 +341,18 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         growatt_output_config_text(g_state->growatt.holding[1]),
         growatt_charge_config_text(g_state->growatt.holding[2]),
         growatt_battery_type_text(g_state->growatt.holding[39]),
-        g_state->growatt.input[0], g_state->growatt.input[1], g_state->growatt.input[2], g_state->growatt.input[3], g_state->growatt.input[4],
-        g_state->growatt.input[5], g_state->growatt.input[6], g_state->growatt.input[7], g_state->growatt.input[8], g_state->growatt.input[9],
-        g_state->growatt.input[10], g_state->growatt.input[11], g_state->growatt.input[12], g_state->growatt.input[13], g_state->growatt.input[14],
-        g_state->growatt.input[15], g_state->growatt.input[16], g_state->growatt.input[17], g_state->growatt.input[18], g_state->growatt.input[19],
-        g_state->growatt.input[20], g_state->growatt.input[21], g_state->growatt.input[22], g_state->growatt.input[23], g_state->growatt.input[24],
-        g_state->growatt.input[25], g_state->growatt.input[26], g_state->growatt.input[27], g_state->growatt.input[28], g_state->growatt.input[29],
-        g_state->growatt.input[30], g_state->growatt.input[31], g_state->growatt.input[32], g_state->growatt.input[33], g_state->growatt.input[34],
-        g_state->growatt.input[35], g_state->growatt.input[36], g_state->growatt.input[37], g_state->growatt.input[38], g_state->growatt.input[39],
-        g_state->growatt.input[40], g_state->growatt.input[41], g_state->growatt.input[42], g_state->growatt.input[43], g_state->growatt.input[44],
-        g_state->growatt.holding[0], g_state->growatt.holding[1], g_state->growatt.holding[2], g_state->growatt.holding[3], g_state->growatt.holding[4],
-        g_state->growatt.holding[5], g_state->growatt.holding[6], g_state->growatt.holding[7], g_state->growatt.holding[8], g_state->growatt.holding[9],
-        g_state->growatt.holding[10], g_state->growatt.holding[11], g_state->growatt.holding[12], g_state->growatt.holding[13], g_state->growatt.holding[14],
-        g_state->growatt.holding[15], g_state->growatt.holding[16], g_state->growatt.holding[17], g_state->growatt.holding[18], g_state->growatt.holding[19],
-        g_state->growatt.holding[20], g_state->growatt.holding[21], g_state->growatt.holding[22], g_state->growatt.holding[23], g_state->growatt.holding[24],
-        g_state->growatt.holding[25], g_state->growatt.holding[26], g_state->growatt.holding[27], g_state->growatt.holding[28], g_state->growatt.holding[29],
-        g_state->growatt.holding[30], g_state->growatt.holding[31], g_state->growatt.holding[32], g_state->growatt.holding[33], g_state->growatt.holding[34],
-        g_state->growatt.holding[35], g_state->growatt.holding[36], g_state->growatt.holding[37], g_state->growatt.holding[38], g_state->growatt.holding[39],
-        g_state->growatt.holding[40], g_state->growatt.holding[41], g_state->growatt.holding[42], g_state->growatt.holding[43], g_state->growatt.holding[44]);
+        g_state->wifi_mode,
+        g_state->wifi_sta_connected ? "true" : "false",
+        g_state->wifi_sta_ip,
+        g_state->poll_interval_ms);
+    for (int i = 0; i < 98 && off < 8192 - 16; i++) {
+        off += snprintf(json + off, 8192 - off, "%s%u", i ? "," : "", g_state->growatt.input[i]);
+    }
+    off += snprintf(json + off, 8192 - off, "],\"holding\":[");
+    for (int i = 0; i < 45 && off < 8192 - 16; i++) {
+        off += snprintf(json + off, 8192 - off, "%s%u", i ? "," : "", g_state->growatt.holding[i]);
+    }
+    off += snprintf(json + off, 8192 - off, "],\"log\":[");
     app_state_give_lock();
 
     /* Append log lines as a JSON array before closing the object */
@@ -162,12 +363,12 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         int idx = (g_state->log_head - 1 - i + MAX_LOG_LINES) % MAX_LOG_LINES;
         if (idx < 0) idx += MAX_LOG_LINES;
         snprintf(log_json, sizeof(log_json), "\"%s\"", g_state->log_lines[idx]);
-        if (offset < 4096 - 512) {
-            offset += snprintf(json + offset, 4096 - offset, "%s%s", i ? "," : "", log_json);
+        if (offset < 8192 - 512) {
+            offset += snprintf(json + offset, 8192 - offset, "%s%s", i ? "," : "", log_json);
         }
     }
-    if (offset < 4096 - 2) {
-        offset += snprintf(json + offset, 4096 - offset, "]}");
+    if (offset < 8192 - 2) {
+        offset += snprintf(json + offset, 8192 - offset, "]}");
     }
     app_state_give_lock();
 
@@ -373,7 +574,8 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,"
         "\"avg_cell_voltage\":%.3f,\"delta_cell_voltage\":%.3f,\"mos_temp\":%.1f,\"errors\":0x%08lx,"
         "\"charge_mosfet\":%s,\"discharge_mosfet\":%s,\"max_charge_current\":%.2f,\"max_discharge_current\":%.2f,"
-        "\"cell_uvp\":%.3f,\"cell_ovp\":%.3f,\"nominal_capacity_ah\":%.1f,\"last_update_ms\":%lu}",
+        "\"cell_uvp\":%.3f,\"cell_ovp\":%.3f,\"nominal_capacity_ah\":%.1f,\"last_update_ms\":%lu,"
+        "\"cell_voltages\":[",
         g_state->jk_bms.connected ? "true" : "false",
         g_state->jk_bms.bms.online ? "true" : "false",
         g_state->jk_bms.mac,
@@ -396,9 +598,62 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         g_state->jk_bms.bms.cell_ovp,
         g_state->jk_bms.bms.nominal_capacity_ah,
         (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS - g_state->jk_bms.bms.last_update_ms));
+    size_t off = strlen(buf);
+    for (int i = 0; i < JK_BMS_MAX_CELLS && off < 2048 - 32; i++) {
+        off += snprintf(buf + off, 2048 - off, "%s%.3f", i ? "," : "", g_state->jk_bms.bms.cell_voltages[i]);
+    }
+    off += snprintf(buf + off, 2048 - off, "],\"cell_resistances\":[");
+    for (int i = 0; i < JK_BMS_MAX_CELLS && off < 2048 - 32; i++) {
+        off += snprintf(buf + off, 2048 - off, "%s%.3f", i ? "," : "", g_state->jk_bms.bms.cell_resistances[i]);
+    }
+    off += snprintf(buf + off, 2048 - off, "]}");
     app_state_give_lock();
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
+}
+
+static esp_err_t jk_settings_handler(httpd_req_t *req)
+{
+    jk_bms_ble_request_settings();
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "JK settings requested", 19);
+}
+
+static esp_err_t jk_info_handler(httpd_req_t *req)
+{
+    jk_bms_ble_request_device_info();
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "JK device info requested", 22);
+}
+
+static esp_err_t wifi_status_handler(httpd_req_t *req)
+{
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+        "{\"mode\":\"%s\",\"sta_connected\":%s,\"sta_ip\":\"%s\",\"sta_ssid\":\"%s\","
+        "\"sta_enabled\":%s,\"ap_ssid\":\"%s\",\"ap_channel\":%d,\"ap_max_sta\":%d}",
+        g_state->wifi_mode,
+        g_state->wifi_sta_connected ? "true" : "false",
+        g_state->wifi_sta_ip,
+        g_state->wifi_ssid,
+        g_state->wifi_enabled ? "true" : "false",
+        AP_SSID, g_state->wifi_channel, g_state->wifi_max_sta);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, strlen(buf));
+}
+
+static esp_err_t poll_interval_handler(httpd_req_t *req)
+{
+    int value = -1;
+    if (httpd_get_query_int(req, "interval", &value)) {
+        if (value > 0) {
+            g_state->poll_interval_ms = (uint32_t)value;
+            settings_save_polling();
+            app_state_log("Poll interval set to %u ms", value);
+        }
+    }
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "OK", 2);
 }
 
 static esp_err_t mqtt_config_handler(httpd_req_t *req)
@@ -431,15 +686,19 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
 
 static esp_err_t wifi_config_handler(httpd_req_t *req)
 {
-    // POST /wifi_config?ssid=...&password=...&channel=1&max_sta=4
-    // Persist and restart: the AP must restart to apply new credentials.
+    // POST /wifi_config?ssid=...&password=...&enabled=1
+    // Sets STA client credentials (ssid/password) and enables STA mode.
+    // If enabled=0 or ssid/password empty, the device falls back to AP
+    // (AP_SSID/AP_PASSWORD). Channel/max_sta apply to the AP fallback.
+    // Persist and restart: Wi-Fi must restart to apply new credentials.
     char ssid[64] = {0}, password[32] = {0};
-    int channel = -1, max_sta = -1;
+    int channel = -1, max_sta = -1, enabled = -1;
     if (httpd_get_query_str(req, "ssid", ssid, sizeof(ssid))) strncpy(g_state->wifi_ssid, ssid, sizeof(g_state->wifi_ssid) - 1);
     if (httpd_get_query_str(req, "password", password, sizeof(password))) strncpy(g_state->wifi_password, password, sizeof(g_state->wifi_password) - 1);
     if (httpd_get_query_int(req, "channel", &channel)) g_state->wifi_channel = channel;
     if (httpd_get_query_int(req, "max_sta", &max_sta)) g_state->wifi_max_sta = max_sta;
-    if (httpd_get_query_int(req, "enabled", &channel)) g_state->wifi_enabled = (channel != 0);
+    if (httpd_get_query_int(req, "enabled", &enabled)) g_state->wifi_enabled = (enabled != 0);
+    if (!g_state->wifi_ssid[0] || !g_state->wifi_password[0]) g_state->wifi_enabled = false;
     settings_save_wifi();
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_send(req, "Wi-Fi configured, rebooting", 22);
@@ -653,6 +912,18 @@ void web_ui_register_handlers(void)
 
     httpd_uri_t mqtt_status = { .uri = "/mqtt_status", .method = HTTP_GET, .handler = mqtt_status_handler };
     httpd_register_uri_handler(s_server, &mqtt_status);
+
+    httpd_uri_t wifi_status = { .uri = "/wifi_status", .method = HTTP_GET, .handler = wifi_status_handler };
+    httpd_register_uri_handler(s_server, &wifi_status);
+
+    httpd_uri_t poll_interval = { .uri = "/poll_interval", .method = HTTP_POST, .handler = poll_interval_handler };
+    httpd_register_uri_handler(s_server, &poll_interval);
+
+    httpd_uri_t jk_settings = { .uri = "/jk_settings", .method = HTTP_POST, .handler = jk_settings_handler };
+    httpd_register_uri_handler(s_server, &jk_settings);
+
+    httpd_uri_t jk_info = { .uri = "/jk_info", .method = HTTP_POST, .handler = jk_info_handler };
+    httpd_register_uri_handler(s_server, &jk_info);
 
     httpd_uri_t jk_connect = { .uri = "/jk_bms_connect", .method = HTTP_POST, .handler = jk_bms_connect_handler };
     httpd_register_uri_handler(s_server, &jk_connect);

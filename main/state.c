@@ -52,11 +52,14 @@ void app_state_init(void)
     strncpy(s_state.mqtt_password, "test1234", sizeof(s_state.mqtt_password) - 1);
     strncpy(s_state.mqtt_topic, "growatt", sizeof(s_state.mqtt_topic) - 1);
     strncpy(s_state.jk_bms_topic, "jk-bms", sizeof(s_state.jk_bms_topic) - 1);
-    strncpy(s_state.wifi_ssid, AP_SSID, sizeof(s_state.wifi_ssid) - 1);
-    strncpy(s_state.wifi_password, AP_PASSWORD, sizeof(s_state.wifi_password) - 1);
+    /* STA credentials default to empty (no stored Wi-Fi). AP fallback
+     * uses AP_SSID/AP_PASSWORD from config.h in init_wifi(). */
+    memset(s_state.wifi_ssid, 0, sizeof(s_state.wifi_ssid));
+    memset(s_state.wifi_password, 0, sizeof(s_state.wifi_password));
     s_state.wifi_channel = AP_CHANNEL;
     s_state.wifi_max_sta = AP_MAX_STA;
-    s_state.wifi_enabled = true;
+    s_state.wifi_enabled = false;
+    strncpy(s_state.wifi_mode, "AP", sizeof(s_state.wifi_mode) - 1);
     s_state.poll_interval_ms = POLL_INTERVAL_MS;
     s_state.mqtt_enabled = false;
     s_state.mqtt_connected = false;

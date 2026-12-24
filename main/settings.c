@@ -56,9 +56,15 @@ void settings_load(void)
     settings_get_str(handle, "wifi_password", g_state->wifi_password, sizeof(g_state->wifi_password));
     settings_get_i32(handle, "wifi_channel", &g_state->wifi_channel, AP_CHANNEL);
     settings_get_i32(handle, "wifi_max_sta", &g_state->wifi_max_sta, AP_MAX_STA);
-    uint8_t wifi_en = 1;
-    settings_get_u8(handle, "wifi_enabled", &wifi_en, 1);
+    uint8_t wifi_en = 0;
+    settings_get_u8(handle, "wifi_enabled", &wifi_en, 0);
     g_state->wifi_enabled = (wifi_en != 0);
+    /* Legacy AP SSID stored by old firmware: treat as no STA config, fall back to AP. */
+    if (g_state->wifi_ssid[0] && strcmp(g_state->wifi_ssid, AP_SSID) == 0) {
+        g_state->wifi_ssid[0] = '\0';
+        g_state->wifi_password[0] = '\0';
+        g_state->wifi_enabled = false;
+    }
 
     settings_get_str(handle, "mqtt_host", g_state->mqtt_host, sizeof(g_state->mqtt_host));
     settings_get_str(handle, "mqtt_user", g_state->mqtt_user, sizeof(g_state->mqtt_user));

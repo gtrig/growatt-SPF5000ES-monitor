@@ -2,6 +2,7 @@
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_netif_types.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -22,8 +23,56 @@
 
 static const char *TAG = "app";
 
+static bool s_wifi_sta_attempted = false;
+static bool s_wifi_fallback_done = false;
+static int s_wifi_sta_attempts = 0;
+static volatile bool s_wifi_sta_disconnected = false;
+
+static void wifi_fallback_to_ap(void);
+static void wifi_monitor_task(void *arg)
+{
+    while (true) {
+        if (s_wifi_sta_disconnected) {
+            s_wifi_sta_disconnected = false;
+            if (!s_wifi_fallback_done && s_wifi_sta_attempts < 3) {
+                s_wifi_sta_attempts++;
+                ESP_LOGI(TAG, "STA retry %d/3", s_wifi_sta_attempts);
+                vTaskDelay(2000 / portTICK_PERIOD_MS);
+                esp_wifi_connect();
+            } else if (!s_wifi_fallback_done) {
+                s_wifi_fallback_done = true;
+                ESP_LOGW(TAG, "STA failed %d times, falling back to AP", s_wifi_sta_attempts);
+                wifi_fallback_to_ap();
+            }
+        }
+        vTaskDelay(100 / portTICK_PERIOD_MS);
+    }
+}
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
+    if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        esp_netif_ip_info_t *info = (esp_netif_ip_info_t *)event_data;
+        if (info) {
+            ESP_LOGI(TAG, "STA got IP: %d.%d.%d.%d",
+                     esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
+                     esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
+            if (g_state) {
+                snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
+                g_state->wifi_sta_connected = true;
+                snprintf(g_state->wifi_sta_ip, sizeof(g_state->wifi_sta_ip), "%d.%d.%d.%d",
+                          esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
+                          esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
+            }
+        }
+    }
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        ESP_LOGI(TAG, "STA disconnected (attempts=%d)", s_wifi_sta_attempts);
+        if (g_state) g_state->wifi_sta_connected = false;
+        /* Do not call esp_wifi_connect() or delay here: the event handler runs
+         * in the Wi-Fi task and blocking it causes profile thrash
+         * (wifi:new:<1,0> / <1,1> flapping). Defer to the monitor task. */
+        s_wifi_sta_disconnected = true;
+    }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STACONNECTED) {
         ESP_LOGI(TAG, "Station joined");
     }
@@ -160,37 +209,104 @@ static void init_uart(void)
     ESP_LOGI(TAG, "UART1 ready: TX=%d RX=%d baud=%d", MODBUS_TX_GPIO, MODBUS_RX_GPIO, MODBUS_BAUD_RATE);
 }
 
-static void init_wifi_ap(void)
+static void wifi_fallback_to_ap(void)
 {
-    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, wifi_event_handler, NULL, NULL);
-    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_AP_STADISCONNECTED, wifi_event_handler, NULL, NULL);
-    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_AP_START, wifi_event_handler, NULL, NULL);
-    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_AP_STOP, wifi_event_handler, NULL, NULL);
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    if (g_state) {
+        snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
+        g_state->wifi_sta_connected = false;
+    }
+    esp_wifi_disconnect();
+    ESP_ERROR_CHECK(esp_wifi_stop());
+    esp_wifi_set_mode(WIFI_MODE_AP);
     esp_netif_create_default_wifi_ap();
-
-    /* Use persisted Wi-Fi settings (settings_load() in app_state_init),
-     * falling back to config.h defaults. */
-    char ssid_buf[32] = AP_SSID;
-    char password_buf[32] = AP_PASSWORD;
-    if (g_state && g_state->wifi_ssid[0]) strncpy(ssid_buf, g_state->wifi_ssid, sizeof(ssid_buf) - 1);
-    if (g_state && g_state->wifi_password[0]) strncpy(password_buf, g_state->wifi_password, sizeof(password_buf) - 1);
-    int channel = (g_state && g_state->wifi_channel > 0) ? g_state->wifi_channel : AP_CHANNEL;
-    int max_sta = (g_state && g_state->wifi_max_sta > 0) ? g_state->wifi_max_sta : AP_MAX_STA;
-    wifi_config_t wifi_ap_config = {0};
-    memcpy(wifi_ap_config.ap.ssid, ssid_buf, sizeof(wifi_ap_config.ap.ssid) - 1);
+    wifi_config_t wifi_ap_config = {
+        .ap = {
+            .beacon_interval = 100,
+            .csa_count = 3,
+            .dtim_period = 1,
+            .pmf_cfg = {
+                .required = false,
+            },
+            .bss_max_idle_cfg = {
+                .period = 0, /* disable idle disassociation */
+                .protected_keep_alive = false,
+            },
+        },
+    };
+    memcpy(wifi_ap_config.ap.ssid, AP_SSID, sizeof(wifi_ap_config.ap.ssid) - 1);
     wifi_ap_config.ap.ssid[sizeof(wifi_ap_config.ap.ssid) - 1] = '\0';
-    wifi_ap_config.ap.ssid_len = strlen(ssid_buf);
-    wifi_ap_config.ap.channel = channel;
-    memcpy(wifi_ap_config.ap.password, password_buf, sizeof(wifi_ap_config.ap.password) - 1);
+    wifi_ap_config.ap.ssid_len = strlen(AP_SSID);
+    wifi_ap_config.ap.channel = (g_state && g_state->wifi_channel > 0) ? g_state->wifi_channel : AP_CHANNEL;
+    memcpy(wifi_ap_config.ap.password, AP_PASSWORD, sizeof(wifi_ap_config.ap.password) - 1);
     wifi_ap_config.ap.password[sizeof(wifi_ap_config.ap.password) - 1] = '\0';
     wifi_ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
-    wifi_ap_config.ap.max_connection = max_sta;
+    wifi_ap_config.ap.max_connection = (g_state && g_state->wifi_max_sta > 0) ? g_state->wifi_max_sta : AP_MAX_STA;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_ap_config));
     ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_LOGI(TAG, "SoftAP '%s' ready at 192.168.4.1 (password: %s)", ssid_buf, password_buf);
+    ESP_LOGI(TAG, "SoftAP fallback '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+}
+
+static void init_wifi(void)
+{
+    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event_handler, NULL, NULL);
+    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_event_handler, NULL, NULL);
+    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, wifi_event_handler, NULL, NULL);
+    esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_AP_STADISCONNECTED, wifi_event_handler, NULL, NULL);
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+
+    if (g_state && g_state->wifi_enabled && g_state->wifi_ssid[0] && g_state->wifi_password[0]) {
+        /* Client mode: join the configured network. */
+        ESP_LOGI(TAG, "Wi-Fi STA mode: trying to join '%s'", g_state->wifi_ssid);
+        if (g_state) snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        esp_netif_create_default_wifi_sta();
+        wifi_config_t sta_config = {
+            .sta = {
+                .scan_method = WIFI_ALL_CHANNEL_SCAN,
+                .threshold.authmode = WIFI_AUTH_WPA2_PSK,
+            },
+        };
+        memcpy(sta_config.sta.ssid, g_state->wifi_ssid, sizeof(sta_config.sta.ssid) - 1);
+        sta_config.sta.ssid[sizeof(sta_config.sta.ssid) - 1] = '\0';
+        memcpy(sta_config.sta.password, g_state->wifi_password, sizeof(sta_config.sta.password) - 1);
+        sta_config.sta.password[sizeof(sta_config.sta.password) - 1] = '\0';
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_config));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        s_wifi_sta_attempts = 1;
+        s_wifi_sta_attempted = true;
+        esp_wifi_connect();
+    } else {
+        /* No STA config: start as AP for configuration. */
+        if (g_state) snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+        esp_netif_create_default_wifi_ap();
+        wifi_config_t wifi_ap_config = {
+            .ap = {
+                .beacon_interval = 100,
+                .csa_count = 3,
+                .dtim_period = 1,
+                .pmf_cfg = {
+                    .required = false,
+                },
+                .bss_max_idle_cfg = {
+                    .period = 0, /* disable idle disassociation */
+                    .protected_keep_alive = false,
+                },
+            },
+        };
+        memcpy(wifi_ap_config.ap.ssid, AP_SSID, sizeof(wifi_ap_config.ap.ssid) - 1);
+        wifi_ap_config.ap.ssid[sizeof(wifi_ap_config.ap.ssid) - 1] = '\0';
+        wifi_ap_config.ap.ssid_len = strlen(AP_SSID);
+        wifi_ap_config.ap.channel = (g_state && g_state->wifi_channel > 0) ? g_state->wifi_channel : AP_CHANNEL;
+        memcpy(wifi_ap_config.ap.password, AP_PASSWORD, sizeof(wifi_ap_config.ap.password) - 1);
+        wifi_ap_config.ap.password[sizeof(wifi_ap_config.ap.password) - 1] = '\0';
+        wifi_ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        wifi_ap_config.ap.max_connection = (g_state && g_state->wifi_max_sta > 0) ? g_state->wifi_max_sta : AP_MAX_STA;
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_ap_config));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        ESP_LOGI(TAG, "SoftAP '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+    }
 }
 
 void app_main(void)
@@ -200,7 +316,15 @@ void app_main(void)
     ESP_LOGI(TAG, "ESPGrowatt test starting");
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    nvs_flash_init();
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs_flash_init failed (%d), trying erase", (int)nvs_err);
+        nvs_flash_erase();
+        nvs_err = nvs_flash_init();
+        if (nvs_err != ESP_OK) {
+            ESP_LOGE(TAG, "nvs_flash_init still failed (%d), settings will use defaults", (int)nvs_err);
+        }
+    }
     app_state_init();
 
     /* CRC self-test */
@@ -214,7 +338,8 @@ void app_main(void)
     }
 
     init_uart();
-    init_wifi_ap();
+    init_wifi();
+    xTaskCreate(wifi_monitor_task, "wifi_monitor", 2048, NULL, 8, NULL);
     web_ui_init();
     tcp_debug_start();
 

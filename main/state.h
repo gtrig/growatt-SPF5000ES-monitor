@@ -25,12 +25,18 @@ typedef struct {
     char jk_bms_topic[64];      /* JK-BMS topic prefix (default "jk-bms") */
     bool mqtt_enabled;
     bool mqtt_connected;
-    /* Persistent Wi-Fi AP settings (defaults from config.h) */
+    /* Wi-Fi STA settings (client mode). When wifi_enabled and ssid/password
+     * are non-empty, the ESP joins that network as a client. Otherwise it
+     * starts as AP (AP_SSID/AP_PASSWORD from config.h). */
     char wifi_ssid[64];
     char wifi_password[32];
-    int wifi_channel;
-    int wifi_max_sta;
-    bool wifi_enabled;
+    int wifi_channel;       /* AP channel when falling back */
+    int wifi_max_sta;        /* AP max stations when falling back */
+    bool wifi_enabled;       /* true = try STA; false = AP fallback */
+    /* Runtime Wi-Fi mode (set by init_wifi) */
+    char wifi_mode[8];       /* "AP" or "STA" */
+    bool wifi_sta_connected;
+    char wifi_sta_ip[16];
     /* Poll interval (persisted, default POLL_INTERVAL_MS) */
     uint32_t poll_interval_ms;
 } app_state_t;
