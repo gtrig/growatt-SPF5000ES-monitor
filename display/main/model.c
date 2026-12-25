@@ -102,7 +102,16 @@ static void parse_jk(device_live_t *d, const char *rest, const char *payload)
     else if (strstr(rest, "min_cell_voltage")) d->min_cell = strtof(payload, NULL);
     else if (strstr(rest, "max_cell_voltage")) d->max_cell = strtof(payload, NULL);
     else if (strstr(rest, "jk-bms_errors/")) strncpy(d->bms_errors, payload, sizeof(d->bms_errors) - 1);
-    else if (strstr(rest, "jk-bms_charging/")) d->charging = strcmp(payload, "ON") == 0;
+    else if (strstr(rest, "switch/jk-bms_charging/")) {
+        d->charge_sw = strcmp(payload, "ON") == 0;
+        d->charge_sw_seen = true;
+    } else if (strstr(rest, "switch/jk-bms_discharging/")) {
+        d->discharge_sw = strcmp(payload, "ON") == 0;
+        d->discharge_sw_seen = true;
+    } else if (strstr(rest, "switch/jk-bms_emergency/")) {
+        d->emergency_sw = strcmp(payload, "ON") == 0;
+        d->emergency_sw_seen = true;
+    } else if (strstr(rest, "jk-bms_charging/")) d->charging = strcmp(payload, "ON") == 0;
     else if (strstr(rest, "jk-bms_discharging/")) d->discharging = strcmp(payload, "ON") == 0;
     else if (strstr(rest, "jk-bms_balancing/")) d->balancing = strcmp(payload, "ON") == 0;
     else if (strstr(rest, "cell_count")) d->cell_count = (int)strtof(payload, NULL);
@@ -139,6 +148,7 @@ void model_reset_device(int index)
 {
     memset(&s_dev[index], 0, sizeof(s_dev[index]));
     s_dev[index].status_code = -1;
+    s_dev[index].output_config = -1;
     strncpy(s_dev[index].errors, "No MQTT data", sizeof(s_dev[index].errors) - 1);
     strncpy(s_dev[index].bms_errors, "None", sizeof(s_dev[index].bms_errors) - 1);
     strncpy(s_dev[index].last_cmd, "None", sizeof(s_dev[index].last_cmd) - 1);

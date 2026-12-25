@@ -16,14 +16,18 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
   enabled JK prefixes must be unique. An empty JK prefix means no BMS.
 * Subscribes to `<growatt>/#` and `<jk>/#` for every enabled device
 * Shows an all-devices overview, then a device dashboard with Overview,
-  Inverter, Battery, and Controls
+  Inverter, Battery, and Controls. The overview uses a full-page layout
+  for one device, two tall columns for two devices, and a filled grid for
+  three or four devices.
 * Overview uses the same solar / grid / inverter / load / battery power-flow
   map as the web dashboard
 * Growatt metrics older than 20 seconds are stale. JK-BMS data older than
   15 seconds is stale.
 * Controls send PIN-protected MQTT commands to the selected device:
   polling start/stop, poll now, output on/off, and reboot. Output and
-  reboot ask for a stronger confirm. JK-BMS stays display-only.
+  reboot ask for a stronger confirm. The Inverter tab sets output source
+  priority. The Battery tab switches JK-BMS charge, discharge, and
+  emergency mode.
 * Wi-Fi, broker, devices, and PINs are stored in NVS namespace `lcdmon`
 
 ## Build

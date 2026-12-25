@@ -23,3 +23,4 @@ void mqtt_client_publish_status(mqtt_client_t *client);
 void mqtt_client_publish_jk_bms(mqtt_client_t *client);
 void mqtt_client_publish_holding(mqtt_client_t *client);
 void mqtt_client_handle_command(const char *topic, const char *payload);
+void mqtt_client_service(void);

@@ -34,6 +34,8 @@ typedef struct {
     float cell_v[16];
     int cell_count;
     bool charging, discharging, balancing;
+    bool charge_sw, discharge_sw, emergency_sw;
+    bool charge_sw_seen, discharge_sw_seen, emergency_sw_seen;
     char bms_errors[160];
     char last_cmd[48];
 } device_live_t;

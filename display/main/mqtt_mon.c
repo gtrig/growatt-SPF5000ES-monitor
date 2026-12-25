@@ -173,15 +173,15 @@ const char *mqtt_mon_error(void)
     return s_error;
 }
 
-bool mqtt_mon_send(int device_index, const char *leaf, const char *command)
+static bool mqtt_mon_publish_cmd(int device_index, const char *prefix, const char *leaf, const char *command)
 {
     display_settings_t *cfg = settings_get();
     if (device_index < 0 || device_index >= DISPLAY_MAX_DEVICES) return false;
     display_device_cfg_t *dev = &cfg->devices[device_index];
-    if (!s_client || !s_connected || !dev->growatt[0] || !dev->pin[0] || !leaf || !command) return false;
-    char topic[64];
+    if (!s_client || !s_connected || !prefix || !prefix[0] || !dev->pin[0] || !leaf || !command) return false;
+    char topic[72];
     char payload[80];
-    snprintf(topic, sizeof(topic), "%s/command/%s", dev->growatt, leaf);
+    snprintf(topic, sizeof(topic), "%s/command/%s", prefix, leaf);
     snprintf(payload, sizeof(payload), "%s %s", dev->pin, command);
     int id = esp_mqtt_client_publish(s_client, topic, payload, 0, 1, 0);
     if (id < 0) return false;
@@ -190,4 +190,18 @@ bool mqtt_mon_send(int device_index, const char *leaf, const char *command)
              "%s %s", leaf, command);
     model_unlock();
     return true;
+}
+
+bool mqtt_mon_send(int device_index, const char *leaf, const char *command)
+{
+    display_settings_t *cfg = settings_get();
+    if (device_index < 0 || device_index >= DISPLAY_MAX_DEVICES) return false;
+    return mqtt_mon_publish_cmd(device_index, cfg->devices[device_index].growatt, leaf, command);
+}
+
+bool mqtt_mon_send_jk(int device_index, const char *leaf, const char *command)
+{
+    display_settings_t *cfg = settings_get();
+    if (device_index < 0 || device_index >= DISPLAY_MAX_DEVICES) return false;
+    return mqtt_mon_publish_cmd(device_index, cfg->devices[device_index].jk, leaf, command);
 }

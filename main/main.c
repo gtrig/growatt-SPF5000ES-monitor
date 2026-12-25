@@ -267,6 +267,7 @@ static void polling_task(void *arg)
     app_state_log("Polling task started");
     while (true) {
         if (!s_polling_enabled) {
+            mqtt_client_service();
             vTaskDelay(100 / portTICK_PERIOD_MS);
             continue;
         }
@@ -275,6 +276,7 @@ static void polling_task(void *arg)
             polling_uart_end();
             continue;
         }
+        mqtt_client_service();
         inverter_write_service();
         if (s_polling_enabled) {
             poll_once();

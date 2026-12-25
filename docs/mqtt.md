@@ -10,8 +10,8 @@ Every device must be addressable by a different prefix. There are
 
 | Setting | Default | Published | Subscribed |
 |---|---|---|---|
-| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset` |
-| `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | none |
+| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset`, `output` |
+| `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/charging`, `discharging`, `emergency` |
 
 Configure on the Settings page, or via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
 `topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`. `/mqtt` redirects to `/settings`.
@@ -178,14 +178,21 @@ the state topics above.
 
 ## Commands (subscribe)
 
-`MQTT_EVENT_CONNECTED` subscribes only to the exact Growatt command topics:
+`MQTT_EVENT_CONNECTED` subscribes to these exact command topics:
 
 - `<growatt>/command/polling`
 - `<growatt>/command/poll`
 - `<growatt>/command/toggle`
 - `<growatt>/command/reset`
+- `<growatt>/command/output`
+- `<jk>/command/charging`
+- `<jk>/command/discharging`
+- `<jk>/command/emergency`
 
-JK-BMS topics are published only. The firmware does not subscribe to `<jk>/#`.
+The firmware does not subscribe to `<jk>/#`. Switch state topics report the
+BMS enable flags: `charge_enabled`, `discharge_enabled`, and
+`emergency_enabled`. Binary sensor charge and discharge topics stay the
+MOSFET activity flags.
 
 The payload must be `"<pin> <command>"`. `mqtt_client_handle_command()` matches the topic exactly:
 
@@ -193,6 +200,11 @@ The payload must be `"<pin> <command>"`. `mqtt_client_handle_command()` matches 
 - `poll` with `now`
 - `toggle` with `on` / `off` (holding 0, `0x0000` / `0x0100`)
 - `reset` with command `reset` — `esp_restart()`
+- `output` with `sbu` / `solar` / `utility` / `sub`, or `0` / `1` / `2` / `3`
+  (holding 1)
+- JK `charging`, `discharging`, and `emergency` with `on` / `off`
+  (registers `0x1D`, `0x1E`, `0x6B`). The write needs a connected BMS,
+  valid settings, and software 11 or newer.
 
 ## Implementation
 

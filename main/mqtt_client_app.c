@@ -6,12 +6,19 @@
 #include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_mac.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "mqtt";
 static mqtt_client_t *s_mqtt = NULL;
 static char s_client_id[32];
+static portMUX_TYPE s_jk_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t s_jk_reg;
+static uint32_t s_jk_value;
+static bool s_jk_pending;
 /* Legacy growatt/metrics scaling, matched to the old dongle payload.
  * Power H is the 32-bit pair * 0.1. Power L is that same value * 256.
  * Energy H uses the old (high << 8) | low combine, then * 0.1.
@@ -64,6 +71,15 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 snprintf(topic, sizeof(topic), "%s/command/toggle", s_mqtt->topic_base);
                 esp_mqtt_client_subscribe_single(client, topic, 1);
                 snprintf(topic, sizeof(topic), "%s/command/reset", s_mqtt->topic_base);
+                esp_mqtt_client_subscribe_single(client, topic, 1);
+                snprintf(topic, sizeof(topic), "%s/command/output", s_mqtt->topic_base);
+                esp_mqtt_client_subscribe_single(client, topic, 1);
+                const char *jk = s_mqtt->jk_topic_base[0] ? s_mqtt->jk_topic_base : "jk-bms";
+                snprintf(topic, sizeof(topic), "%s/command/charging", jk);
+                esp_mqtt_client_subscribe_single(client, topic, 1);
+                snprintf(topic, sizeof(topic), "%s/command/discharging", jk);
+                esp_mqtt_client_subscribe_single(client, topic, 1);
+                snprintf(topic, sizeof(topic), "%s/command/emergency", jk);
                 esp_mqtt_client_subscribe_single(client, topic, 1);
             }
             break;
@@ -335,13 +351,13 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     mqtt_publish_text(topic, bms.temp_sensors[0] > 0.0f ? on : off, 1);
 
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_charging/state", prefix);
-    mqtt_publish_text(topic, bms.charge_mosfet ? on : off, 1);
+    mqtt_publish_text(topic, bms.charge_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_discharging/state", prefix);
-    mqtt_publish_text(topic, bms.discharge_mosfet ? on : off, 1);
+    mqtt_publish_text(topic, bms.discharge_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_balancer/state", prefix);
-    mqtt_publish_text(topic, bms.balancing_action ? on : off, 1);
+    mqtt_publish_text(topic, bms.balancer_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_emergency/state", prefix);
-    mqtt_publish_text(topic, off, 1);
+    mqtt_publish_text(topic, bms.emergency_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_heating/state", prefix);
     mqtt_publish_text(topic, off, 1);
 
@@ -509,5 +525,69 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
     snprintf(expect, sizeof(expect), "%s/command/reset", s_mqtt->topic_base);
     if (strcmp(topic, expect) == 0 && strcmp(command, "reset") == 0) {
         esp_restart();
+        return;
     }
+    snprintf(expect, sizeof(expect), "%s/command/output", s_mqtt->topic_base);
+    if (strcmp(topic, expect) == 0) {
+        int value = -1;
+        if (strcmp(command, "sbu") == 0 || strcmp(command, "0") == 0) value = 0;
+        else if (strcmp(command, "solar") == 0 || strcmp(command, "1") == 0) value = 1;
+        else if (strcmp(command, "utility") == 0 || strcmp(command, "2") == 0) value = 2;
+        else if (strcmp(command, "sub") == 0 || strcmp(command, "3") == 0) value = 3;
+        if (value < 0) {
+            ESP_LOGW(TAG, "Output priority command ignored");
+            return;
+        }
+        if (!inverter_write_holding_async(1, (uint16_t)value)) {
+            ESP_LOGW(TAG, "Output priority ignored, inverter write busy");
+        }
+        return;
+    }
+
+    const char *jk = s_mqtt->jk_topic_base[0] ? s_mqtt->jk_topic_base : "jk-bms";
+    uint8_t reg = 0;
+    snprintf(expect, sizeof(expect), "%s/command/charging", jk);
+    if (strcmp(topic, expect) == 0) reg = 0x1D;
+    snprintf(expect, sizeof(expect), "%s/command/discharging", jk);
+    if (strcmp(topic, expect) == 0) reg = 0x1E;
+    snprintf(expect, sizeof(expect), "%s/command/emergency", jk);
+    if (strcmp(topic, expect) == 0) reg = 0x6B;
+    if (!reg) return;
+    if (strcmp(command, "on") != 0 && strcmp(command, "off") != 0) {
+        ESP_LOGW(TAG, "JK-BMS command ignored");
+        return;
+    }
+    portENTER_CRITICAL(&s_jk_mux);
+    s_jk_reg = reg;
+    s_jk_value = strcmp(command, "on") == 0 ? 1 : 0;
+    s_jk_pending = true;
+    portEXIT_CRITICAL(&s_jk_mux);
+}
+
+void mqtt_client_service(void)
+{
+    uint8_t reg = 0;
+    uint32_t value = 0;
+    portENTER_CRITICAL(&s_jk_mux);
+    if (s_jk_pending) {
+        reg = s_jk_reg;
+        value = s_jk_value;
+        s_jk_pending = false;
+    }
+    portEXIT_CRITICAL(&s_jk_mux);
+    if (!reg) return;
+    if (!g_state || !g_state->jk_bms.connected || !g_state->jk_bms.bms.settings_valid) {
+        ESP_LOGW(TAG, "JK-BMS command ignored, settings are not ready");
+        return;
+    }
+    if (atoi(g_state->jk_bms.bms.sw_version) < 11) {
+        ESP_LOGW(TAG, "JK-BMS command ignored, software 11 or newer is required");
+        return;
+    }
+    if (jk_bms_ble_write_register(reg, value, 4) != ESP_OK) {
+        ESP_LOGW(TAG, "JK-BMS write 0x%02x failed", reg);
+        return;
+    }
+    vTaskDelay(pdMS_TO_TICKS(250));
+    jk_bms_ble_request_settings();
 }
