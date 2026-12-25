@@ -60,6 +60,10 @@ function esc(value){
 }
 function u32(hi){ const a = state.input || []; return ((a[hi] || 0) << 16) | (a[hi + 1] || 0); }
 function watts(hi){ return (u32(hi) * 0.1); }
+function energyKwh(hi){
+  const regs = state.input || [];
+  return ((((regs[hi] || 0) << 8) | (regs[hi + 1] || 0)) * 0.1);
+}
 function fmt(v, d){ return Number(v).toFixed(d); }
 function editing(formId){
   const form = $(formId);
@@ -86,7 +90,7 @@ function dataMode(){
   if (hasGoodRead()) return 'stale';
   return 'empty';
 }
-function chunkOf(i){ return i < 45 ? '0–44' : i < 90 ? '45–89' : '90–112'; }
+function chunkOf(i){ return i < 45 ? '0–44' : i < 90 ? '45–89' : '90–97'; }
 function lithiumType(type){ return Number(type) === 3; }
 function switchPointText(raw, lithium){ return lithium ? String(raw) + '%' : fmt(raw / 10, 1) + ' V'; }
 function plainError(err){
@@ -138,7 +142,8 @@ function decodeValue(i, v, holding){
   if (i === 21 || i === 23) return fmt(v * 0.01, 2) + ' Hz';
   if (i === 25 || i === 26 || i === 32) return fmt(v * 0.1, 1) + ' °C';
   if (i === 27) return fmt(v * 0.1, 1) + '%';
-  if ([3,5,9,11,13,36,48,50,56,58,60,62,64,66,69,77].includes(i)) return fmt(watts(i), 1) + ' W';
+  if ([48,50,56,58,60,62,64,66].includes(i)) return fmt(energyKwh(i), 1) + ' kWh';
+  if ([3,5,9,11,13,36,69,77].includes(i)) return fmt(watts(i), 1) + ' W';
   return String(v);
 }
 
