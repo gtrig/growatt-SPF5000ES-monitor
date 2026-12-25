@@ -16,7 +16,7 @@ typedef struct {
     uint8_t slave_id;
     uart_port_t port;
     char last_request_hex[64];
-    char last_response_hex[128];
+    char last_response_hex[384];
     char last_error[128];
     /* Raw RX bytes captured during the last transaction (echo, noise, or
      * partial/invalid response). Used to distinguish "no bytes at all" from

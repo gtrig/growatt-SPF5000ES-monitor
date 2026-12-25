@@ -140,7 +140,7 @@ static void tcp_debug_handle_command(int sock, const char *line)
         uint32_t failures = 0;
         char last_error[128] = {0};
         char last_req[64] = {0};
-        char last_resp[128] = {0};
+        char last_resp[384] = {0};
 
         app_state_take_lock();
         online = g_state->growatt.modbus_online;
@@ -176,7 +176,7 @@ static void tcp_debug_handle_command(int sock, const char *line)
             tcp_debug_send_line(sock, line3);
         }
         if (last_resp[0] != '\0') {
-            char line4[160];
+            char line4[420];
             snprintf(line4, sizeof(line4), "last_response: %s\n", last_resp);
             tcp_debug_send_line(sock, line4);
         }

@@ -18,7 +18,7 @@ typedef struct {
     bool modbus_online;
     char last_error[128];
     char last_request_hex[64];
-    char last_response_hex[128];
+    char last_response_hex[384];
 } growatt_state_t;
 
 void growatt_state_init(growatt_state_t *state);
