@@ -197,12 +197,23 @@ void set_line(int i, int x1, int y1, int x2, int y2, bool active, uint32_t color
 {
     if (!flow_state.line[i]) return;
     if (flow_state.pts[i][0].x != x1 || flow_state.pts[i][0].y != y1 || flow_state.pts[i][1].x != x2 || flow_state.pts[i][1].y != y2) {
+        /* Preserve the dot's absolute position across the line change:
+         * project its old position onto the new segment instead of
+         * restarting dot_t, so the dot does not jump on an MQTT poll. */
+        float ox = flow_state.pts[i][0].x + (flow_state.pts[i][1].x - flow_state.pts[i][0].x) * flow_state.dot_t[i];
+        float oy = flow_state.pts[i][0].y + (flow_state.pts[i][1].y - flow_state.pts[i][0].y) * flow_state.dot_t[i];
+        float dx = (float)(x2 - x1), dy = (float)(y2 - y1);
+        float len2 = dx * dx + dy * dy;
+        if (len2 > 0.0f) {
+            flow_state.dot_t[i] = ((ox - x1) * dx + (oy - y1) * dy) / len2;
+            flow_state.dot_t[i] = LV_CLAMP(flow_state.dot_t[i], 0.0f, 1.0f);
+        } else {
+            flow_state.dot_t[i] = 0;
+        }
         flow_state.pts[i][0].x = x1;
         flow_state.pts[i][0].y = y1;
         flow_state.pts[i][1].x = x2;
         flow_state.pts[i][1].y = y2;
-        /* Restart the dot animation on the new line instead of jumping mid-way. */
-        flow_state.dot_t[i] = 0;
         lv_line_set_points(flow_state.line[i], flow_state.pts[i], 2);
         lv_obj_set_pos(flow_state.line[i], 0, 0);
     }
@@ -339,10 +350,22 @@ void update_flow(void)
     else set_flow_line(2, 4, 2, f.batt_to_inv, COL_BATT);
     set_flow_line(3, 2, 3, f.load, f.bypass ? COL_GRID : COL_OK);
 
-    /* Dots disabled: keep them hidden regardless of flow state. */
+    bool active[4] = {f.pv, f.grid, f.inv_to_batt || f.batt_to_inv, f.load};
+    uint32_t colors[4] = {COL_PV, COL_GRID, COL_BATT, f.bypass ? COL_GRID : COL_OK};
     for (int i = 0; i < 4; i++) {
         if (!flow_state.dot[i]) continue;
-        if (!lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN)) {
+        bool show = active[i] && moving;
+        bool hidden = lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
+        if (show) {
+            if (hidden) {
+                lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
+                flow_state.dot_t[i] = 0;
+            }
+            if (flow_state.dot_color[i] != colors[i]) {
+                flow_state.dot_color[i] = colors[i];
+                lv_obj_set_style_bg_color(flow_state.dot[i], lv_color_hex(colors[i]), 0);
+            }
+        } else if (!hidden) {
             lv_obj_add_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -424,7 +447,14 @@ void build_overview(void)
 
 void on_flow(lv_timer_t *timer)
 {
-    /* Dots disabled: the 40 ms animation was the only continuous motion and
-     * jumped visibly whenever a line endpoint changed on an MQTT poll. */
     LV_UNUSED(timer);
+    if (g_ui.screen != SCR_DEVICE || g_ui.tab != TAB_OVERVIEW || !flow_state.flow) return;
+    for (int i = 0; i < 4; i++) {
+        if (!flow_state.dot[i] || lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN)) continue;
+        flow_state.dot_t[i] += 0.04f;
+        if (flow_state.dot_t[i] > 1.0f) flow_state.dot_t[i] = 0;
+        float x = flow_state.pts[i][0].x + (flow_state.pts[i][1].x - flow_state.pts[i][0].x) * flow_state.dot_t[i];
+        float y = flow_state.pts[i][0].y + (flow_state.pts[i][1].y - flow_state.pts[i][0].y) * flow_state.dot_t[i];
+        lv_obj_set_pos(flow_state.dot[i], (int)x - 4, (int)y - 4);
+    }
 }
