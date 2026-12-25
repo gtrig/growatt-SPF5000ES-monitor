@@ -13,6 +13,16 @@
 #include <string.h>
 #include "lvgl.h"
 
+/* Children of a home card must not intercept the card's click. Generic
+ * lv_obj instances are clickable by default, and LVGL hit-tests the deepest
+ * child first, so a tap on a label/container returns that child instead of
+ * the button. Make every card descendant non-clickable (labels already
+ * are) so taps pass through to the card. */
+static void make_non_clickable(lv_obj_t *obj)
+{
+    lv_obj_set_clickable(obj, false);
+}
+
 int home_device_count(const display_settings_t *cfg)
 {
     int shown = 0;
@@ -42,6 +52,7 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad)
 void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font)
 {
     lv_obj_t *top = lv_obj_create(card);
+    make_non_clickable(top);
     style_screen(top);
     lv_obj_set_style_bg_opa(top, LV_OPA_TRANSP, 0);
     lv_obj_set_width(top, LV_PCT(100));
@@ -55,6 +66,7 @@ void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *fo
 void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height)
 {
     lv_obj_t *metrics = lv_obj_create(card);
+    make_non_clickable(metrics);
     style_screen(metrics);
     lv_obj_set_style_bg_opa(metrics, LV_OPA_TRANSP, 0);
     lv_obj_set_width(metrics, LV_PCT(100));
@@ -69,6 +81,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
     lv_obj_t **subs[] = {&home_state.pv_sub[index], &home_state.load_sub[index], &home_state.soc_sub[index]};
     for (int m = 0; m < 3; m++) {
         lv_obj_t *col = lv_obj_create(metrics);
+        make_non_clickable(col);
         style_screen(col);
         lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(col, 1);
@@ -88,6 +101,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             int fill_max = icon_w - 6;
             home_state.batt_fill_max[index] = fill_max;
             lv_obj_t *icon = lv_obj_create(col);
+            make_non_clickable(icon);
             style_screen(icon);
             lv_obj_set_style_bg_opa(icon, LV_OPA_TRANSP, 0);
             lv_obj_set_style_border_width(icon, 3, 0);
@@ -100,6 +114,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             lv_obj_add_flag(icon, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
             home_state.batt_icon[index] = icon;
             lv_obj_t *fill = lv_obj_create(icon);
+            make_non_clickable(fill);
             style_screen(fill);
             lv_obj_set_style_bg_color(fill, lv_color_hex(COL_BATT_FILL), 0);
             lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
@@ -113,6 +128,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             home_state.batt_fill[index] = fill;
             int nub_h = 18;
             lv_obj_t *nub = lv_obj_create(icon);
+            make_non_clickable(nub);
             style_screen(nub);
             lv_obj_set_style_bg_color(nub, lv_color_hex(COL_BATT_FILL), 0);
             lv_obj_set_style_bg_opa(nub, LV_OPA_COVER, 0);
@@ -157,6 +173,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_width(home_state.more[index], LV_PCT(100));
         lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_WRAP);
         lv_obj_t *spacer = lv_obj_create(card);
+        make_non_clickable(spacer);
         style_screen(spacer);
         lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
         lv_obj_set_width(spacer, LV_PCT(100));
@@ -169,6 +186,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         home_title(card, index, name, &lv_font_montserrat_24);
         home_metrics(card, index, &lv_font_montserrat_28, true, 100);
         lv_obj_t *extra = lv_obj_create(card);
+        make_non_clickable(extra);
         style_screen(extra);
         lv_obj_set_style_bg_opa(extra, LV_OPA_TRANSP, 0);
         lv_obj_set_width(extra, LV_PCT(100));
@@ -176,6 +194,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_flow(extra, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(extra, 8, 0);
         lv_obj_t *solar = lv_obj_create(extra);
+        make_non_clickable(solar);
         style_screen(solar);
         lv_obj_set_style_bg_opa(solar, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(solar, 1);
@@ -189,6 +208,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
          * generation). The lifetime solar total (Epv1_Total_H) was static
          * context, so it was replaced with this daily consumption value. */
         lv_obj_t *load_col = lv_obj_create(extra);
+        make_non_clickable(load_col);
         style_screen(load_col);
         lv_obj_set_style_bg_opa(load_col, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(load_col, 1);
@@ -197,6 +217,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         label(load_col, "LOAD TODAY", &lv_font_montserrat_12, COL_MUTED);
         home_state.load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
         lv_obj_t *batt = lv_obj_create(extra);
+        make_non_clickable(batt);
         style_screen(batt);
         lv_obj_set_style_bg_opa(batt, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(batt, 1);
@@ -213,6 +234,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
          * AVG CELL / CELL Δ / MIN / MAX are the only remaining dynamic,
          * non-duplicated battery-health readings on the home card. */
         lv_obj_t *health = lv_obj_create(card);
+        make_non_clickable(health);
         style_screen(health);
         lv_obj_set_style_bg_opa(health, LV_OPA_TRANSP, 0);
         lv_obj_set_width(health, LV_PCT(100));
@@ -220,6 +242,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_flow(health, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(health, 8, 0);
         lv_obj_t *avg = lv_obj_create(health);
+        make_non_clickable(avg);
         style_screen(avg);
         lv_obj_set_style_bg_opa(avg, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(avg, 1);
@@ -228,6 +251,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         label(avg, "AVG CELL", &lv_font_montserrat_12, COL_MUTED);
         home_state.avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
         lv_obj_t *delta = lv_obj_create(health);
+        make_non_clickable(delta);
         style_screen(delta);
         lv_obj_set_style_bg_opa(delta, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(delta, 1);
@@ -237,6 +261,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         label(delta, "CELL DIFF", &lv_font_montserrat_12, COL_MUTED);
         home_state.delta[index] = label(delta, "-", &lv_font_montserrat_20, COL_BATT);
         lv_obj_t *minmax = lv_obj_create(health);
+        make_non_clickable(minmax);
         style_screen(minmax);
         lv_obj_set_style_bg_opa(minmax, LV_OPA_TRANSP, 0);
         lv_obj_set_flex_grow(minmax, 1);
@@ -252,6 +277,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_width(home_state.more[index], LV_PCT(100));
         lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_WRAP);
         lv_obj_t *spacer = lv_obj_create(card);
+        make_non_clickable(spacer);
         style_screen(spacer);
         lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
         lv_obj_set_width(spacer, LV_PCT(100));
@@ -267,6 +293,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
     lv_obj_set_width(home_state.info[index], LV_PCT(100));
     lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_DOT);
     lv_obj_t *spacer = lv_obj_create(card);
+        make_non_clickable(spacer);
     style_screen(spacer);
     lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
     lv_obj_set_width(spacer, LV_PCT(100));
