@@ -64,6 +64,24 @@ static void test_jk_fresh(void)
     printf("PASS jk_fresh\n");
 }
 
+static void test_soc_fresh(void)
+{
+    device_live_t d = {0};
+    /* A current/voltage message makes jk_fresh() true but carries no SOC:
+     * soc_fresh() must stay false so the display does not show 0%. */
+    d.jk_seen = true;
+    d.jk_ms = 1000;
+    d.soc_seen = false;
+    assert(jk_fresh(&d, 1000));
+    assert(!soc_fresh(&d, 1000));
+    d.soc_seen = true;
+    d.soc_ms = 1000;
+    assert(soc_fresh(&d, 1000));
+    assert(soc_fresh(&d, 1000 + JK_FRESH_MS));
+    assert(!soc_fresh(&d, 1000 + JK_FRESH_MS + 1));
+    printf("PASS soc_fresh\n");
+}
+
 static void test_flows_offline_and_fault(void)
 {
     device_live_t d = {0};
@@ -183,6 +201,7 @@ int main(void)
 {
     test_battery_thresholds();
     test_jk_fresh();
+    test_soc_fresh();
     test_flows_offline_and_fault();
     test_flows_bms_states();
     test_flows_bypass_and_standby();

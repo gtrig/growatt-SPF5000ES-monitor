@@ -100,7 +100,11 @@ static void parse_jk(device_live_t *d, const char *rest, const char *payload)
         d->jk_online = strcmp(payload, "online") == 0;
         return;
     }
-    if (strstr(rest, "jk-bms_state_of_charge")) d->soc = strtof(payload, NULL);
+    if (strstr(rest, "jk-bms_state_of_charge")) {
+        d->soc = strtof(payload, NULL);
+        d->soc_seen = true;
+        d->soc_ms = now_ms();
+    }
     else if (strstr(rest, "jk-bms_total_voltage")) d->batt_v = strtof(payload, NULL);
     else if (strstr(rest, "jk-bms_current/")) d->batt_a = strtof(payload, NULL);
     else if (strstr(rest, "jk-bms_power/")) d->batt_w = strtof(payload, NULL);
@@ -143,7 +147,8 @@ static void parse_jk(device_live_t *d, const char *rest, const char *payload)
  * every poll. Instead, the callback appends the raw message here and
  * returns; a worker task drains the queue and does the parsing. */
 
-#define MODEL_QUEUE_DEPTH 8
+#define MODEL_QUEUE_DEPTH 32 /* 8 dropped JK bursts (16 cells + voltage/current/
+                               * power/switches) before the SOC message was seen */
 
 typedef struct {
     char topic[160];
@@ -162,8 +167,8 @@ void model_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
     s_queue_lock = xSemaphoreCreateMutex();
-    /* Allocate the queue in PSRAM: a 50 KB static array in .bss exhausts
-     * internal DMA-capable SRAM, causing the LCD bounce buffer allocation
+    /* Allocate the queue in PSRAM: a static .bss array exhausts internal
+     * DMA-capable SRAM, causing the LCD bounce buffer allocation
      * (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) to fail and boot-loop. */
     s_queue = heap_caps_malloc(sizeof(model_msg_t) * MODEL_QUEUE_DEPTH,
                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

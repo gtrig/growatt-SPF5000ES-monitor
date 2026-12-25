@@ -304,9 +304,11 @@ void update_flow(void)
     set_fmt_if(flow_state.watts[3], "%s W", buf);
     set_fmt_if(flow_state.nsub[3], live_metrics ? "%.0f%%" : "-", snap.load_pct);
     bool bms = settings_get()->devices[g_ui.selected].jk[0] && jk_fresh(&snap, now);
-    if (bms) {
+    /* SOC % and arc need the SOC topic itself; other JK messages only make
+     * jk_fresh() true and would otherwise overwrite a good value with 0%. */
+    bool soc_ok = settings_get()->devices[g_ui.selected].jk[0] && soc_fresh(&snap, now);
+    if (soc_ok) {
         set_fmt_if(flow_state.watts[4], "%d%%", (int)lroundf(snap.soc));
-        set_fmt_if(flow_state.nsub[4], "%d W", (int)lroundf(fabsf(snap.batt_w)));
         int arc = (int)lroundf(snap.soc);
         if (arc != flow_state.arc_value) {
             flow_state.arc_value = arc;
@@ -314,11 +316,15 @@ void update_flow(void)
         }
     } else {
         set_text_if(flow_state.watts[4], "-");
-        set_text_if(flow_state.nsub[4], f.batt);
         if (flow_state.arc_value != 0) {
             flow_state.arc_value = 0;
             lv_arc_set_value(flow_state.soc_arc, 0);
         }
+    }
+    if (bms) {
+        set_fmt_if(flow_state.nsub[4], "%d W", (int)lroundf(fabsf(snap.batt_w)));
+    } else {
+        set_text_if(flow_state.nsub[4], f.batt);
     }
     if (flow_state.bypass) {
         bool hide_bypass = !(f.bypass && st != DEV_VIEW_OFFLINE);

@@ -29,6 +29,11 @@ typedef struct {
     int battery_type;
     bool jk_seen;
     bool jk_online;
+    /* SOC-specific freshness: set only when the state-of-charge topic itself
+     * arrives, so other JK messages (current, voltage, switches) cannot
+     * make a stale/unreceived SOC appear fresh and show 0%. */
+    bool soc_seen;
+    uint32_t soc_ms;
     float soc, batt_v, batt_a, batt_w, mos_temp;
     float avg_cell, delta, min_cell, max_cell;
     float cell_v[16];

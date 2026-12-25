@@ -12,6 +12,12 @@ bool jk_fresh(const device_live_t *d, uint32_t now)
     return d->jk_seen && (now - d->jk_ms) <= JK_FRESH_MS;
 }
 
+/* Returns true only if the SOC topic itself was seen within JK_FRESH_MS. */
+bool soc_fresh(const device_live_t *d, uint32_t now)
+{
+    return d->soc_seen && (now - d->soc_ms) <= JK_FRESH_MS;
+}
+
 /* Derive charging/discharging from the battery current sign (positive =
  * charging, negative = discharging), falling back to the MOSFET flags
  * when the current is near zero. The flags alone can conflict (e.g.

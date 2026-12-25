@@ -425,7 +425,11 @@ void refresh_home(void)
             set_text_if(home_state.load[i], "-");
         }
         bool bms = cfg->devices[i].jk[0] && jk_fresh(&snap, now);
-        if (bms) {
+        /* SOC display must wait for the SOC topic itself: other JK messages
+         * (current, voltage) make jk_fresh() true without carrying SOC,
+         * and would otherwise show a stale/unreceived 0% as live. */
+        bool soc_ok = cfg->devices[i].jk[0] && soc_fresh(&snap, now);
+        if (soc_ok) {
             int soc_pct = (int)lroundf(snap.soc);
             if (soc_pct < 0) soc_pct = 0;
             if (soc_pct > 100) soc_pct = 100;

@@ -393,7 +393,10 @@ void refresh_device(void)
         set_text_if(device_state.inv_err, snap.errors[0] ? snap.errors : "None");
     }
     if (g_ui.tab == TAB_BATTERY && device_state.bat_soc) {
-        set_fmt_if(device_state.bat_soc, "%d%%", (int)lroundf(snap.soc));
+        /* Wait for the SOC topic itself — jk_fresh() alone can be true
+         * from a current/voltage message with no SOC value yet. */
+        if (soc_fresh(&snap, now)) set_fmt_if(device_state.bat_soc, "%d%%", (int)lroundf(snap.soc));
+        else set_text_if(device_state.bat_soc, "-");
         set_text_if(device_state.bat_sub,
             battery_is_charging(&snap) ? "Charging" : battery_is_discharging(&snap) ? "Discharging" : "Idle");
         set_fmt_if(device_state.bat_pack, "%.2f V", snap.batt_v);

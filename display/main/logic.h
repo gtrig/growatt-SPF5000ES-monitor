@@ -45,6 +45,10 @@ typedef struct {
 
 /* Returns true if JK data was seen within JK_FRESH_MS of now. */
 bool jk_fresh(const device_live_t *d, uint32_t now);
+/* Returns true only if the SOC topic itself was seen within JK_FRESH_MS.
+ * jk_fresh() must not be used for SOC: other JK messages (current, voltage,
+ * switches) update jk_ms without carrying a SOC value. */
+bool soc_fresh(const device_live_t *d, uint32_t now);
 /* Derives charging from the current sign, falling back to the MOSFET flag near zero. */
 bool battery_is_charging(const device_live_t *d);
 /* Derives discharging from the current sign, falling back to the MOSFET flag near zero. */
