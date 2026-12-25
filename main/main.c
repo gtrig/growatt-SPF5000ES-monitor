@@ -119,7 +119,14 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
 static void wait_for_gap(uint64_t last_ms)
 {
-    uint64_t elapsed = app_now_ms() - last_ms;
+    if (last_ms == 0) {
+        return;
+    }
+    uint64_t now_ms = app_now_ms();
+    if (now_ms < last_ms) {
+        return;
+    }
+    uint64_t elapsed = now_ms - last_ms;
     if (elapsed < MIN_COMMAND_GAP_MS) {
         vTaskDelay((MIN_COMMAND_GAP_MS - elapsed) / portTICK_PERIOD_MS);
     }
@@ -140,6 +147,7 @@ void poll_once(void)
      * used by the growatt/metrics MQTT payload. */
     uint16_t input_buf[98];
     modbus_result_t r1 = modbus_read_input_registers(&g_state->modbus, 0, 45, input_buf);
+    last_request_ms = app_now_ms();
     if (r1 == MB_OK) {
         app_state_take_lock();
         memcpy(g_state->growatt.input, input_buf, sizeof(input_buf));
@@ -162,7 +170,6 @@ void poll_once(void)
         app_state_log("Input poll failed: %s", g_state->modbus.last_error);
     }
 
-    last_request_ms = start_ms + 1000;
     /* Second chunk: 45..89 (45 words) */
     uint16_t input_buf2[45];
     wait_for_gap(last_request_ms);
@@ -173,7 +180,7 @@ void poll_once(void)
     } else {
         app_state_log("Input chunk 45-89 failed: %s", g_state->modbus.last_error);
     }
-    last_request_ms = app_now_ms() + 1000;
+    last_request_ms = app_now_ms();
     /* Third chunk: 90..97 (8 words) */
     uint16_t input_buf3[8];
     wait_for_gap(last_request_ms);
@@ -184,11 +191,13 @@ void poll_once(void)
     } else {
         app_state_log("Input chunk 90-97 failed: %s", g_state->modbus.last_error);
     }
+    last_request_ms = app_now_ms();
 
     /* Holding registers 0..44 */
     wait_for_gap(last_request_ms);
     uint16_t holding_buf[45];
     modbus_result_t r2 = modbus_read_holding_registers(&g_state->modbus, 0, 45, holding_buf);
+    last_request_ms = app_now_ms();
     if (r2 == MB_OK) {
         app_state_take_lock();
         memcpy(g_state->growatt.holding, holding_buf, sizeof(holding_buf));
@@ -201,7 +210,6 @@ void poll_once(void)
         app_state_log("Holding poll failed: %s", g_state->modbus.last_error);
     }
 
-    last_request_ms = app_now_ms() + 1000;
     wait_for_gap(last_request_ms);
     uint16_t holding_ext[45];
     bool ext_ok = false;
@@ -209,7 +217,7 @@ void poll_once(void)
         app_state_take_lock();
         memcpy(&g_state->growatt.holding[45], holding_ext, sizeof(holding_ext));
         app_state_give_lock();
-        last_request_ms = app_now_ms() + 1000;
+        last_request_ms = app_now_ms();
         wait_for_gap(last_request_ms);
         uint16_t holding_tail[23];
         if (modbus_read_holding_registers(&g_state->modbus, 90, 23, holding_tail) == MB_OK) {
