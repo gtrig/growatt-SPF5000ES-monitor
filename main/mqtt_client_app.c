@@ -315,7 +315,9 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
 
     /* status: "online" (retained, as observed) */
     snprintf(topic, sizeof(topic), "%s/status", prefix);
-    mqtt_publish_text(topic, "online", 1);
+    bool jk_fresh = bms.online && bms.last_update_ms && app_now_ms() >= bms.last_update_ms &&
+                    (app_now_ms() - bms.last_update_ms) < 15000;
+    mqtt_publish_text(topic, jk_fresh ? "online" : "offline", 1);
 
     /* binary_sensor / switch states (retained) */
     const char *on = "ON";
@@ -327,7 +329,7 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_balancing/state", prefix);
     mqtt_publish_text(topic, bms.balancing_action ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_online_status/state", prefix);
-    mqtt_publish_text(topic, on, 1);
+    mqtt_publish_text(topic, jk_fresh ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_heating/state", prefix);
     mqtt_publish_text(topic, bms.temp_sensors[0] > 0.0f ? on : off, 1);
 

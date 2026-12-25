@@ -81,6 +81,7 @@ function isPolling(){ return !!(state.polling_enabled ?? state.polling); }
 function dataMode(){
   if (fetchFailed && !hasGoodRead()) return 'offline';
   if (fetchFailed) return 'stale';
+  if (!isPolling() && hasGoodRead()) return 'stale';
   if (isOnline() && hasGoodRead()) return 'live';
   if (hasGoodRead()) return 'stale';
   return 'empty';
@@ -246,7 +247,7 @@ function renderBanner(){
   }
 }
 
-function bmsOnline(){ return !!(state.jk && state.jk.online); }
+function bmsOnline(){ return !!(state.jk && state.jk.online && !state.jkFetchFailed); }
 function bmsPower(){
   const j = state.jk || {};
   if (j.battery_power && Math.abs(j.battery_power) > 0.05) return Number(j.battery_power);
@@ -1201,7 +1202,8 @@ async function pollAll(){
     else fetchFailed = true;
     if ($('jk-summary-status') || $('dash-bms-status') || $('flow-card') || $('m-batt-v')) {
       const jk = await fetchJson('/jk_bms');
-      if (jk) state.jk = jk;
+      if (jk) { state.jk = jk; state.jkFetchFailed = false; }
+      else state.jkFetchFailed = true;
     }
     if ($('mqtt-host')) {
       const mqtt = await fetchJson('/mqtt_status');
