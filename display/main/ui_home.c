@@ -484,7 +484,7 @@ void refresh_home(void)
             }
         }
         if (home_state.flow[i]) {
-            flow_info_t f = flows_for(i, st, &snap, now);
+            flow_info_t f = flows_for(cfg->devices[i].jk[0] != '\0', st, &snap, now);
             set_text_if(home_state.flow[i], f.story);
             lv_obj_set_style_text_color(home_state.flow[i], lv_color_hex(state_color(st)), 0);
         }

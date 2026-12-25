@@ -2,6 +2,7 @@
 
 #include "lvgl.h"
 #include "model.h"
+#include "logic.h"
 
 /* Shared palette. Values are LVGL hex colours; use lv_color_hex(). */
 #define COL_BG 0x0b0f14
@@ -36,15 +37,10 @@
 #define ACTION_H 52
 #define KEYBOARD_H 280
 
-/* Data freshness / battery thresholds. */
-#define JK_FRESH_MS 15000u
-#define METRICS_STALE_MS 20000u
-#define BATTERY_CURRENT_THRESHOLD_A 0.2f
+/* SOC thresholds (home battery icon only). */
 #define BATTERY_SOC_HIGH_PCT 80
 #define BATTERY_SOC_LOW_PCT 10
 #define BATTERY_SOC_WARN_PCT 20
-#define FLOW_POWER_MIN_W 15
-#define FLOW_VOLTAGE_MIN_V 50
 #define TOAST_DURATION_MS 1800u
 
 typedef enum {
@@ -81,25 +77,7 @@ typedef enum {
     FIELD_PIN
 } field_id_t;
 
-typedef enum {
-    CMD_START,
-    CMD_STOP,
-    CMD_NOW,
-    CMD_ON,
-    CMD_OFF,
-    CMD_RESET,
-    CMD_PRIO_SBU,
-    CMD_PRIO_SOLAR,
-    CMD_PRIO_UTILITY,
-    CMD_PRIO_SUB,
-    CMD_CHG_ON,
-    CMD_CHG_OFF,
-    CMD_DIS_ON,
-    CMD_DIS_OFF,
-    CMD_EMG_ON,
-    CMD_EMG_OFF
-} cmd_id_t;
-
+/* cmd_id_t lives in logic.h (pure logic, no LVGL). */
 uint32_t now_ms(void);
 void style_screen(lv_obj_t *obj);
 /* Transparent flex-row action bar: width 100%, height ACTION_H, aligned end. */
@@ -108,11 +86,8 @@ lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint3
 lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg);
 const char *state_label(device_view_state_t st);
 uint32_t state_color(device_view_state_t st);
-bool jk_fresh(const device_live_t *d, uint32_t now);
 void fmt_watts(char *buf, size_t n, bool valid, float w);
 void fit_label(lv_obj_t *lbl, int width);
 void set_text_if(lv_obj_t *lbl, const char *text);
 void set_fmt_if(lv_obj_t *lbl, const char *fmt, ...);
 void set_border_if(lv_obj_t *obj, uint32_t *cached, uint32_t color);
-bool battery_is_charging(const device_live_t *d);
-bool battery_is_discharging(const device_live_t *d);

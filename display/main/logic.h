@@ -1,0 +1,56 @@
+#pragma once
+
+/* Pure, LVGL- and settings-free logic. No LVGL, settings, or esp_timer
+ * dependencies: only device_live_t / device_view_state_t from model.h. */
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "model.h"
+
+/* Data freshness / battery thresholds used by the pure helpers. */
+#define JK_FRESH_MS 15000u
+#define METRICS_STALE_MS 20000u
+#define BATTERY_CURRENT_THRESHOLD_A 0.2f
+#define FLOW_POWER_MIN_W 15
+#define FLOW_VOLTAGE_MIN_V 50
+
+typedef enum {
+    CMD_START,
+    CMD_STOP,
+    CMD_NOW,
+    CMD_ON,
+    CMD_OFF,
+    CMD_RESET,
+    CMD_PRIO_SBU,
+    CMD_PRIO_SOLAR,
+    CMD_PRIO_UTILITY,
+    CMD_PRIO_SUB,
+    CMD_CHG_ON,
+    CMD_CHG_OFF,
+    CMD_DIS_ON,
+    CMD_DIS_OFF,
+    CMD_EMG_ON,
+    CMD_EMG_OFF
+} cmd_id_t;
+
+typedef struct {
+    bool pv, grid, batt_to_inv, inv_to_batt, load, bypass;
+    const char *load_from;
+    const char *batt;
+    char story[128];
+} flow_info_t;
+
+bool jk_fresh(const device_live_t *d, uint32_t now);
+bool battery_is_charging(const device_live_t *d);
+bool battery_is_discharging(const device_live_t *d);
+
+/* has_bms is whether the device has a JK prefix configured (settings lookup
+ * is done by the caller). jk_fresh() still decides freshness. */
+flow_info_t flows_for(bool has_bms, device_view_state_t st, const device_live_t *d, uint32_t now);
+
+bool cmd_uses_jk(cmd_id_t cmd);
+bool cmd_is_strong(cmd_id_t cmd);
+const char *cmd_leaf(cmd_id_t cmd);
+const char *cmd_word(cmd_id_t cmd);
+const char *cmd_title(cmd_id_t cmd);

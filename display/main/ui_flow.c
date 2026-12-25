@@ -25,58 +25,7 @@ static const lv_point_precise_t s_load_door[] = {{10, 21}, {10, 14}, {14, 14}, {
 static const lv_point_precise_t s_batt_term[] = {{19, 10}, {21, 10}, {21, 14}, {19, 14}};
 static const lv_point_precise_t s_batt_bar[] = {{7, 12}, {13, 12}};
 
-flow_info_t flows_for(int index, device_view_state_t st, const device_live_t *d, uint32_t now)
-{
-    flow_info_t f = {0};
-    f.load_from = "Unknown";
-    f.batt = "Unknown";
-    strncpy(f.story, "No inverter data, so power flow is unknown.", sizeof(f.story) - 1);
-    if (st == DEV_VIEW_OFFLINE) return f;
-    if (d->status_code == 3) {
-        f.load_from = "Stopped";
-        f.batt = "Stopped";
-        strncpy(f.story, "The inverter is in fault. Power flow is stopped.", sizeof(f.story) - 1);
-        return f;
-    }
-    int code = d->status_code;
-    f.pv = d->pv_w >= FLOW_POWER_MIN_W && (code == 1 || code == 5 || code == 7 || code == 8 || code == 9 || code == 12);
-    bool grid_charge = d->ac_chg >= FLOW_POWER_MIN_W || code == 6 || code == 7 || code == 8 || code == 10;
-    f.bypass = code >= 8 && code <= 11;
-    bool grid_support = code == 1 && (d->ac_in >= FLOW_POWER_MIN_W || d->grid_v > FLOW_VOLTAGE_MIN_V);
-    f.grid = (grid_charge || f.bypass || grid_support) && d->grid_v > FLOW_VOLTAGE_MIN_V;
-    f.load = d->load_w >= FLOW_POWER_MIN_W || (f.bypass && d->out_v > FLOW_VOLTAGE_MIN_V);
-    bool bms = settings_get()->devices[index].jk[0] && jk_fresh(d, now);
-    if (bms) {
-        bool chg = battery_is_charging(d);
-        bool dis = battery_is_discharging(d);
-        f.inv_to_batt = chg;
-        f.batt_to_inv = dis && !chg;
-        f.batt = chg ? "Charging" : dis ? "Discharging" : "Idle";
-    } else {
-        f.batt = settings_get()->devices[index].jk[0] ? "BMS stale" : "No BMS";
-    }
-    if (code == 0 && !f.load) f.load_from = "No load (standby)";
-    else if (f.bypass) f.load_from = f.pv && code != 11 ? "Grid bypass, with solar charging" : "Grid (bypass)";
-    else if (code == 1) f.load_from = f.pv && f.grid ? "Solar and grid" : (f.pv ? "Solar" : "Grid");
-    else if (code == 2) f.load_from = "Battery";
-    else if (code == 12) f.load_from = f.pv ? "Solar and battery" : "Battery";
-    else if (f.load) f.load_from = "Inverter";
-    else f.load_from = "No load";
-
-    if (code == 0) strncpy(f.story, "The inverter is in standby. Nothing is feeding a load.", sizeof(f.story) - 1);
-    else if (code == 2) snprintf(f.story, sizeof(f.story), "The battery is feeding the %d W load.", (int)lroundf(d->load_w));
-    else if (code == 5) strncpy(f.story, f.load ? "Solar is charging the battery and feeding the load." : "The inverter is charging the battery. The load is idle.", sizeof(f.story) - 1);
-    else if (f.load && strstr(f.load_from, " and ")) {
-        /* "Solar and battery" / "Solar and grid" take "are", not "is" */
-        snprintf(f.story, sizeof(f.story), "%s are feeding the load.", f.load_from);
-    } else snprintf(f.story, sizeof(f.story), "%s is feeding the load.", f.load ? f.load_from : model_status_text(code));
-    if (st == DEV_VIEW_STALE) {
-        char tmp[160];
-        snprintf(tmp, sizeof(tmp), "Last good reading: %.120s", f.story);
-        strncpy(f.story, tmp, sizeof(f.story) - 1);
-    }
-    return f;
-}
+/* flows_for() lives in logic.c — see logic.h. */
 
 lv_obj_t *icon_box(lv_obj_t *orb)
 {
@@ -295,7 +244,7 @@ void update_flow(void)
     device_live_t snap = *live;
     model_unlock();
     device_view_state_t st = model_view_state(g_ui.selected, now);
-    flow_info_t f = flows_for(g_ui.selected, st, &snap, now);
+    flow_info_t f = flows_for(settings_get()->devices[g_ui.selected].jk[0] != '\0', st, &snap, now);
 
     set_text_if(flow_state.story, f.story);
     uint32_t banner = st == DEV_VIEW_LIVE ? COL_OK : st == DEV_VIEW_STALE ? COL_WARN : COL_BAD;

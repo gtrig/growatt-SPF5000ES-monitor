@@ -6,14 +6,7 @@
 #include "settings.h"
 #include "lvgl.h"
 
-typedef struct {
-    bool pv, grid, batt_to_inv, inv_to_batt, load, bypass;
-    const char *load_from;
-    const char *batt;
-    char story[128];
-} flow_info_t;
-
-flow_info_t flows_for(int index, device_view_state_t st, const device_live_t *d, uint32_t now);
+/* flow_info_t and flows_for() live in logic.h. */
 void build_overview(void);
 void update_flow(void);
 void place_flow_nodes(void);

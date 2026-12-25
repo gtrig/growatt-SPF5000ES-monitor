@@ -179,71 +179,7 @@ void build_battery(void)
     }
 }
 
-typedef struct {
-    cmd_id_t id;
-    const char *leaf;
-    const char *word;
-    const char *title;
-    bool uses_jk;
-    bool strong;
-} cmd_def_t;
-
-static const cmd_def_t cmd_defs[] = {
-    { CMD_START, "polling", "start", "Start polling?", false, false },
-    { CMD_STOP, "polling", "stop", "Stop polling?", false, false },
-    { CMD_NOW, "poll", "now", "Poll now?", false, false },
-    { CMD_ON, "toggle", "on", "Turn output on?", false, true },
-    { CMD_OFF, "toggle", "off", "Turn output off?", false, true },
-    { CMD_RESET, "reset", "reset", "Reboot inverter ESP?", false, true },
-    { CMD_PRIO_SBU, "output", "sbu", "Set priority to SBU?", false, false },
-    { CMD_PRIO_SOLAR, "output", "solar", "Set priority to solar first?", false, false },
-    { CMD_PRIO_UTILITY, "output", "utility", "Set priority to utility first?", false, false },
-    { CMD_PRIO_SUB, "output", "sub", "Set priority to SUB?", false, false },
-    { CMD_CHG_ON, "charging", "on", "Turn charge on?", true, false },
-    { CMD_CHG_OFF, "charging", "off", "Turn charge off?", true, false },
-    { CMD_DIS_ON, "discharging", "on", "Turn discharge on?", true, false },
-    { CMD_DIS_OFF, "discharging", "off", "Turn discharge off?", true, true },
-    { CMD_EMG_ON, "emergency", "on", "Turn emergency mode on?", true, true },
-    { CMD_EMG_OFF, "emergency", "off", "Turn emergency mode off?", true, false },
-};
-
-static const cmd_def_t *cmd_def(cmd_id_t cmd)
-{
-    for (size_t i = 0; i < sizeof(cmd_defs) / sizeof(cmd_defs[0]); i++) {
-        if (cmd_defs[i].id == cmd) return &cmd_defs[i];
-    }
-    return NULL;
-}
-
-bool cmd_uses_jk(cmd_id_t cmd)
-{
-    const cmd_def_t *def = cmd_def(cmd);
-    return def && def->uses_jk;
-}
-
-bool cmd_is_strong(cmd_id_t cmd)
-{
-    const cmd_def_t *def = cmd_def(cmd);
-    return def && def->strong;
-}
-
-const char *cmd_leaf(cmd_id_t cmd)
-{
-    const cmd_def_t *def = cmd_def(cmd);
-    return def ? def->leaf : "reset";
-}
-
-const char *cmd_word(cmd_id_t cmd)
-{
-    const cmd_def_t *def = cmd_def(cmd);
-    return def ? def->word : "reset";
-}
-
-const char *cmd_title(cmd_id_t cmd)
-{
-    const cmd_def_t *def = cmd_def(cmd);
-    return def ? def->title : "Reboot inverter ESP?";
-}
+/* cmd_* helpers and the cmd_defs table live in logic.c — see logic.h. */
 
 void ask_cmd_id(cmd_id_t cmd)
 {

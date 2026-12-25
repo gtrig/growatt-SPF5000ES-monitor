@@ -76,11 +76,6 @@ uint32_t state_color(device_view_state_t st)
     }
 }
 
-bool jk_fresh(const device_live_t *d, uint32_t now)
-{
-    return d->jk_seen && (now - d->jk_ms) <= JK_FRESH_MS;
-}
-
 void fmt_watts(char *buf, size_t n, bool valid, float w)
 {
     if (!valid) snprintf(buf, n, "-");
@@ -121,19 +116,4 @@ void set_border_if(lv_obj_t *obj, uint32_t *cached, uint32_t color)
     *cached = color;
 }
 
-/* Derive charging/discharging from the battery current sign (positive =
- * charging, negative = discharging), falling back to the MOSFET flags
- * when the current is near zero. The flags alone can conflict (e.g.
- * a -4.1 A reading while the charge MOSFET flag is ON) and report CHG
- * while the battery is actually discharging. */
-bool battery_is_charging(const device_live_t *d)
-{
-    if (fabsf(d->batt_a) > BATTERY_CURRENT_THRESHOLD_A) return d->batt_a > 0.0f;
-    return d->charging;
-}
-
-bool battery_is_discharging(const device_live_t *d)
-{
-    if (fabsf(d->batt_a) > BATTERY_CURRENT_THRESHOLD_A) return d->batt_a < 0.0f;
-    return d->discharging;
-}
+/* battery_is_* / jk_fresh live in logic.c — see logic.h. */

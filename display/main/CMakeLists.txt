@@ -5,6 +5,7 @@ idf_component_register(
         "wifi_app.c"
         "mqtt_mon.c"
         "model.c"
+        "logic.c"
         "ui.c"
         "ui_common.c"
         "ui_state.c"
