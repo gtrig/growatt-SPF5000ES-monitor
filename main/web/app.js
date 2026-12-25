@@ -1204,8 +1204,10 @@ function renderAll(){
   renderDiag();
 }
 
+let versionLoaded = false;
+
 async function pollAll(){
-  if (pollBusy || settingsBusy) return;
+  if (document.hidden || pollBusy || settingsBusy) return;
   pollBusy = true;
   try {
     const s = await fetchJson('/status.json');
@@ -1225,9 +1227,12 @@ async function pollAll(){
       if (wifi) state.wifi = wifi;
     }
     if ($('wifi-scan-results')) await renderWifiScan();
-    const ver = await fetchJson('/version');
-    if (ver && ver.ui) document.querySelectorAll('.fw-version').forEach(el => { el.textContent = ver.ui; });
-    if ($('diag-version') && ver) setText('diag-version', (ver.ui || ver.version) + ' · ' + ver.partition);
+    if (!versionLoaded) {
+      const ver = await fetchJson('/version');
+      if (ver && ver.ui) document.querySelectorAll('.fw-version').forEach(el => { el.textContent = ver.ui; });
+      if ($('diag-version') && ver) setText('diag-version', (ver.ui || ver.version) + ' · ' + ver.partition);
+      if (ver) versionLoaded = true;
+    }
     if ($('jk-scan-devices')) await renderScan();
     renderAll();
   } finally {
@@ -1461,5 +1466,6 @@ if ($('jk-config-form')) {
 markNav();
 ensurePin();
 pollAll();
-setInterval(pollAll, 2000);
+setInterval(pollAll, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAll(); });
 window.addEventListener('resize', () => { if ($('flow-card')) renderFlow(); });
