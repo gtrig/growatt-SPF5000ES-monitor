@@ -182,7 +182,7 @@ void model_enqueue_topic(const char *topic, int topic_len, const char *payload, 
 {
     if (!topic || !payload || topic_len <= 0 || payload_len <= 0) return;
     if (s_queue_lock == NULL) return;
-    xSemaphoreTake(s_queue_lock, 0);
+    if (xSemaphoreTake(s_queue_lock, 0) != pdTRUE) return; /* contended: drop, keep callback non-blocking */
     if (s_queue_count >= MODEL_QUEUE_DEPTH) {
         xSemaphoreGive(s_queue_lock);
         return; /* full: drop new message, keep callback non-blocking */
@@ -199,7 +199,7 @@ void model_enqueue_topic(const char *topic, int topic_len, const char *payload, 
 static bool model_dequeue(model_msg_t *out)
 {
     if (!out || s_queue_lock == NULL) return false;
-    xSemaphoreTake(s_queue_lock, 0);
+    if (xSemaphoreTake(s_queue_lock, 0) != pdTRUE) return false;
     if (s_queue_count == 0) {
         xSemaphoreGive(s_queue_lock);
         return false;
@@ -213,9 +213,11 @@ static bool model_dequeue(model_msg_t *out)
 
 static void model_apply_topic(const char *topic, int topic_len, const char *payload, int payload_len)
 {
-    /* Build a NUL-terminated copy for the string helpers below. */
-    char topic_buf[160];
-    char payload_buf[6144];
+    /* Build a NUL-terminated copy for the string helpers below. Static
+     * buffers (not stack): the worker task's 4 KB stack cannot hold both
+     * the queue entry and a 6 KB payload buffer at once. */
+    static char topic_buf[160];
+    static char payload_buf[6144];
     if (topic_len >= (int)sizeof(topic_buf) || payload_len >= (int)sizeof(payload_buf)) return;
     memcpy(topic_buf, topic, (size_t)topic_len);
     topic_buf[topic_len] = '\0';
@@ -258,7 +260,7 @@ static void model_apply_topic(const char *topic, int topic_len, const char *payl
 
 void model_process_queue(void)
 {
-    model_msg_t msg;
+    static model_msg_t msg;
     while (model_dequeue(&msg)) {
         model_apply_topic(msg.topic, msg.topic_len, msg.payload, msg.payload_len);
     }

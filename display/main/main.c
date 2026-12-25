@@ -72,6 +72,6 @@ void app_main(void)
     }
 
     wifi_app_start();
-    xTaskCreate(net_task, "net", 4096, NULL, 5, NULL);
+    xTaskCreate(net_task, "net", 16384, NULL, 5, NULL);
     ESP_LOGI(TAG, "LCD monitor ready");
 }
