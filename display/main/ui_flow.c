@@ -132,13 +132,15 @@ lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
     style_screen(node);
     lv_obj_set_style_bg_opa(node, LV_OPA_TRANSP, 0);
     lv_obj_set_size(node, width, height);
-    lv_obj_set_flex_flow(node, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(node, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(node, 2, 0);
+    /* No flex: the orb is positioned absolutely so its centre is fixed and
+     * independent of label text heights (a flex reflow used to move the orb
+     * while the cached line endpoints stayed put). */
     lv_obj_remove_flag(node, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(node, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    int orb_w = idx == 2 ? 52 : 42;
     flow_state.orb[idx] = lv_obj_create(node);
-    lv_obj_set_size(flow_state.orb[idx], idx == 2 ? 52 : 42, idx == 2 ? 52 : 42);
+    lv_obj_set_pos(flow_state.orb[idx], (width - orb_w) / 2, 4);
+    lv_obj_set_size(flow_state.orb[idx], orb_w, orb_w);
     lv_obj_set_style_radius(flow_state.orb[idx], LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(flow_state.orb[idx], lv_color_hex(COL_CARD2), 0);
     lv_obj_set_style_bg_opa(flow_state.orb[idx], LV_OPA_COVER, 0);
@@ -148,11 +150,19 @@ lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
     lv_obj_remove_flag(flow_state.orb[idx], LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(flow_state.orb[idx], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     add_flow_icon(idx);
+    /* Stack the labels below the orb at fixed offsets (line heights are
+     * constant), so the orb centre does not depend on label text. */
+    int caption_y = 4 + orb_w + 4;
     lv_obj_t *caption = label(node, name, &lv_font_montserrat_12, COL_MUTED);
+    lv_obj_set_pos(caption, 2, caption_y);
     fit_label(caption, width - 4);
+    int watts_y = caption_y + lv_font_get_line_height(&lv_font_montserrat_12) + 2;
     flow_state.watts[idx] = label(node, "-", &lv_font_montserrat_16, COL_TEXT);
+    lv_obj_set_pos(flow_state.watts[idx], 2, watts_y);
     fit_label(flow_state.watts[idx], width - 4);
+    int nsub_y = watts_y + lv_font_get_line_height(&lv_font_montserrat_16) + 2;
     flow_state.nsub[idx] = label(node, "", &lv_font_montserrat_12, COL_MUTED);
+    lv_obj_set_pos(flow_state.nsub[idx], 2, nsub_y);
     fit_label(flow_state.nsub[idx], width - 4);
     flow_state.node[idx] = node;
     return node;
