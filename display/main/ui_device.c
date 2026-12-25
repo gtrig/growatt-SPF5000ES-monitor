@@ -354,7 +354,10 @@ void refresh_device(void)
     device_view_state_t st = model_view_state(g_ui.selected, now);
     if (device_state.badge) {
         set_text_if(device_state.badge, state_label(st));
-        lv_obj_set_style_text_color(device_state.badge, lv_color_hex(state_color(st)), 0);
+        if (device_state.badge_color != state_color(st)) {
+            device_state.badge_color = state_color(st);
+            lv_obj_set_style_text_color(device_state.badge, lv_color_hex(state_color(st)), 0);
+        }
     }
     if (g_ui.tab == TAB_OVERVIEW) update_flow();
     if (g_ui.tab == TAB_INVERTER && device_state.inv_out) {

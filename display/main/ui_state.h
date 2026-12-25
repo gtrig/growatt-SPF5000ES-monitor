@@ -71,6 +71,7 @@ extern home_state_t home_state;
 typedef struct {
     lv_obj_t *title;
     lv_obj_t *badge;
+    uint32_t badge_color; /* cached badge text colour, 0 = uninitialized */
     lv_obj_t *body;
     lv_obj_t *inv_out;
     lv_obj_t *inv_load;

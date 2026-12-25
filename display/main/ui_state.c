@@ -11,6 +11,7 @@ void clear_ptrs(void)
     g_ui.wifi_pill = g_ui.mqtt_pill = g_ui.clock = NULL;
 
     device_state.title = device_state.badge = device_state.body = NULL;
+    device_state.badge_color = 0;
     device_state.inv_out = device_state.inv_load = device_state.inv_prio = device_state.inv_chg = NULL;
     device_state.inv_energy = device_state.inv_temp = device_state.inv_heat = device_state.inv_mqtt = device_state.inv_err = NULL;
     for (int i = 0; i < 4; i++) device_state.prio_btn[i] = NULL;

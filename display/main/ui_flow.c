@@ -201,6 +201,8 @@ void set_line(int i, int x1, int y1, int x2, int y2, bool active, uint32_t color
         flow_state.pts[i][0].y = y1;
         flow_state.pts[i][1].x = x2;
         flow_state.pts[i][1].y = y2;
+        /* Restart the dot animation on the new line instead of jumping mid-way. */
+        flow_state.dot_t[i] = 0;
         lv_line_set_points(flow_state.line[i], flow_state.pts[i], 2);
         lv_obj_set_pos(flow_state.line[i], 0, 0);
     }
@@ -344,7 +346,10 @@ void update_flow(void)
         bool show = active[i] && moving;
         bool hidden = lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         if (show) {
-            if (hidden) lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
+            if (hidden) {
+                lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
+                flow_state.dot_t[i] = 0;
+            }
             if (flow_state.dot_color[i] != colors[i]) {
                 flow_state.dot_color[i] = colors[i];
                 lv_obj_set_style_bg_color(flow_state.dot[i], lv_color_hex(colors[i]), 0);
