@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<!-- ESPGrowatt — INVERTER STATE MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
+     Updated: 2026-12-25
+     Status: DESIGN ONLY. Do not replace main/web_ui.c, main/web/app.css, or
+     main/web/app.js. Open this file in any browser. No backend.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark only">
+<title>ESPGrowatt — Inverter state mockup (approval gate)</title>
+<style>
+:root{--bg:#0b0f14;--bg2:#121a22;--card:#161e28;--card2:#1c2634;--border:#33404e;--text:#e6eef2;--muted:#93a5b1;--accent:#ffcc00;--ok:#4caf50;--bad:#f44336;--warn:#ff9800;--pv:#ffb74d;--out:#4caf50;--batt:#00d2aa;--grid:#2196f3;--temp:#ff7043;--radius:12px;--gap:16px}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:16px;line-height:1.5;padding-bottom:24px}
+a{color:var(--accent);text-decoration:none}
+h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{font-size:1.05rem}
+.header{position:sticky;top:0;z-index:10;background:var(--bg2);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.header .logo{font-weight:700;color:var(--accent)}
+.header .device-id{color:var(--text);font-weight:600}
+.header .device-id:empty{display:none}
+.header nav{display:flex;gap:6px;flex-wrap:wrap}
+.header nav a{padding:8px 10px;border-radius:6px;min-height:44px;display:inline-flex;align-items:center}
+.header nav a:hover,.header nav a[aria-current="page"]{background:var(--card);color:var(--text)}
+.badge{border:1px solid var(--muted);color:var(--muted);border-radius:999px;padding:2px 10px;font-size:.75rem;font-weight:700}
+.badge.ok{border-color:var(--ok);color:var(--ok)}
+.badge.bad{border-color:var(--bad);color:var(--bad)}
+.badge.warn{border-color:var(--warn);color:var(--warn)}
+.container{max-width:1200px;margin:0 auto;padding:0 16px}
+.grid{display:grid;gap:var(--gap);grid-template-columns:1fr}
+@media(min-width:640px){.grid.metrics{grid-template-columns:repeat(2,1fr)} .grid.two{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:1280px){.grid.metrics{grid-template-columns:repeat(4,1fr)}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:16px 0}
+.banner.online{border-color:var(--ok)} .banner.offline{border-color:var(--bad)} .banner.stale{border-color:var(--warn)}
+.banner .dot{width:12px;height:12px;border-radius:50%;background:var(--bad);flex:0 0 auto}
+.banner .dot.online{background:var(--ok)} .banner .dot.stale{background:var(--warn)}
+.banner .pill{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--bg)}
+.banner .error{flex:1 1 100%;color:var(--bad);font-size:.9rem}
+.metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.metric .value{font-size:2rem;font-weight:700} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted)}
+.metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
+.metric.is-empty .value{color:var(--muted);font-size:1.35rem}
+.bms-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px}
+.bms-cell{border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--card2)}
+.bms-cell .n{display:block;color:var(--muted);font-size:.75rem}
+.bms-cell .v{font-weight:700;font-variant-numeric:tabular-nums}
+.bms-cell.min{border-color:var(--warn)} .bms-cell.max{border-color:var(--ok)}
+.batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)} .batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round} .batt-gauge .track{stroke:var(--card2)} .batt-gauge .fill{stroke:var(--batt)} .batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
+.status-badge{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--card2);font-weight:700;max-width:100%;white-space:normal;line-height:1.3}
+.status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)} .status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)} .status-badge.info{background:rgba(33,150,243,.15);color:#64b5f6} .status-badge.warn{background:rgba(255,152,0,.15);color:var(--warn)}
+.muted{color:var(--muted)} .small{font-size:.85em} .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--border);padding:16px;margin-top:24px}
+footer .footer-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0;flex-wrap:wrap}
+footer .footer-version{margin-left:auto;white-space:nowrap}
+
+.mock-note{border:1px solid var(--accent);background:rgba(255,204,0,.08);border-radius:var(--radius);padding:12px 16px;margin:16px 0 0}
+.mock-note strong{color:var(--accent)}
+.mock-bar{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:16px 0}
+.mock-bar h2{margin:0 0 8px;font-size:1.05rem}
+.mock-group{margin-top:10px}
+.mock-group .label{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:8px 12px;border:1px solid var(--border);background:var(--card2);color:var(--text);border-radius:8px;cursor:pointer;font:inherit;font-weight:600;font-size:.9rem}
+.chip:hover{background:#222d3a}
+.chip[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:rgba(255,204,0,.1)}
+.chip.scene[aria-pressed="true"]{border-color:var(--ok);color:var(--ok);background:rgba(76,175,80,.12)}
+.chip.alert[aria-pressed="true"]{border-color:var(--bad);color:var(--bad);background:rgba(244,67,54,.12)}
+.chip.warnish[aria-pressed="true"]{border-color:var(--warn);color:var(--warn);background:rgba(255,152,0,.12)}
+
+.flow-card{margin:0 0 16px;overflow:hidden}
+.flow-head{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between}
+.flow-kicker{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.flow-head h2{margin:2px 0 0;font-size:1.25rem;line-height:1.25}
+.flow-story{margin:10px 0 0;font-size:1.05rem;font-weight:650;line-height:1.4}
+.flow-answers{display:grid;gap:8px;grid-template-columns:1fr;margin:12px 0 4px}
+@media(max-width:719px){
+  .flow-answer{padding:8px 10px}
+  .flow-answer .k{font-size:.68rem}
+}
+@media(min-width:720px){.flow-answers{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.flow-answer{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}
+.flow-answer .k{display:block;font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.flow-answer .v{font-weight:700;overflow-wrap:anywhere}
+.flow-stage{margin-top:8px;padding:8px 0 4px;background:
+  radial-gradient(ellipse at 50% 46%, rgba(255,204,0,.07), transparent 42%),
+  radial-gradient(ellipse at 50% 100%, rgba(0,210,170,.05), transparent 40%);
+  border-radius:12px}
+.flow-map{position:relative;max-width:760px;margin:0 auto}
+.flow-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:0}
+.flow-svg path.track{fill:none;stroke:#243140;stroke-width:2.5;stroke-linecap:round}
+.flow-svg path.glow{fill:none;stroke-width:14;stroke-linecap:round;opacity:.28}
+.flow-svg path.live{fill:none;stroke-width:4;stroke-linecap:round}
+.flow-svg path.live.flowing{stroke-dasharray:7 11;animation:flowdash 0.85s linear infinite}
+.flow-svg .dotflow{filter:drop-shadow(0 0 4px currentColor)}
+@keyframes flowdash{to{stroke-dashoffset:-36}}
+@media (prefers-reduced-motion:reduce){
+  .flow-svg path.live.flowing{animation:none;stroke-dasharray:none}
+  .flow-svg .dotflow{display:none}
+}
+.flow-nodes{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);grid-template-areas:
+  ". solar ."
+  "grid inv load"
+  ". batt .";
+  gap:36px 8px;align-items:start;justify-items:center;padding:10px 2px 8px}
+@media(min-width:800px){
+  .flow-nodes{gap:36px 32px;padding:16px 8px 10px}
+}
+.flow-node{width:100%;max-width:148px;text-align:center;min-width:0}
+.n-solar{grid-area:solar} .n-grid{grid-area:grid} .n-inv{grid-area:inv} .n-batt{grid-area:batt} .n-load{grid-area:load}
+.orb{width:72px;height:72px;margin:0 auto 8px;border-radius:50%;display:grid;place-items:center;background:var(--card2);border:2px solid var(--border);position:relative;color:var(--muted)}
+@media(min-width:800px){.orb{width:88px;height:88px}}
+.orb svg.icon{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:800px){.orb svg.icon{width:36px;height:36px}}
+.orb .soc{position:absolute;inset:-5px;width:calc(100% + 10px);height:calc(100% + 10px);transform:rotate(-90deg)}
+.orb .soc circle{fill:none;stroke-width:4;stroke-linecap:round}
+.orb .soc .track{stroke:#2a3644}
+.orb .soc .fill{stroke:var(--batt)}
+.flow-node .name{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.flow-node .watts{font-size:1.2rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
+.flow-node .sub{font-size:.78rem;color:var(--muted);overflow-wrap:anywhere}
+.flow-node.idle{opacity:.55}
+.flow-node.idle .orb{box-shadow:none}
+.flow-node.active.pv .orb{border-color:var(--pv);color:var(--pv);box-shadow:0 0 0 6px rgba(255,183,77,.14),0 0 26px rgba(255,183,77,.34)}
+.flow-node.active.gridn .orb{border-color:var(--grid);color:var(--grid);box-shadow:0 0 0 6px rgba(33,150,243,.14),0 0 26px rgba(33,150,243,.34)}
+.flow-node.active.battn .orb{border-color:var(--batt);color:var(--batt);box-shadow:0 0 0 6px rgba(0,210,170,.14),0 0 26px rgba(0,210,170,.34)}
+.flow-node.active.loadn .orb{border-color:var(--out);color:var(--out);box-shadow:0 0 0 6px rgba(76,175,80,.14),0 0 26px rgba(76,175,80,.34)}
+.flow-node.active.pv .watts{color:var(--pv)}
+.flow-node.active.gridn .watts{color:#64b5f6}
+.flow-node.active.battn .watts{color:var(--batt)}
+.flow-node.active.loadn .watts{color:#81c784}
+.flow-node.hub{max-width:176px}
+.n-grid .orb,.n-load .orb{margin-top:9px}
+.flow-node.hub .orb{width:90px;height:90px;border-color:var(--accent);color:var(--accent);background:#1a2230;box-shadow:0 0 0 8px rgba(255,204,0,.12),0 0 32px rgba(255,204,0,.22)}
+@media(min-width:800px){
+  .n-grid .orb,.n-load .orb{margin-top:10px}
+  .flow-node.hub .orb{width:108px;height:108px}
+}
+.flow-node.hub .watts{font-size:.95rem;font-weight:800;line-height:1.2;color:var(--text)}
+.flow-node.hub.fault .orb{border-color:var(--bad);color:var(--bad);box-shadow:0 0 0 8px rgba(244,67,54,.14),0 0 28px rgba(244,67,54,.28)}
+.flow-node.hub.stale .orb{border-color:var(--warn);color:var(--warn);box-shadow:0 0 0 8px rgba(255,152,0,.14)}
+.flow-node.hub.offline .orb{border-color:var(--border);color:var(--muted);box-shadow:none}
+.bypass-pill{display:none;position:absolute;top:-8px;right:-16px;padding:2px 7px;border-radius:999px;background:#102033;border:1px solid var(--grid);color:#90caf9;font-size:.68rem;font-weight:800;letter-spacing:.04em;line-height:1.3;white-space:nowrap}
+.bypass-pill.on{display:inline-block}
+.flow-picker{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:12px}
+.flow-picker label{flex:1 1 260px;min-width:0;margin:0}
+.flow-picker select{width:100%;padding:8px 10px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;min-height:44px;font:inherit}
+.flow-picker .chip{flex:0 0 auto;white-space:nowrap}
+.flow-legend{display:flex;flex-wrap:wrap;gap:10px 16px;margin-top:10px;color:var(--muted);font-size:.8rem}
+.flow-legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:#2c3946}
+.flow-legend .on i{background:var(--accent)}
+.flow-stale{margin:8px 0 0}
+.metric .value{overflow-wrap:anywhere}
+.card.metric{min-width:0}
+</style>
+</head>
+<body>
+<header class="header">
+  <a class="logo" href="#top">ESPGrowatt</a>
+  <span class="device-id" id="device-id">· Γιώργης</span>
+  <span class="badge ok" id="live-badge">ONLINE</span>
+  <nav>
+    <a href="#top" aria-current="page">Dashboard</a>
+    <a href="#metrics">Metrics</a>
+    <a href="#dash-bms">JK-BMS</a>
+  </nav>
+</header>
+
+<div class="container" id="top">
+  <div class="mock-note">
+    <strong>Design mockup — not live firmware.</strong>
+    This page previews an inverter-state visual for the dashboard.
+    Implementation waits for approval. No device is contacted from this file,
+    and no firmware, live UI, or inverter settings are changed.
+  </div>
+
+  <div class="mock-bar" id="switcher">
+    <h2>Preview switcher</h2>
+    <p class="muted small" style="margin:0">Reviewer control only. Live firmware would not show these buttons.</p>
+    <div class="mock-group">
+      <div class="label">Live scenes from the two devices</div>
+      <div class="chip-row" id="scene-chips"></div>
+    </div>
+    <div class="mock-group">
+      <div class="label">Growatt status 0–12</div>
+      <div class="chip-row" id="status-chips"></div>
+    </div>
+    <div class="mock-group">
+      <div class="label">Special cases</div>
+      <div class="chip-row" id="special-chips"></div>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="banner online" id="banner">
+    <span class="dot online" id="banner-dot"></span>
+    <strong id="banner-title">Battery Discharging · Inverter online</strong>
+    <span class="pill">Last good read <b id="stat-last-poll">8 s ago</b></span>
+    <span class="pill">Successful reads <b id="stat-polls">4860</b></span>
+    <span class="pill">Failed reads <b id="stat-failures">0</b></span>
+    <span class="pill">Wi-Fi <b id="wifi-mode">STA</b></span>
+    <span class="error" id="banner-error"></span>
+  </div>
+</div>
+
+<section class="container">
+  <h1>Dashboard</h1>
+  <p class="muted" id="metrics-note"></p>
+
+  <div class="card flow-card" id="flow-card">
+    <div class="flow-head">
+      <div>
+        <div class="flow-kicker">Inverter power flow</div>
+        <h2 id="flow-title">Battery Discharging</h2>
+      </div>
+      <span class="status-badge ok" id="flow-badge">Running</span>
+    </div>
+    <div class="flow-picker">
+      <button type="button" class="chip" id="state-prev">Previous state</button>
+      <label>Preview state
+        <select id="state-select" aria-label="Preview state"></select>
+      </label>
+      <button type="button" class="chip" id="state-next">Next state</button>
+    </div>
+    <p class="muted small" style="margin:6px 0 0">Preview only. Choose a state to see how the diagram changes.</p>
+    <p class="flow-story" id="flow-story">Battery is feeding the load.</p>
+    <div class="flow-answers">
+      <div class="flow-answer"><span class="k">What the inverter is doing</span><span class="v" id="ans-doing">—</span></div>
+      <div class="flow-answer"><span class="k">What is feeding the load</span><span class="v" id="ans-load">—</span></div>
+      <div class="flow-answer"><span class="k">Battery</span><span class="v" id="ans-batt">—</span></div>
+    </div>
+
+    <div class="flow-stage">
+      <div class="flow-map" id="flow-map">
+        <svg class="flow-svg" id="flow-svg" aria-hidden="true"></svg>
+        <div class="flow-nodes">
+          <div class="flow-node n-solar" id="node-solar">
+            <div class="orb" id="orb-solar">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+            </div>
+            <div class="name">Solar</div>
+            <div class="watts" id="n-pv-w">—</div>
+            <div class="sub" id="n-pv-hint">Idle</div>
+          </div>
+          <div class="flow-node n-grid" id="node-grid">
+            <div class="orb" id="orb-grid">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M7 8l5-3 5 3M6 13l6-3 6 3M5 18l7-3 7 3"></path></svg>
+            </div>
+            <div class="name">Grid</div>
+            <div class="watts" id="n-grid-w">—</div>
+            <div class="sub" id="n-grid-hint">Idle</div>
+          </div>
+          <div class="flow-node hub n-inv" id="node-inv">
+            <div class="orb" id="orb-inv">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg>
+              <span class="bypass-pill" id="bypass-pill">BYPASS</span>
+            </div>
+            <div class="hub-copy">
+              <div class="name">Inverter</div>
+              <div class="watts" id="n-inv">—</div>
+              <div class="sub" id="n-inv-hint">—</div>
+            </div>
+          </div>
+          <div class="flow-node n-load" id="node-load">
+            <div class="orb" id="orb-load">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg>
+            </div>
+            <div class="name">Load</div>
+            <div class="watts" id="n-load-w">—</div>
+            <div class="sub" id="n-load-hint">Idle</div>
+          </div>
+          <div class="flow-node n-batt" id="node-batt">
+            <div class="orb" id="orb-batt">
+              <svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg>
+            </div>
+            <div class="name">Battery</div>
+            <div class="watts" id="n-batt-w">—</div>
+            <div class="sub" id="n-batt-hint">Idle</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="flow-legend">
+      <span class="on"><i></i>Moving dots = power flowing on that path</span>
+      <span><i></i>Dim line = idle path</span>
+      <span>Blue load path = grid bypass</span>
+    </div>
+    <p class="muted small flow-stale" id="flow-note"></p>
+  </div>
+
+  <div class="grid metrics" id="metrics">
+    <div class="card metric"><div class="label">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
+    <div class="card metric metric-pv"><div class="label">Solar</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-pv-w">—</span> W · <span id="m-pv-a">—</span> A</div></div>
+    <div class="card metric metric-out"><div class="label">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz · <span id="m-out-w">—</span> W · load <span id="m-load-pct">—</span>%</div></div>
+    <div class="card metric metric-out"><div class="label">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub">Load <span id="m-cons-pct">—</span>% · <span id="m-cons-a">—</span> A</div></div>
+    <div class="card metric metric-batt"><div class="label">Battery</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">SOC <span id="m-soc">—</span>% · <span id="m-batt-type">—</span></div>
+      <svg class="batt-gauge" viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="42"></circle><circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle><text class="txt" x="55" y="55" text-anchor="middle" dominant-baseline="middle" id="batt-gauge-text">—</text></svg></div>
+    <div class="card metric metric-grid"><div class="label">Grid</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-grid-f">—</span> Hz · AC charge <span id="m-ac-w">—</span> W</div></div>
+    <div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
+    <div class="card metric"><div class="label">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Charge: <span id="m-charge-config">—</span></div></div>
+  </div>
+</section>
+
+<section class="container" id="dash-bms">
+  <h2>JK-BMS <a class="small" href="#dash-bms">Open JK-BMS</a></h2>
+  <p class="muted" id="dash-bms-note">Waiting for BMS data.</p>
+  <div class="grid metrics">
+    <div class="card metric metric-batt"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
+    <div class="card metric metric-batt"><div class="label">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub">Remaining <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> cells</div></div>
+    <div class="card metric metric-batt"><div class="label">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
+    <div class="card metric metric-batt"><div class="label">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
+    <div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
+    <div class="card metric metric-temp"><div class="label">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · charge <span id="dash-bms-charge">—</span> · discharge <span id="dash-bms-discharge">—</span></div></div>
+    <div class="card metric"><div class="label">BMS errors</div><div class="value"><span id="dash-bms-errors">—</span></div><div class="sub">Updated <span id="dash-bms-age">—</span></div></div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div class="label muted">Cell voltages</div>
+    <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
+  </div>
+</section>
+
+<footer class="container">
+  <p class="footer-row">
+    <span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1 · Mockup, not live firmware.</span>
+    <span class="footer-version">Version <span class="fw-version">1.0.16</span></span>
+  </p>
+</footer>
+
+<script>
+const STATUS_TEXT = ['Standby','PV & Grid Supporting Loads','Battery Discharging','Fault','Flash','PV Charging','Grid Charging','PV & Grid Charging','PV & Grid Charging + Bypass','PV Charging + Bypass','Grid Charging + Bypass','Bypass','PV Charging + Discharge'];
+const OUTPUT_CFG = ['Solar battery utility (SBU)','Solar first','Utility first','Solar utility battery (SUB)'];
+const CHARGE_CFG = ['Solar first','Solar and utility','Only solar'];
+const BATT_TYPE = ['AGM','Flooded','User-Defined','Lithium','User-Defined 2'];
+const FLOW_W = 15;
+const COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3'};
+const SOC_CIRC = 2 * Math.PI * 38;
+
+const BMS_GIORGIS = {
+  online:true, name:'JK_PB2A16S15P', mac:'C8:47:80:11:78:FE', soc:60, cell_count:16,
+  battery_voltage:52.30, battery_current:-8.11, battery_power:-424.3, remaining_capacity_ah:168.1,
+  avg_cell_voltage:3.268, delta_cell_voltage:0.012, mos_temp:18.5, errors:0,
+  charge_mosfet:true, discharge_mosfet:true, last_update_ms:484,
+  cells:[3.268,3.265,3.266,3.271,3.275,3.271,3.270,3.270,3.266,3.266,3.267,3.265,3.270,3.268,3.272,3.271]
+};
+const BMS_MAMA = {
+  online:true, name:'JK_PB2A16S15P', mac:'C8:47:80:11:B6:50', soc:0, cell_count:16,
+  battery_voltage:49.76, battery_current:3.66, battery_power:182.1, remaining_capacity_ah:0.3,
+  avg_cell_voltage:3.110, delta_cell_voltage:0.229, mos_temp:18.4, errors:0,
+  charge_mosfet:true, discharge_mosfet:true, last_update_ms:82,
+  cells:[3.103,3.121,3.142,3.068,3.126,3.126,3.146,2.936,3.166,3.110,3.165,3.085,3.092,3.102,3.137,3.142]
+};
+
+function scene(base){ return Object.assign({
+  mode:'live', polls:120, failures:0, last:'6 s ago', wifi:'STA',
+  pvA:0, outF:50.00, gridF:50.00, consA:0, battType:2, outCfg:0, chgCfg:0,
+  temp:24.0, tempDc:21.0, tempBuck:18.0, fault:0, warn:0, acIn:0, battW:0,
+  error:''
+}, base); }
+
+const SCENES = {
+  giorgis: scene({
+    id:'giorgis', label:'192.168.8.231 · Γιώργης', device:'Γιώργης',
+    status:2, pvV:95.1, pvW:6, pvA:0.1, gridV:238.4, gridF:49.98, acChg:0, acIn:0,
+    battV:52.26, soc:100, battW:386, outV:239.6, outF:50.03, loadW:376, loadPct:11.2, consA:2.4,
+    outCfg:0, chgCfg:1, battType:2, temp:22.6, tempDc:20.2, tempBuck:18.7,
+    polls:4860, bms:BMS_GIORGIS
+  }),
+  mama: scene({
+    id:'mama', label:'192.168.8.232 · Μαμά', device:'Μαμά',
+    status:10, pvV:0.0, pvW:2, pvA:0.0, gridV:237.0, gridF:49.99, acChg:249, acIn:297,
+    battV:49.93, soc:25, battW:-249, outV:237.0, outF:50.01, loadW:19, loadPct:0.3, consA:0.1,
+    outCfg:0, chgCfg:0, battType:2, temp:21.8, tempDc:19.5, tempBuck:15.1,
+    polls:2742, bms:BMS_MAMA
+  }),
+  s0: scene({ id:'s0', status:0, device:'Γιώργης', pvV:12.4, pvW:0, gridV:238.1, acChg:0, acIn:0, battV:52.10, soc:100, battW:0, outV:0, outF:0, loadW:0, loadPct:0, consA:0, chgCfg:1, bms:BMS_GIORGIS }),
+  s1: scene({ id:'s1', status:1, device:'Γιώργης', pvV:186.4, pvW:820, pvA:4.4, gridV:237.6, acChg:0, acIn:410, battV:52.05, soc:92, battW:0, outV:237.8, loadW:1210, loadPct:24.2, consA:5.1, chgCfg:1, bms:BMS_GIORGIS }),
+  s2: scene({ id:'s2', status:2, device:'Γιώργης', pvV:95.1, pvW:6, pvA:0.1, gridV:238.4, acChg:0, acIn:0, battV:52.26, soc:100, battW:386, outV:239.6, loadW:376, loadPct:11.2, consA:2.4, chgCfg:1, bms:BMS_GIORGIS }),
+  s3: scene({ id:'s3', status:3, device:'Γιώργης', pvV:94.0, pvW:0, gridV:237.8, acChg:0, acIn:0, battV:51.90, soc:88, battW:0, outV:0, outF:0, loadW:0, loadPct:0, fault:8, chgCfg:1, error:'', bms:BMS_GIORGIS }),
+  s4: scene({ id:'s4', status:4, device:'Γιώργης', pvV:0, pvW:0, gridV:238.0, acChg:0, acIn:0, battV:52.00, soc:90, battW:0, outV:0, outF:0, loadW:0, loadPct:0, chgCfg:1, bms:BMS_GIORGIS }),
+  s5: scene({ id:'s5', status:5, device:'Μαμά', pvV:168.2, pvW:640, pvA:3.8, gridV:236.8, acChg:0, acIn:0, battV:50.40, soc:28, battW:-610, outV:0, outF:0, loadW:0, loadPct:0, chgCfg:0, bms:BMS_MAMA }),
+  s6: scene({ id:'s6', status:6, device:'Μαμά', pvV:0, pvW:0, gridV:237.2, acChg:720, acIn:760, battV:50.10, soc:26, battW:-700, outV:0, outF:0, loadW:0, loadPct:0, chgCfg:0, bms:BMS_MAMA }),
+  s7: scene({ id:'s7', status:7, device:'Μαμά', pvV:154.0, pvW:410, pvA:2.7, gridV:237.1, acChg:380, acIn:410, battV:50.22, soc:27, battW:-760, outV:0, outF:0, loadW:0, loadPct:0, chgCfg:1, bms:BMS_MAMA }),
+  s8: scene({ id:'s8', status:8, device:'Μαμά', pvV:171.5, pvW:540, pvA:3.1, gridV:237.0, acChg:280, acIn:620, battV:50.05, soc:30, battW:-790, outV:237.0, loadW:310, loadPct:6.2, consA:1.4, chgCfg:1, bms:BMS_MAMA }),
+  s9: scene({ id:'s9', status:9, device:'Μαμά', pvV:162.8, pvW:480, pvA:2.9, gridV:237.4, acChg:0, acIn:210, battV:50.18, soc:31, battW:-450, outV:237.4, loadW:196, loadPct:3.9, consA:0.9, chgCfg:0, bms:BMS_MAMA }),
+  s10: scene({ id:'s10', status:10, device:'Μαμά', pvV:0.0, pvW:2, gridV:237.0, acChg:249, acIn:297, battV:49.93, soc:25, battW:-249, outV:237.0, loadW:19, loadPct:0.3, consA:0.1, chgCfg:0, bms:BMS_MAMA }),
+  s11: scene({ id:'s11', status:11, device:'Μαμά', pvV:0, pvW:0, gridV:236.9, acChg:0, acIn:340, battV:49.80, soc:24, battW:0, outV:236.9, loadW:328, loadPct:6.6, consA:1.4, chgCfg:0, bms:BMS_MAMA }),
+  s12: scene({ id:'s12', status:12, device:'Γιώργης', pvV:178.0, pvW:510, pvA:2.9, gridV:238.0, acChg:0, acIn:0, battV:51.70, soc:84, battW:40, outV:230.4, loadW:540, loadPct:10.8, consA:2.3, chgCfg:1, bms:BMS_GIORGIS }),
+  fault: scene({ id:'fault', status:3, device:'Γιώργης', pvV:88.2, pvW:0, gridV:237.5, acChg:0, acIn:0, battV:51.40, soc:70, battW:0, outV:0, outF:0, loadW:0, loadPct:0, fault:1, chgCfg:1, bms:BMS_GIORGIS }),
+  offline: scene({ id:'offline', mode:'offline', device:'Γιώργης', status:null, polls:0, last:'never', error:'The inverter did not reply. Check the RS-232 cable and that the inverter is switched on.', bms:{online:false, enabled:true} }),
+  stale: scene({ id:'stale', mode:'stale', device:'Γιώργης', status:2, pvV:95.1, pvW:6, pvA:0.1, gridV:238.4, acChg:0, acIn:0, battV:52.26, soc:100, battW:386, outV:239.6, loadW:376, loadPct:11.2, consA:2.4, outCfg:0, chgCfg:1, battType:2, temp:22.6, tempDc:20.2, tempBuck:18.7, polls:4860, failures:3, last:'4 min ago', error:'The inverter did not reply. Check the RS-232 cable and that the inverter is switched on.', bms:BMS_GIORGIS })
+};
+
+const STATUS_IDS = ['s0','s1','s2','s3','s4','s5','s6','s7','s8','s9','s10','s11','s12'];
+const PREVIEW_IDS = ['giorgis','mama'].concat(STATUS_IDS, ['fault','offline','stale']);
+let currentId = 'giorgis';
+
+function $(id){ return document.getElementById(id); }
+function setText(id, val){ const e = $(id); if (e) e.textContent = val; }
+function fmt(v, d){ return Number(v).toFixed(d); }
+function statusText(c){ return c == null ? 'Unknown' : (STATUS_TEXT[c] ?? 'Unknown'); }
+function liveLike(s){ return s.mode === 'live' || s.mode === 'stale'; }
+
+function flowsFor(s){
+  const empty = {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'None', batt:'Idle', doing: statusText(s.status), story:'No inverter data, so power flow is unknown.'};
+  if (!liveLike(s) || s.status == null) {
+    empty.doing = s.mode === 'offline' ? 'No inverter data' : 'Unknown';
+    empty.loadFrom = 'Unknown';
+    empty.batt = 'Unknown';
+    return empty;
+  }
+  if (s.status === 3) {
+    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:'Idle', doing:'Fault — power flow stopped', story:'The inverter is in fault. Power flow is stopped.'};
+  }
+  if (s.status === 4) {
+    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:'Idle', doing:'Flash — firmware update', story:'The inverter is in flash mode. Power flow is paused.'};
+  }
+  const st = s.status;
+  const pvOn = s.pvW >= FLOW_W && [1,5,7,8,9,12].includes(st);
+  const gridCharge = s.acChg >= FLOW_W || [6,7,8,10].includes(st);
+  const bypass = [8,9,10,11].includes(st);
+  const gridSupport = st === 1 && (s.acIn >= FLOW_W || s.gridV > 50);
+  const gridOn = (gridCharge || bypass || gridSupport) && s.gridV > 50;
+  const charging = [5,6,7,8,9,10,12].includes(st);
+  const discharging = [2,12].includes(st) || (st === 1 && s.battW >= FLOW_W);
+  const loadOn = s.loadW >= FLOW_W || (bypass && s.outV > 50);
+  let loadFrom = 'No load';
+  if (s.status === 0 && !loadOn) loadFrom = 'No load (standby)';
+  else if (bypass) loadFrom = pvOn && st !== 11 ? 'Grid bypass, with solar charging' : 'Grid (bypass)';
+  else if (st === 1) loadFrom = pvOn && gridOn ? 'Solar and grid' : (pvOn ? 'Solar' : 'Grid');
+  else if (st === 2) loadFrom = 'Battery';
+  else if (st === 12) loadFrom = pvOn ? 'Solar and battery' : 'Battery';
+  else if (loadOn) loadFrom = 'Inverter';
+  let batt = 'Idle';
+  if (charging && discharging) batt = 'Charging and discharging';
+  else if (charging) batt = 'Charging';
+  else if (discharging) batt = 'Discharging';
+  let story = statusText(st) + '.';
+  if (st === 0) story = 'The inverter is in standby. Nothing is feeding a load.';
+  else if (st === 2) story = 'The battery is feeding the ' + fmt(s.loadW,0) + ' W load.';
+  else if (st === 8) story = 'Solar and grid are charging the battery, and the load is fed through bypass.';
+  else if (st === 9) story = 'Solar is charging the battery, and the grid is feeding the load through bypass.';
+  else if (st === 10) story = 'The grid is charging the battery and feeding the load through bypass.';
+  else if (st === 11) story = 'The grid is feeding the load through bypass. The battery is idle.';
+  else if (st === 1) story = 'Solar and grid are supporting the load together.';
+  else if (charging && !loadOn) story = 'The inverter is charging the battery. The load is idle.';
+  else if (st === 12) story = 'Solar is charging the battery while the battery helps feed the load.';
+  else if (loadOn) story = loadFrom + ' is feeding the load.';
+  if (s.mode === 'stale') story = 'Last good reading: ' + story;
+  return {
+    pv: pvOn, grid: gridOn,
+    battToInv: discharging && !charging ? true : (st === 12),
+    invToBatt: charging && st !== 12 ? true : (st === 12 && s.pvW >= FLOW_W),
+    load: loadOn, bypass, loadFrom, batt, doing: statusText(st), story
+  };
+}
+
+function chip(id, label, cls){
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chip' + (cls ? ' ' + cls : '');
+  b.dataset.scene = id;
+  b.textContent = label;
+  b.addEventListener('click', () => applyScene(id));
+  return b;
+}
+
+function buildSwitcher(){
+  const scenes = $('scene-chips');
+  scenes.append(chip('giorgis', '192.168.8.231 Γιώργης · Battery Discharging', 'scene'));
+  scenes.append(chip('mama', '192.168.8.232 Μαμά · Grid Charging + Bypass', 'scene'));
+  const st = $('status-chips');
+  STATUS_IDS.forEach((id, i) => st.append(chip(id, i + ' ' + STATUS_TEXT[i])));
+  const sp = $('special-chips');
+  sp.append(chip('fault', 'Fault (code 1)', 'alert'));
+  sp.append(chip('offline', 'Offline / no data', 'alert'));
+  sp.append(chip('stale', 'Stale data', 'warnish'));
+
+  const sel = $('state-select');
+  const groups = [
+    ['Live devices', [['giorgis', '192.168.8.231 Γιώργης · Battery Discharging'], ['mama', '192.168.8.232 Μαμά · Grid Charging + Bypass']]],
+    ['Growatt status', STATUS_IDS.map((id, i) => [id, i + ' ' + STATUS_TEXT[i]])],
+    ['Special cases', [['fault', 'Fault (code 1)'], ['offline', 'Offline / no data'], ['stale', 'Stale data']]]
+  ];
+  groups.forEach(([label, items]) => {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    items.forEach(([id, text]) => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = text;
+      group.append(opt);
+    });
+    sel.append(group);
+  });
+  sel.addEventListener('change', () => applyScene(sel.value));
+  $('state-prev').addEventListener('click', () => stepState(-1));
+  $('state-next').addEventListener('click', () => stepState(1));
+}
+
+function markChips(){
+  document.querySelectorAll('.chip[data-scene]').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.scene === currentId ? 'true' : 'false');
+  });
+  const sel = $('state-select');
+  if (sel && sel.value !== currentId) sel.value = currentId;
+}
+
+function stepState(dir){
+  const i = PREVIEW_IDS.indexOf(currentId);
+  const next = PREVIEW_IDS[(i + dir + PREVIEW_IDS.length) % PREVIEW_IDS.length];
+  applyScene(next);
+}
+
+function setEmptyMetrics(){
+  ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-batt-v','m-soc','m-batt-type','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'].forEach(id => setText(id, '—'));
+}
+
+function renderBanner(s){
+  const badge = $('live-badge');
+  const mode = s.mode;
+  badge.className = 'badge ' + (mode === 'live' ? 'ok' : mode === 'stale' ? 'warn' : 'bad');
+  badge.textContent = mode === 'live' ? 'ONLINE' : mode === 'stale' ? 'STALE' : 'OFFLINE';
+  const b = $('banner');
+  b.className = 'banner ' + (mode === 'live' ? 'online' : mode === 'stale' ? 'stale' : 'offline');
+  $('banner-dot').className = 'dot' + (mode === 'live' ? ' online' : mode === 'stale' ? ' stale' : '');
+  if (mode === 'live') setText('banner-title', statusText(s.status) + ' · Inverter online');
+  else if (mode === 'stale') setText('banner-title', 'Inverter offline · showing last good reading');
+  else setText('banner-title', 'No inverter data');
+  setText('stat-polls', s.polls);
+  setText('stat-failures', s.failures);
+  setText('stat-last-poll', s.last);
+  setText('wifi-mode', s.wifi);
+  setText('banner-error', mode === 'live' ? '' : (s.error || ''));
+}
+
+function renderMetrics(s){
+  const empty = s.mode === 'offline';
+  document.querySelectorAll('#metrics .metric').forEach(c => c.classList.toggle('is-empty', empty));
+  if (empty) {
+    setText('m-status', 'No inverter data');
+    $('m-status').className = 'status-badge warn';
+    setEmptyMetrics();
+    setText('batt-gauge-text', '—');
+    $('batt-gauge').style.strokeDashoffset = 263.9;
+    setText('metrics-note', 'Values appear after the first successful inverter read.');
+    return;
+  }
+  const fault = s.status === 3;
+  setText('m-status', statusText(s.status));
+  $('m-status').className = 'status-badge ' + (fault ? 'bad' : (s.mode === 'stale' ? 'warn' : 'ok'));
+  setText('m-status-code', fault ? ('Fault code ' + s.fault) : (s.warn ? 'Warning present' : (s.status === 4 ? 'Firmware update' : 'Running')));
+  setText('m-pv-v', fmt(s.pvV, 1));
+  setText('m-pv-w', fmt(s.pvW, 0));
+  setText('m-pv-a', fmt(s.pvA, 1));
+  setText('m-out-v', fmt(s.outV, 1));
+  setText('m-out-f', fmt(s.outF, 2));
+  setText('m-out-w', fmt(s.loadW, 0));
+  setText('m-load-pct', fmt(s.loadPct, 1));
+  setText('m-cons-w', fmt(s.loadW, 0));
+  setText('m-cons-pct', fmt(s.loadPct, 1));
+  setText('m-cons-a', fmt(s.consA, 1));
+  setText('m-batt-v', fmt(s.battV, 2));
+  setText('m-soc', s.soc);
+  setText('m-batt-type', BATT_TYPE[s.battType] ?? 'Unknown');
+  setText('m-grid-v', fmt(s.gridV, 1));
+  setText('m-grid-f', fmt(s.gridF, 2));
+  setText('m-ac-w', fmt(s.acChg, 0));
+  setText('m-temp', fmt(s.temp, 1));
+  setText('m-temp-dcdc', fmt(s.tempDc, 1));
+  setText('m-temp-buck', fmt(s.tempBuck, 1));
+  setText('m-output-config', OUTPUT_CFG[s.outCfg] ?? 'Unknown');
+  setText('m-charge-config', CHARGE_CFG[s.chgCfg] ?? 'Unknown');
+  const soc = s.soc || 0;
+  $('batt-gauge').style.strokeDashoffset = 263.9 * (1 - soc / 100);
+  setText('batt-gauge-text', soc + '%');
+  setText('metrics-note', s.mode === 'stale' ? 'These values are from the last successful read and may be out of date.' : '');
+}
+
+function nodeState(el, active, kind){
+  el.classList.toggle('idle', !active);
+  el.classList.toggle('active', !!active);
+  ['pv','gridn','battn','loadn'].forEach(k => el.classList.remove(k));
+  if (active && kind) el.classList.add(kind);
+}
+
+function setSoc(soc, empty){
+  const ring = $('soc-ring');
+  ring.style.strokeDasharray = String(SOC_CIRC);
+  ring.style.strokeDashoffset = empty ? String(SOC_CIRC) : String(SOC_CIRC * (1 - (soc || 0) / 100));
+}
+
+function renderFlow(s){
+  const f = flowsFor(s);
+  const empty = s.mode === 'offline';
+  const hub = $('node-inv');
+  hub.classList.remove('fault','stale','offline');
+  if (s.status === 3) hub.classList.add('fault');
+  if (s.mode === 'stale') hub.classList.add('stale');
+  if (empty) hub.classList.add('offline');
+
+  setText('flow-title', empty ? 'No inverter data' : statusText(s.status));
+  setText('flow-story', f.story);
+  const badge = $('flow-badge');
+  if (empty) { badge.className = 'status-badge warn'; badge.textContent = 'Offline'; }
+  else if (s.mode === 'stale') { badge.className = 'status-badge warn'; badge.textContent = 'Stale'; }
+  else if (s.status === 3) { badge.className = 'status-badge bad'; badge.textContent = 'Fault code ' + s.fault; }
+  else if (s.status === 4) { badge.className = 'status-badge info'; badge.textContent = 'Flash'; }
+  else { badge.className = 'status-badge ok'; badge.textContent = 'Running'; }
+
+  setText('ans-doing', f.doing);
+  setText('ans-load', f.loadFrom);
+  setText('ans-batt', empty ? 'Unknown' : (f.batt + (s.soc != null ? ' · SOC ' + s.soc + '%' : '')));
+  $('bypass-pill').classList.toggle('on', !!f.bypass && !empty);
+
+  if (empty) {
+    setText('n-pv-w', '—'); setText('n-pv-hint', 'No data');
+    setText('n-grid-w', '—'); setText('n-grid-hint', 'No data');
+    setText('n-inv', 'Waiting'); setText('n-inv-hint', 'No data');
+    setText('n-batt-w', '—'); setText('n-batt-hint', 'No data');
+    setText('n-load-w', '—'); setText('n-load-hint', 'No data');
+    setSoc(0, true);
+  } else {
+    setText('n-pv-w', fmt(s.pvW,0) + ' W');
+    setText('n-pv-hint', fmt(s.pvV,1) + ' V · ' + (f.pv ? 'feeding' : (s.pvV > 20 ? 'not producing' : 'idle')));
+    setText('n-grid-w', fmt(s.acIn,0) + ' W');
+    setText('n-grid-hint', fmt(s.gridV,1) + ' V · charge ' + fmt(s.acChg,0) + ' W');
+    setText('n-inv', statusText(s.status));
+    setText('n-inv-hint', 'Out ' + fmt(s.outV,1) + ' V');
+    const battW = Math.abs(s.battW) >= FLOW_W ? fmt(Math.abs(s.battW),0) + ' W' : 'Idle';
+    setText('n-batt-w', s.soc + '%');
+    setText('n-batt-hint', battW + ' · ' + fmt(s.battV,2) + ' V · ' + f.batt);
+    setText('n-load-w', fmt(s.loadW,0) + ' W');
+    setText('n-load-hint', fmt(s.loadPct,1) + '% · ' + (f.load ? f.loadFrom : 'idle'));
+    setSoc(s.soc, false);
+  }
+
+  nodeState($('node-solar'), f.pv, 'pv');
+  nodeState($('node-grid'), f.grid, 'gridn');
+  nodeState($('node-batt'), f.battToInv || f.invToBatt, 'battn');
+  nodeState($('node-load'), f.load, 'loadn');
+
+  setText('flow-note', s.mode === 'stale'
+    ? 'Stale preview: last good flows stay visible, without live motion, so they are not read as current.'
+    : (s.mode === 'offline' ? 'No successful inverter read. Paths stay idle and values stay blank.' : ''));
+
+  requestAnimationFrame(() => requestAnimationFrame(() => drawPaths(f, s)));
+}
+
+function orbBox(id, map){
+  const a = $(id).getBoundingClientRect();
+  const b = map.getBoundingClientRect();
+  const r = Math.min(a.width, a.height) / 2;
+  return { x: a.left - b.left + a.width/2, y: a.top - b.top + a.height/2, r };
+}
+
+function edgeCircle(from, to){
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: from.x + dx / len * (from.r + 2), y: from.y + dy / len * (from.r + 2) };
+}
+
+function drawPaths(f, s){
+  const map = $('flow-map');
+  const svg = $('flow-svg');
+  const w = map.clientWidth, h = map.clientHeight;
+  if (!w || !h) return;
+  svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  const solar = orbBox('orb-solar', map);
+  const grid = orbBox('orb-grid', map);
+  const inv = orbBox('orb-inv', map);
+  const batt = orbBox('orb-batt', map);
+  const load = orbBox('orb-load', map);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function path(from, to, active, color, reverse, shift){
+    const a = reverse ? to : from;
+    const b = reverse ? from : to;
+    let p1 = edgeCircle(a, b);
+    let p2 = edgeCircle(b, a);
+    if (shift) {
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      p1 = {x: p1.x + (-dy / len) * shift, y: p1.y + (dx / len) * shift};
+      p2 = {x: p2.x + (-dy / len) * shift, y: p2.y + (dx / len) * shift};
+    }
+    const d = 'M' + p1.x.toFixed(1) + ' ' + p1.y.toFixed(1) + ' L ' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1);
+    const flowing = active && s.mode === 'live';
+    let html = '<path class="track" d="' + d + '"></path>';
+    if (active) {
+      html += '<path class="glow" d="' + d + '" stroke="' + color + '"></path>';
+      html += '<path class="live' + (flowing && !reduce ? ' flowing' : '') + '" d="' + d + '" stroke="' + color + '"></path>';
+      if (flowing && !reduce && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 12) {
+        html += '<circle class="dotflow" r="4.2" fill="' + color + '" color="' + color + '" opacity="0"><animateMotion dur="1.35s" repeatCount="indefinite" path="' + d + '"></animateMotion><set attributeName="opacity" to="1" begin="0.05s"></set></circle>';
+        html += '<circle class="dotflow" r="3.2" fill="' + color + '" color="' + color + '" opacity="0"><animateMotion dur="1.35s" begin="0.45s" repeatCount="indefinite" path="' + d + '"></animateMotion><set attributeName="opacity" to=".7" begin="0.45s"></set></circle>';
+      }
+    }
+    return html;
+  }
+
+  let html = '';
+  html += path(solar, inv, f.pv, COLOR.pv, false);
+  html += path(grid, inv, f.grid, COLOR.grid, false);
+  if (f.invToBatt && f.battToInv) {
+    html += path(inv, batt, true, COLOR.batt, false, -5);
+    html += path(batt, inv, true, COLOR.batt, false, -5);
+  } else if (f.invToBatt) html += path(inv, batt, true, COLOR.batt, false);
+  else if (f.battToInv) html += path(batt, inv, true, COLOR.batt, false);
+  else html += path(inv, batt, false, COLOR.batt, false);
+  html += path(inv, load, f.load, f.bypass ? COLOR.bypass : COLOR.load, false);
+  svg.innerHTML = html;
+}
+
+function renderBms(s){
+  const j = s.bms || {};
+  const status = j.enabled === false ? 'Disabled' : (j.online ? 'Connected' : 'Not connected');
+  setText('dash-bms-status', status);
+  $('dash-bms-status').className = 'status-badge ' + (j.online ? 'ok' : 'bad');
+  setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
+  const grid = $('dash-bms-cell-grid');
+  if (!j.online) {
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
+    $('dash-bms-flow').className = 'status-badge';
+    setText('dash-bms-note', 'The JK-BMS is not sending live data.');
+    grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
+    return;
+  }
+  const cells = j.cells || [];
+  let minI = 0, maxI = 0;
+  cells.forEach((v, i) => { if (v < cells[minI]) minI = i; if (v > cells[maxI]) maxI = i; });
+  setText('dash-bms-soc', j.soc);
+  setText('dash-bms-remain', Number(j.remaining_capacity_ah).toFixed(1));
+  setText('dash-bms-cells', j.cell_count);
+  setText('dash-bms-v', Number(j.battery_voltage).toFixed(2));
+  setText('dash-bms-a', Number(j.battery_current).toFixed(2));
+  setText('dash-bms-w', Number(j.battery_power).toFixed(0));
+  setText('dash-bms-amps', Number(j.battery_current).toFixed(2));
+  setText('dash-bms-flow-w', Number(j.battery_power).toFixed(0));
+  const amps = Number(j.battery_current);
+  if (amps > 0.2) { setText('dash-bms-flow', 'Charging'); $('dash-bms-flow').className = 'status-badge ok'; }
+  else if (amps < -0.2) { setText('dash-bms-flow', 'Discharging'); $('dash-bms-flow').className = 'status-badge warn'; }
+  else { setText('dash-bms-flow', 'Idle'); $('dash-bms-flow').className = 'status-badge'; }
+  setText('dash-bms-avg', Number(j.avg_cell_voltage).toFixed(3));
+  setText('dash-bms-delta', Number(j.delta_cell_voltage).toFixed(3));
+  setText('dash-bms-min', (minI+1) + ' · ' + cells[minI].toFixed(3) + ' V');
+  setText('dash-bms-max', (maxI+1) + ' · ' + cells[maxI].toFixed(3) + ' V');
+  setText('dash-bms-mos', Number(j.mos_temp).toFixed(1));
+  setText('dash-bms-charge', j.charge_mosfet ? 'on' : 'off');
+  setText('dash-bms-discharge', j.discharge_mosfet ? 'on' : 'off');
+  setText('dash-bms-errors', '0x' + Number(j.errors).toString(16).padStart(8,'0'));
+  setText('dash-bms-age', j.last_update_ms < 1000 ? 'just now' : (Math.round(j.last_update_ms/1000) + ' s ago'));
+  setText('dash-bms-note', '');
+  grid.innerHTML = cells.map((v,i) => '<div class="bms-cell' + (i===minI?' min':'') + (i===maxI?' max':'') + '"><span class="n">Cell ' + (i+1) + (i===minI?' min':'') + (i===maxI?' max':'') + '</span><span class="v">' + Number(v).toFixed(3) + ' V</span></div>').join('');
+}
+
+function applyScene(id){
+  currentId = id;
+  const s = SCENES[id];
+  setText('device-id', s.device ? '· ' + s.device : '');
+  markChips();
+  renderBanner(s);
+  renderFlow(s);
+  renderMetrics(s);
+  renderBms(s.mode === 'offline' ? Object.assign({}, s, {bms:{online:false, enabled:true}}) : s);
+}
+
+buildSwitcher();
+applyScene('giorgis');
+window.addEventListener('resize', () => renderFlow(SCENES[currentId]));
+</script>
+</body>
+</html>
