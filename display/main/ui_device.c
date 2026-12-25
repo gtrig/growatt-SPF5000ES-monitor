@@ -169,7 +169,7 @@ void build_battery(void)
         lv_obj_t *cell = panel(cells, NULL);
         lv_obj_set_style_pad_all(cell, 4, 0);
         lv_obj_set_style_pad_row(cell, 1, 0);
-        lv_obj_set_size(cell, 84, 42);
+        lv_obj_set_size(cell, 75, 42); /* 8 per row: 8*75 + 7*6 = 642 <= 648 content width */
         lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_t *num = label(cell, "", &lv_font_montserrat_12, COL_MUTED);
         lv_label_set_text_fmt(num, "%d", i + 1);
