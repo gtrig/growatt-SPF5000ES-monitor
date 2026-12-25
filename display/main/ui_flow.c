@@ -167,6 +167,9 @@ void place_flow_nodes(void)
     lv_obj_align(flow_state.node[2], LV_ALIGN_CENTER, 0, 0);
     lv_obj_align(flow_state.node[3], LV_ALIGN_RIGHT_MID, -8, 0);
     lv_obj_align(flow_state.node[4], LV_ALIGN_BOTTOM_MID, 0, -2);
+    /* Alignments only mark the layout dirty; force it now so the caller
+     * measures orb centres after the nodes have settled. */
+    lv_obj_update_layout(flow_state.flow);
 }
 
 void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
@@ -304,6 +307,7 @@ void update_flow(void)
         if (flow_state.soc_arc && flow_state.orb[4]) lv_obj_align_to(flow_state.soc_arc, flow_state.orb[4], LV_ALIGN_CENTER, 0, 0);
         if (flow_state.bypass && flow_state.orb[2]) lv_obj_align_to(flow_state.bypass, flow_state.orb[2], LV_ALIGN_TOP_RIGHT, 16, -6);
         if (flow_state.banner) lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+        lv_obj_update_layout(flow_state.flow);
         for (int i = 0; i < 5; i++) {
             orb_center(flow_state.orb[i], flow_state.flow, &flow_state.cx[i], &flow_state.cy[i]);
         }
