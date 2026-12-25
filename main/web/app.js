@@ -246,7 +246,7 @@ function renderBanner(){
   setText('wifi-mode', state.wifi?.mode || state.wifi_mode || '—');
   const err = $('banner-error');
   if (err) {
-    if (fetchFailed) err.textContent = 'Reconnect to ESPGrowatt-Test and open http://192.168.4.1';
+    if (fetchFailed) err.textContent = 'Lost contact with the device. Reload http://' + location.host + '/';
     else if (!online) err.textContent = plainError(state.last_error) || (polling ? 'The inverter is not answering Modbus polls.' : 'Polling is stopped.');
     else err.textContent = '';
   }
@@ -1179,6 +1179,7 @@ function renderErrorLog(){
 function renderDiag(){
   if (!$('diag-req')) return;
   setText('diag-error', plainError(state.last_error) || 'None');
+  setText('diag-tcp', location.hostname + ':1234');
   setText('diag-req', state.last_request_hex || '—');
   setText('diag-resp', state.last_response_hex || '—');
   setText('log-stream', (state.log || []).slice(0, 12).join('\n') || 'No log lines yet.');
