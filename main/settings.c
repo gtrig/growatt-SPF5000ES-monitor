@@ -11,14 +11,22 @@ static const char *NS = "settings";
 
 static void settings_get_str(nvs_handle_t handle, const char *key, char *dst, size_t dst_size)
 {
+    size_t len = 0;
     if (dst_size == 0) return;
-    dst[0] = '\0';
-    size_t len = dst_size;
-    if (nvs_get_str(handle, key, dst, &len) == ESP_OK) {
-        if (len > dst_size) {
-            dst[dst_size - 1] = '\0';
-        }
+    if (nvs_get_str(handle, key, NULL, &len) != ESP_OK || len == 0) {
+        return;
     }
+    if (len > dst_size) {
+        /* Keep as much of the stored value as the destination can hold. */
+        char stored[128];
+        size_t stored_len = sizeof(stored);
+        if (nvs_get_str(handle, key, stored, &stored_len) != ESP_OK) return;
+        memcpy(dst, stored, dst_size - 1);
+        dst[dst_size - 1] = '\0';
+        return;
+    }
+    nvs_get_str(handle, key, dst, &len);
+    dst[dst_size - 1] = '\0';
 }
 
 static void settings_set_str(nvs_handle_t handle, const char *key, const char *value)
