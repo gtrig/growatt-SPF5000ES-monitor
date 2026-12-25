@@ -90,6 +90,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             s_wifi_sta_got_ip = true;
             s_sta_reconnects = 0;
             s_sta_reconnect_at_ms = 0;
+            error_clock_start();
             if (g_state) {
                 snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
                 g_state->wifi_sta_connected = true;
@@ -446,7 +447,6 @@ void app_main(void)
     }
     app_state_init();
     error_log_init();
-    error_clock_start();
 
     /* CRC self-test */
     uint8_t test_req[] = {0x01, 0x03, 0x00, 0x00, 0x00, 0x01};

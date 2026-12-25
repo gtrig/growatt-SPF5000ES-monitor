@@ -34,6 +34,7 @@ typedef struct {
 static stored_log_t s_log;
 static SemaphoreHandle_t s_lock;
 static bool s_clock_started;
+static void save_locked(void);
 
 static const char *const JK_ERROR_NAMES[32] = {
     "Wire resistance", "MOSFET overtemperature", "Cell count is not equal to settings",
@@ -183,12 +184,29 @@ static void format_epoch(uint32_t epoch, char *out, size_t cap)
     strftime(out, cap, "%Y-%m-%d %H:%M:%S", &local);
 }
 
+static void fill_unsynced_locked(void)
+{
+    time_t now = time(NULL);
+    bool filled = false;
+    if (!time_valid(now)) return;
+    for (int i = 0; i < s_log.count; i++) {
+        int idx = (int)s_log.head - 1 - i;
+        while (idx < 0) idx += ERROR_LOG_SIZE;
+        if (s_log.entries[idx].epoch == 0) {
+            s_log.entries[idx].epoch = (uint32_t)now;
+            filled = true;
+        }
+    }
+    if (filled) save_locked();
+}
+
 void error_clock_start(void)
 {
     if (s_clock_started) return;
     setenv("TZ", "EET-2EEST,M3.5.0/3,M10.5.0/4", 1);
     tzset();
-    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(
+        2, ESP_SNTP_SERVER_LIST("pool.ntp.org", "time.google.com"));
     config.start = true;
     config.wait_for_sync = false;
     esp_err_t err = esp_netif_sntp_init(&config);
@@ -282,6 +300,7 @@ int error_log_copy(error_log_entry_t *out, int max)
 {
     if (!out || max <= 0 || !s_lock) return 0;
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    fill_unsynced_locked();
     int count = s_log.count < max ? s_log.count : max;
     for (int i = 0; i < count; i++) {
         int idx = (int)s_log.head - 1 - i;
