@@ -181,8 +181,13 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
     if (finished && result) {
         *result = s_write_result;
     }
-    s_write_pending = false;
-    s_write_done = false;
+    if (finished) {
+        s_write_pending = false;
+        s_write_done = false;
+    } else {
+        /* The polling task may still run this write. Leave it queued. */
+        s_write_async = true;
+    }
     xSemaphoreGive(s_write_mutex);
     return finished;
 }

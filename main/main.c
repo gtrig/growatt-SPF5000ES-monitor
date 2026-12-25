@@ -285,7 +285,12 @@ static void polling_task(void *arg)
             s_poll_requested = false;
             continue;
         }
-        vTaskDelay((g_state && g_state->poll_interval_ms > 0 ? g_state->poll_interval_ms : POLL_INTERVAL_MS) / portTICK_PERIOD_MS);
+        {
+            uint32_t interval = (g_state && g_state->poll_interval_ms > 0) ? g_state->poll_interval_ms : POLL_INTERVAL_MS;
+            if (interval < 2000) interval = 2000;
+            if (interval > 60000) interval = 60000;
+            vTaskDelay(interval / portTICK_PERIOD_MS);
+        }
     }
 }
 

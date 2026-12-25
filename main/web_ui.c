@@ -117,7 +117,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -172,7 +172,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -294,7 +294,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -350,7 +350,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -420,7 +420,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -612,7 +612,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -686,7 +686,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.39</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.40</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1063,6 +1063,11 @@ static bool holding_write_allowed(int addr, int value, char *err, size_t err_len
         snprintf(err, err_len, "Wait until the inverter returns the extended settings");
         return false;
     }
+    if ((addr == 18 || addr == 19 || addr == 39) &&
+        (!g_state->growatt.input_valid || g_state->growatt.input[0] != 0)) {
+        snprintf(err, err_len, "Battery type, output voltage, and output frequency can be changed only in standby");
+        return false;
+    }
     switch (addr) {
     case 0:
         if (value == 0 || value == 0x0100) return true;
@@ -1103,6 +1108,10 @@ static bool holding_write_allowed(int addr, int value, char *err, size_t err_len
     case 30:
         return holding_range(value, 1, 247, "Address must be 1-247", err, err_len);
     case 34:
+        if (battery_type == 3) {
+            snprintf(err, err_len, "Maximum charging current cannot be changed while the battery type is Lithium");
+            return false;
+        }
         return holding_range(value, 0, 180, "Maximum charging current must be 0-180 A", err, err_len);
     case 35:
         return holding_range(value, 500, 640, "C.V. charging voltage must be 50.0-64.0 V", err, err_len);
@@ -1142,7 +1151,7 @@ static bool holding_write_allowed(int addr, int value, char *err, size_t err_len
                                     "Back to battery mode must be 5-100% for lithium",
                                     "Back to battery mode must be 20.0-64.0 V", err, err_len);
     case 106:
-        return holding_range(value, 1, 99, "Communication protocol must be L01-L99", err, err_len);
+        return holding_range(value, 0, 99, "Communication protocol must be 0 or L01-L99", err, err_len);
     case 109:
         return holding_range(value, 480, 584, "Battery equalization voltage must be 48.0-58.4 V", err, err_len);
     case 110:
@@ -1800,11 +1809,11 @@ static esp_err_t poll_interval_handler(httpd_req_t *req)
     if (!require_pin(req)) return ESP_OK;
     int value = -1;
     if (httpd_get_query_int(req, "interval", &value)) {
-        if (value > 0) {
-            g_state->poll_interval_ms = (uint32_t)value;
-            settings_save_polling();
-            app_state_log("Poll interval set to %u ms", value);
-        }
+        if (value < 2000) value = 2000;
+        if (value > 60000) value = 60000;
+        g_state->poll_interval_ms = (uint32_t)value;
+        settings_save_polling();
+        app_state_log("Poll interval set to %u ms", value);
     }
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "OK", 2);

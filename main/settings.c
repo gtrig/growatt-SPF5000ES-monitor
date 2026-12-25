@@ -100,6 +100,8 @@ void settings_load(void)
     s_polling_enabled = (poll_en != 0);
     uint32_t interval = POLL_INTERVAL_MS;
     settings_get_u32(handle, "poll_interval_ms", &interval, POLL_INTERVAL_MS);
+    if (interval < 2000) interval = 2000;
+    if (interval > 60000) interval = 60000;
     g_state->poll_interval_ms = interval;
     settings_get_str(handle, "device_id", g_state->device_id, sizeof(g_state->device_id));
     settings_get_str(handle, "device_pin", g_state->device_pin, sizeof(g_state->device_pin));

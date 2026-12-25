@@ -586,6 +586,10 @@ function fillHourSelect(id){
 function fillProtocolSelect(){
   const el = $('set-li-protocol');
   if (!el || el.options.length) return;
+  const none = document.createElement('option');
+  none.value = '0';
+  none.textContent = 'Not set';
+  el.appendChild(none);
   for (let n = 1; n <= 99; n++) {
     const opt = document.createElement('option');
     opt.value = String(n);
