@@ -1,3 +1,9 @@
 build/
 sdkconfig
+sdkconfig.old
 sdkconfig.defaults.local
+managed_components/
+display/build/
+display/sdkconfig
+display/sdkconfig.old
+display/managed_components/

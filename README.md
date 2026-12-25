@@ -48,6 +48,9 @@ cd /home/gtrig/Projects/Personal/Arduino/ESPGrowatt
 idf.py build
 ```
 
+The Waveshare 800×480 MQTT monitor is a separate project in `display/`.
+Build and flash it from that folder. See [display/README.md](display/README.md).
+
 ## Flash
 
 ```bash

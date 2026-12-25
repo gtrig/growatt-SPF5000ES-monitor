@@ -1,0 +1,21 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "settings.c"
+        "wifi_app.c"
+        "mqtt_mon.c"
+        "model.c"
+        "ui.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        nvs_flash
+        esp_wifi
+        esp_netif
+        esp_event
+        mqtt
+        json
+        mbedtls
+        waveshare_rgb_lcd_port
+        esp_lvgl_adapter
+        lvgl
+)

@@ -1,0 +1,50 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "settings.h"
+
+typedef enum {
+    DEV_VIEW_OFFLINE = 0,
+    DEV_VIEW_LIVE,
+    DEV_VIEW_STALE,
+    DEV_VIEW_FAULT
+} device_view_state_t;
+
+typedef struct {
+    bool metrics_valid;
+    uint32_t metrics_ms;
+    uint32_t jk_ms;
+    char mqtt_status[40];
+    char errors[160];
+    int status_code;
+    float pv_v, pv_w, pv_a;
+    float load_w, load_pct, out_v, out_hz;
+    float grid_v, grid_hz, ac_chg, ac_in;
+    float inv_temp, dcdc, buck;
+    float today_kwh, total_kwh;
+    int holding_0;
+    int output_config;
+    int charge_config;
+    int battery_type;
+    bool jk_seen;
+    bool jk_online;
+    float soc, batt_v, batt_a, batt_w, mos_temp;
+    float avg_cell, delta, min_cell, max_cell;
+    float cell_v[16];
+    int cell_count;
+    bool charging, discharging, balancing;
+    char bms_errors[160];
+    char last_cmd[48];
+} device_live_t;
+
+void model_init(void);
+void model_lock(void);
+void model_unlock(void);
+device_live_t *model_device(int index);
+void model_reset_device(int index);
+void model_handle_topic(const char *topic, const char *payload);
+device_view_state_t model_view_state(int index, uint32_t now_ms);
+const char *model_status_text(int code);
+const char *model_output_cfg(int code);
+const char *model_charge_cfg(int code);

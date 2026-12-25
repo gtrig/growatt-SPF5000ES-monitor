@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<!-- ESPGrowatt LCD monitor — UI/UX MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
+     Updated: 2026-12-25
+     Status: DESIGN ONLY. Do not implement LVGL or display firmware until this
+     mockup is approved. Open in any browser. The panel is exactly 800x480.
+     No backend: all values are simulated.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark only">
+<title>ESPGrowatt LCD monitor — 800×480 mockup (approval gate)</title>
+<style>
+:root{
+  --bg:#0b0f14; --bg2:#121a22; --card:#161e28; --card2:#1c2634;
+  --border:#33404e; --border-strong:#4a5a66;
+  --text:#e6eef2; --muted:#93a5b1; --dim:#6b7c86;
+  --accent:#ffcc00; --ok:#4caf50; --bad:#f44336; --warn:#ff9800; --info:#2196f3;
+  --pv:#ffb74d; --out:#4caf50; --batt:#00d2aa; --grid:#2196f3; --temp:#ff7043;
+  --radius:12px; --font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#07090c;color:var(--text);font-family:var(--font)}
+button,input{font-family:inherit}
+.review{max-width:980px;margin:0 auto;padding:16px 16px 28px}
+.review h1{font-size:1.15rem;margin:0 0 6px}
+.review p{margin:0 0 10px;color:var(--muted);font-size:.92rem}
+.scenes{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.scenes button{min-height:40px;padding:8px 12px;border-radius:8px;border:1px solid var(--border);
+  background:var(--card);color:var(--text);cursor:pointer}
+.scenes button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.stage{display:flex;justify-content:center}
+.bezel{padding:14px;border-radius:18px;background:#1a1f26;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+#panel{width:800px;height:480px;background:var(--bg);color:var(--text);overflow:hidden;
+  position:relative;border-radius:4px;user-select:none}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
+.hdr{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;
+  background:var(--bg2);border-bottom:1px solid var(--border)}
+.hdr .brand{font-weight:800;color:var(--accent);font-size:16px;letter-spacing:.02em}
+.hdr .title{font-weight:700;font-size:18px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hdr .grow{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;
+  border:1px solid var(--border);background:var(--card);font-size:12px;font-weight:700;color:var(--muted)}
+.pill.ok{border-color:var(--ok);color:var(--ok)}
+.pill.bad{border-color:var(--bad);color:var(--bad)}
+.pill.warn{border-color:var(--warn);color:var(--warn)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.iconbtn,.tab,.btn,.key,.rowbtn,.cardbtn{border:0;cursor:pointer;color:var(--text)}
+.iconbtn{width:48px;height:48px;border-radius:10px;background:var(--card);font-size:20px;font-weight:700}
+.iconbtn:active,.btn:active,.tab:active,.cardbtn:active,.rowbtn:active{filter:brightness(1.15)}
+.body{flex:1;min-height:0;padding:10px;overflow:auto}
+.body.tight{padding:6px 8px}
+.tabs{height:58px;flex:none;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+  padding:6px 8px;background:var(--bg2);border-top:1px solid var(--border)}
+.tab{border-radius:10px;background:var(--card);font-size:15px;font-weight:700;min-height:46px}
+.tab[aria-current="page"]{background:var(--accent);color:#111}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:10px;height:100%}
+.cardbtn{display:flex;flex-direction:column;align-items:stretch;text-align:left;
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;min-height:0}
+.cardbtn.fault{border-color:var(--bad)}
+.cardbtn.stale{border-color:var(--warn)}
+.cardbtn.offline{border-color:var(--bad);opacity:.92}
+.cardbtn .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cardbtn .name{font-size:20px;font-weight:800}
+.badge{font-size:12px;font-weight:800;letter-spacing:.04em;border-radius:999px;padding:4px 8px;border:1px solid var(--border)}
+.badge.live{color:var(--ok);border-color:var(--ok)}
+.badge.stale{color:var(--warn);border-color:var(--warn)}
+.badge.fault{color:var(--bad);border-color:var(--bad)}
+.badge.offline{color:var(--bad);border-color:var(--bad)}
+.metrics3{display:grid;grid-template-columns:1.2fr 1.2fr .8fr;gap:8px;margin-top:10px}
+.k{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.v{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+.v small{font-size:14px;color:var(--muted);font-weight:700}
+.sub{color:var(--muted);font-size:13px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{margin-top:auto;padding-top:8px;font-size:13px;font-weight:700}
+.note.bad{color:var(--bad)} .note.warn{color:var(--warn)} .note.ok{color:var(--ok)}
+.banner{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:10px;
+  background:var(--card);border:1px solid var(--border)}
+.banner.live{border-color:var(--ok)} .banner.stale{border-color:var(--warn)} .banner.offline,.banner.fault{border-color:var(--bad)}
+.banner .story{font-size:15px;font-weight:700}
+.flow-wrap{flex:1;min-height:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 46%, rgba(255,204,0,.07), transparent 42%),radial-gradient(ellipse at 50% 100%, rgba(0,210,170,.05), transparent 40%);border:1px solid var(--border);border-radius:12px;padding:4px 6px 2px;overflow:hidden}
+.flow-map{position:relative;flex:1;min-height:0;overflow:hidden}
+.flow-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:0}
+.flow-svg path.track{fill:none;stroke:#243140;stroke-width:2.5;stroke-linecap:round}
+.flow-svg path.glow{fill:none;stroke-width:12;stroke-linecap:round;opacity:.28}
+.flow-svg path.live{fill:none;stroke-width:3.5;stroke-linecap:round}
+.flow-svg path.live.flowing{stroke-dasharray:7 11;animation:flowdash .85s linear infinite}
+.flow-svg .dotflow{filter:drop-shadow(0 0 4px currentColor)}
+@keyframes flowdash{to{stroke-dashoffset:-36}}
+.flow-nodes{position:relative;z-index:1;height:100%;display:grid;grid-template-columns:1fr 1.15fr 1fr;grid-template-rows:1fr 1.05fr 1fr;grid-template-areas:". solar ." "grid inv load" ". batt .";align-items:center;justify-items:center}
+.flow-node{width:128px;text-align:center}
+.n-solar{grid-area:solar}.n-grid{grid-area:grid}.n-inv{grid-area:inv}.n-batt{grid-area:batt}.n-load{grid-area:load}
+.orb{width:44px;height:44px;margin:0 auto 2px;border-radius:50%;display:grid;place-items:center;background:var(--card2);border:2px solid var(--border);position:relative;color:var(--muted)}
+.orb svg.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.orb .soc{position:absolute;inset:-5px;width:calc(100% + 10px);height:calc(100% + 10px);transform:rotate(-90deg)}
+.orb .soc circle{fill:none;stroke-width:4;stroke-linecap:round}
+.orb .soc .track{stroke:#2a3644}
+.orb .soc .fill{stroke:var(--batt)}
+.flow-node .name{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:800}
+.flow-node .watts{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.05}
+.flow-node .sub{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-node.idle{opacity:.55}
+.flow-node.active.pv .orb{border-color:var(--pv);color:var(--pv);box-shadow:0 0 0 5px rgba(255,183,77,.14),0 0 18px rgba(255,183,77,.34)}
+.flow-node.active.gridn .orb{border-color:var(--grid);color:var(--grid);box-shadow:0 0 0 5px rgba(33,150,243,.14),0 0 18px rgba(33,150,243,.34)}
+.flow-node.active.battn .orb{border-color:var(--batt);color:var(--batt);box-shadow:0 0 0 5px rgba(0,210,170,.14),0 0 18px rgba(0,210,170,.34)}
+.flow-node.active.loadn .orb{border-color:var(--out);color:var(--out);box-shadow:0 0 0 5px rgba(76,175,80,.14),0 0 18px rgba(76,175,80,.34)}
+.flow-node.active.pv .watts{color:var(--pv)}
+.flow-node.active.gridn .watts{color:#64b5f6}
+.flow-node.active.battn .watts{color:var(--batt)}
+.flow-node.active.loadn .watts{color:#81c784}
+.flow-node.hub{width:150px}
+.flow-node.hub .orb{width:56px;height:56px;border-color:var(--accent);color:var(--accent);background:#1a2230;box-shadow:0 0 0 5px rgba(255,204,0,.12),0 0 18px rgba(255,204,0,.22)}
+.flow-node.hub .watts{font-size:12px;color:var(--text)}
+.flow-node.hub.fault .orb{border-color:var(--bad);color:var(--bad);box-shadow:0 0 0 6px rgba(244,67,54,.14)}
+.flow-node.hub.stale .orb{border-color:var(--warn);color:var(--warn);box-shadow:0 0 0 6px rgba(255,152,0,.14)}
+.flow-node.hub.offline .orb{border-color:var(--border);color:var(--muted);box-shadow:none}
+.bypass-pill{display:none;position:absolute;top:-7px;right:-18px;padding:1px 6px;border-radius:999px;background:#102033;border:1px solid var(--grid);color:#90caf9;font-size:10px;font-weight:800}
+.bypass-pill.on{display:inline-block}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tile{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-height:118px}
+.device-body{height:100%;display:flex;flex-direction:column;gap:6px}
+.device-body .tiles{flex:1}
+.device-body .tile{min-height:0;display:flex;flex-direction:column;justify-content:center}
+.device-body .tile .v{font-size:32px}
+.device-body .rows{flex:1;margin-top:0}
+.device-body .panel{display:flex;flex-direction:column;justify-content:center}
+.tile.pv{border-top:3px solid var(--pv)} .tile.load{border-top:3px solid var(--out)}
+.tile.grid{border-top:3px solid var(--grid)} .tile.batt{border-top:3px solid var(--batt)}
+.tile .v{font-size:24px}
+.rows{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.panel h2{margin:0 0 6px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kv{display:flex;justify-content:space-between;gap:8px;font-size:15px;padding:3px 0}
+.kv b{font-variant-numeric:tabular-nums}
+.cells{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.cell{background:var(--card2);border-radius:8px;padding:6px 4px;text-align:center}
+.cell .n{font-size:11px;color:var(--muted);font-weight:700}
+.cell .cv{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+.entry{height:100%;display:flex;flex-direction:column;gap:8px}
+.entry .value{min-height:64px;border-radius:10px;border:1px solid var(--accent);background:var(--card2);
+  display:flex;align-items:center;padding:0 14px;font-size:24px;font-weight:800;letter-spacing:.02em}
+.cell.lo .cv{color:var(--warn)} .cell.hi .cv{color:var(--info)}
+.ctrl{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1}
+.ctrl .btn{min-height:72px;font-size:18px}
+.btn{min-height:56px;border-radius:10px;background:var(--card2);border:1px solid var(--border);
+  font-size:16px;font-weight:800;padding:8px 12px}
+.btn.primary{background:var(--accent);color:#111;border-color:var(--accent)}
+.btn.danger{background:rgba(244,67,54,.16);color:#ff8a80;border-color:var(--bad)}
+.btn.ok{background:rgba(76,175,80,.16);color:var(--ok);border-color:var(--ok)}
+.btn.block{width:100%}
+.setup{display:flex;flex-direction:column;height:100%;gap:8px}
+.steps{display:flex;gap:6px}
+.steps span{flex:1;text-align:center;padding:8px 4px;border-radius:8px;background:var(--card);color:var(--muted);font-size:13px;font-weight:800}
+.steps span.on{background:var(--accent);color:#111}
+.list{display:flex;flex-direction:column;gap:6px}
+.rowbtn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  min-height:52px;padding:8px 12px;border-radius:10px;background:var(--card);border:1px solid var(--border);text-align:left}
+.rowbtn .meta{color:var(--muted);font-size:13px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.field input,.fakein{min-height:48px;border-radius:10px;border:1px solid var(--border);background:var(--card2);
+  color:var(--text);padding:0 12px;font-size:16px;width:100%}
+.fakein{display:flex;align-items:center}
+.fakein.focus{border-color:var(--accent)}
+.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions{display:flex;gap:8px;margin-top:auto}
+.actions .btn{flex:1}
+.kb{flex:none;background:#0e141b;border-top:1px solid var(--border);padding:6px;display:none}
+.kb.show{display:block}
+.kb .row{display:flex;justify-content:center;gap:4px;margin-bottom:4px}
+.key{min-width:52px;height:44px;border-radius:8px;background:var(--card2);font-size:17px;font-weight:700;padding:0 8px}
+.key.wide{min-width:92px}
+.key.accent{background:var(--accent);color:#111}
+.overlay{position:absolute;inset:0;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:18px}
+.dialog{width:560px;background:var(--card);border:1px solid var(--border-strong);border-radius:14px;padding:16px}
+.dialog h2{margin:0 0 8px;font-size:22px}
+.dialog p{margin:0 0 14px;color:var(--muted);font-size:15px;line-height:1.4}
+.dialog.strong{border-color:var(--bad)}
+.toast{position:absolute;left:12px;right:12px;bottom:68px;background:#1c2634;border:1px solid var(--ok);
+  color:var(--ok);border-radius:10px;padding:10px 12px;font-weight:700;display:none}
+.toast.show{display:block}
+.empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:20px}
+.empty h2{margin:0;font-size:26px}
+.empty p{margin:0;color:var(--muted);max-width:520px}
+.muted{color:var(--muted)}
+.err{color:var(--bad);font-weight:700;font-size:14px}
+</style>
+</head>
+<body>
+<div class="review">
+  <h1>ESPGrowatt LCD monitor — approval mockup</h1>
+  <p>This is the 800×480 Waveshare panel, not firmware. Use the scene buttons, then tap inside the panel. Approve this layout before any LVGL work starts.</p>
+  <div class="scenes" id="scenes"></div>
+  <div class="stage"><div class="bezel"><div id="panel" aria-label="800 by 480 LCD mockup"></div></div></div>
+</div>
+<script>
+const SCENES = [
+  ['live','Live overview'],
+  ['first','First boot'],
+  ['wifi','Wi-Fi setup'],
+  ['mqtt','MQTT broker'],
+  ['devices','Device list'],
+  ['fault','Fault device'],
+  ['stale','Stale device'],
+  ['offline','Offline device'],
+  ['empty','No devices'],
+  ['keyboard','Keyboard'],
+  ['confirm','Output confirm']
+];
+
+const devices = [
+  {id:1,name:'House',growatt:'growatt',jk:'jk-bms',pin:'2468',enabled:true,state:'live',
+   status:'PV Charging',code:5,pvW:1840,pvV:186.4,pvA:9.9,loadW:920,loadPct:28,gridV:231.2,gridHz:50.01,
+   acW:0,acIn:0,battV:53.18,soc:78,battW:640,battA:12.0,flow:'Charging',invTemp:41.2,dcdc:38.6,buck:36.1,
+   outV:230.4,outHz:50.00,today:8.4,total:2140,outCfg:'Solar battery utility (SBU)',chgCfg:'Solar first',
+   errors:'None',bmsErrors:'None',cells:16,avg:3.324,delta:0.018,min:3.312,max:3.330,mos:29.4,
+   charge:'ON',discharge:'ON',balance:'OFF',age:'just now',
+   cellV:[3.322,3.324,3.321,3.326,3.323,3.325,3.320,3.324,3.322,3.327,3.312,3.324,3.323,3.330,3.321,3.325]},
+  {id:2,name:'Workshop',growatt:'growatt-shop',jk:'jk-shop',pin:'1357',enabled:true,state:'fault',
+   status:'Fault',code:3,pvW:0,pvV:12.1,pvA:0,loadW:410,loadPct:14,gridV:229.8,gridHz:49.98,
+   acW:410,acIn:410,battV:51.40,soc:62,battW:-410,battA:-8.0,flow:'Discharging',invTemp:47.8,dcdc:44.0,buck:42.2,
+   outV:229.6,outHz:49.98,today:1.1,total:860,outCfg:'Utility first',chgCfg:'Solar and utility',
+   errors:'Fan is locked (01)',bmsErrors:'None',cells:16,avg:3.212,delta:0.022,min:3.201,max:3.223,mos:33.1,
+   charge:'OFF',discharge:'ON',balance:'OFF',age:'8 s ago',
+   cellV:[3.210,3.214,3.208,3.216,3.211,3.209,3.213,3.215,3.207,3.212,3.201,3.214,3.210,3.223,3.211,3.213]},
+  {id:3,name:'Cabin',growatt:'growatt-cabin',jk:'jk-cabin',pin:'',enabled:true,state:'stale',
+   status:'Battery Discharging',code:2,pvW:40,pvV:48.0,pvA:0.8,loadW:640,loadPct:22,gridV:0,gridHz:0,
+   acW:0,acIn:0,battV:52.10,soc:54,battW:-600,battA:-11.5,flow:'Discharging',invTemp:36.4,dcdc:34.0,buck:33.2,
+   outV:229.1,outHz:49.95,today:3.6,total:540,outCfg:'Solar first',chgCfg:'Only solar',
+   errors:'None',bmsErrors:'None',cells:16,avg:3.256,delta:0.015,min:3.248,max:3.263,mos:27.8,
+   charge:'OFF',discharge:'ON',balance:'ON',age:'4 min ago',
+   cellV:[3.255,3.258,3.254,3.257,3.256,3.253,3.259,3.255,3.252,3.257,3.248,3.256,3.254,3.263,3.255,3.258]},
+  {id:4,name:'Garage',growatt:'growatt-garage',jk:'',pin:'9999',enabled:true,state:'offline',
+   status:'—',code:null,pvW:null,pvV:null,pvA:null,loadW:null,loadPct:null,gridV:null,gridHz:null,
+   acW:null,acIn:null,battV:null,soc:null,battW:null,battA:null,flow:'—',invTemp:null,dcdc:null,buck:null,
+   outV:null,outHz:null,today:null,total:null,outCfg:'—',chgCfg:'—',
+   errors:'No MQTT data',bmsErrors:'No BMS configured',cells:0,avg:null,delta:null,min:null,max:null,mos:null,
+   charge:'—',discharge:'—',balance:'—',age:'never',cellV:[]}
+];
+
+const wifiNets = [
+  {ssid:'Home-Solar',rssi:-48,lock:true},
+  {ssid:'Workshop-AP',rssi:-63,lock:true},
+  {ssid:'Guest',rssi:-71,lock:false},
+  {ssid:'Cabin-Link',rssi:-78,lock:true}
+];
+
+const ui = {
+  scene:'live', screen:'home', selected:1, tab:'overview',
+  setup:'wifi', firstBoot:false, wifiSsid:'', wifiPass:'', mqttHost:'192.168.8.200', mqttPort:'1883',
+  mqttUser:'', mqttPass:'', mqttTls:false, editId:null, draft:null,
+  kb:null, kbShift:false, kbSym:false, dialog:null, toast:'', formError:'',
+  lastCmd:'None', holdDelete:false
+};
+
+function $(id){return document.getElementById(id)}
+function dev(){return devices.find(d=>d.id===ui.selected) || devices[0]}
+function enabledDevices(){return devices.filter(d=>d.enabled)}
+function fmt(v,d){return v==null || Number.isNaN(v) ? '—' : Number(v).toFixed(d)}
+function watts(v){return v==null ? '—' : Math.round(v)}
+function stateLabel(s){return ({live:'LIVE',stale:'STALE',fault:'FAULT',offline:'OFFLINE'})[s] || s}
+function badgeClass(s){return s==='live'?'live':s==='stale'?'stale':s==='fault'?'fault':'offline'}
+
+function setScene(name){
+  ui.scene=name; ui.dialog=null; ui.toast=''; ui.formError=''; ui.kb=null; ui.holdDelete=false; ui.firstBoot=false;
+  if(name==='live'){ui.screen='home'; ui.selected=1}
+  if(name==='first'){ui.screen='welcome'; ui.firstBoot=true; ui.setup='wifi'; ui.wifiSsid=''; ui.wifiPass=''}
+  if(name==='wifi'){ui.screen='setup'; ui.setup='wifi'}
+  if(name==='mqtt'){ui.screen='setup'; ui.setup='mqtt'}
+  if(name==='devices'){ui.screen='setup'; ui.setup='devices'}
+  if(name==='fault'){ui.screen='device'; ui.selected=2; ui.tab='overview'}
+  if(name==='stale'){ui.screen='device'; ui.selected=3; ui.tab='overview'}
+  if(name==='offline'){ui.screen='device'; ui.selected=4; ui.tab='overview'}
+  if(name==='empty'){ui.screen='empty'}
+  if(name==='keyboard'){ui.screen='setup'; ui.setup='wifi'; ui.wifiSsid='Home-Solar'; ui.wifiPass=''; ui.kb='wifiPass'}
+  if(name==='confirm'){ui.screen='device'; ui.selected=1; ui.tab='controls'; ui.dialog={kind:'strong', action:'off'}}
+  render();
+}
+
+function renderScenes(){
+  $('scenes').innerHTML = SCENES.map(([id,label]) =>
+    `<button type="button" data-scene="${id}" aria-pressed="${ui.scene===id}">${label}</button>`).join('');
+}
+
+function headerHome(){
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="grow"></div>
+    <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
+    <span class="pill ok"><span class="dot"></span>MQTT</span>
+    <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
+}
+function headerDevice(d){
+  return `<div class="hdr">
+    <button class="iconbtn" data-go="home" aria-label="All devices">‹</button>
+    <div class="title">${d.name}</div>
+    <span class="badge ${badgeClass(d.state)}">${stateLabel(d.state)}</span>
+    <div class="grow"></div>
+    <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
+}
+function headerSetup(title){
+  const back = ui.kb ? 'kb-cancel' : (ui.firstBoot && ui.screen==='welcome' ? 'welcome' : (ui.firstBoot ? 'welcome' : 'home'));
+  return `<div class="hdr">
+    <button class="iconbtn" data-go="${back}" aria-label="Back">‹</button>
+    <div class="title">${title}</div><div class="grow"></div></div>`;
+}
+function welcomeScreen(){
+  return `<section class="screen">${headerSetup('ESPGrowatt')}<div class="body"><div class="empty">
+    <h2>Set up this monitor</h2>
+    <p>Join Wi-Fi, enter the shared MQTT broker, then add each inverter with its own Growatt and JK-BMS topic prefixes.</p>
+    <button class="btn primary" data-go="setup">Start setup</button>
+  </div></div></section>`;
+}
+const FIELD_LABEL = {
+  wifiPass:'Wi-Fi password', mqttHost:'Broker address', mqttPort:'Broker port',
+  mqttUser:'MQTT username', mqttPass:'MQTT password', name:'Device name',
+  growatt:'Growatt prefix', jk:'JK-BMS prefix', pin:'Command PIN'
+};
+function entryScreen(){
+  const secret = ['wifiPass','mqttPass','pin'].includes(ui.kb);
+  const raw = fieldValue();
+  const shown = !raw ? ' ' : (secret ? '•'.repeat(raw.length) : raw);
+  return `<section class="screen">${headerSetup(FIELD_LABEL[ui.kb]||'Enter value')}<div class="body">
+    <div class="entry"><div class="k">${FIELD_LABEL[ui.kb]||''}</div><div class="value">${shown}</div>
+    <div class="muted">Use the keyboard below. Done keeps this value.</div></div>
+  </div>${keyboardHtml()}</section>`;
+}
+
+function homeScreen(){
+  const list = enabledDevices();
+  if(!list.length) return emptyScreen();
+  return `<section class="screen">${headerHome()}<div class="body"><div class="grid4">${
+    list.map(d=>`<button class="cardbtn ${d.state==='fault'?'fault':d.state==='stale'?'stale':d.state==='offline'?'offline':''}" data-open="${d.id}">
+      <div class="top"><div class="name">${d.name}</div><span class="badge ${badgeClass(d.state)}">${stateLabel(d.state)}</span></div>
+      <div class="metrics3">
+        <div><div class="k">Solar</div><div class="v">${watts(d.pvW)}<small> W</small></div></div>
+        <div><div class="k">Load</div><div class="v">${watts(d.loadW)}<small> W</small></div></div>
+        <div><div class="k">Battery</div><div class="v">${d.soc==null?'—':d.soc}<small>%</small></div></div>
+      </div>
+      <div class="note ${d.state==='fault'||d.state==='offline'?'bad':d.state==='stale'?'warn':'ok'}">${
+        d.state==='live' ? d.status : d.state==='stale' ? 'Last update '+d.age : d.errors}</div>
+    </button>`).join('')
+  }</div></div></section>`;
+}
+
+function emptyScreen(){
+  return `<section class="screen">${headerHome()}<div class="body"><div class="empty">
+    <h2>No devices yet</h2>
+    <p>Add an inverter and its MQTT topic prefixes. Each device needs its own Growatt prefix, and a JK-BMS prefix if that pack is monitored.</p>
+    <button class="btn primary" data-go="setup-devices">Add a device</button>
+  </div></div></section>`;
+}
+
+function deviceScreen(){
+  const d = dev();
+  const tabs = `<div class="tabs">
+    ${['overview','inverter','battery','controls'].map(t=>`<button class="tab" data-tab="${t}" aria-current="${ui.tab===t?'page':'false'}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}
+  </div>`;
+  let body = '';
+  if(ui.tab==='overview') body = overviewBody(d);
+  if(ui.tab==='inverter') body = inverterBody(d);
+  if(ui.tab==='battery') body = batteryBody(d);
+  if(ui.tab==='controls') body = controlsBody(d);
+  return `<section class="screen">${headerDevice(d)}<div class="body tight">${body}</div>${tabs}
+    <div class="toast ${ui.toast?'show':''}">${ui.toast}</div>${dialogHtml()}</section>`;
+}
+
+const FLOW_W = 15;
+const FLOW_COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3'};
+const SOC_CIRC = 2 * Math.PI * 29;
+
+function flowsFor(d){
+  const empty = {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Unknown', batt:'Unknown', doing:'No inverter data', story:'No inverter data, so power flow is unknown.'};
+  if(d.state==='offline' || d.code==null) return empty;
+  if(d.code===3) return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:d.flow, doing:'Fault — power flow stopped', story:'The inverter is in fault. Power flow is stopped.'};
+  const st = d.code;
+  const pvOn = (d.pvW||0) >= FLOW_W && [1,5,7,8,9,12].includes(st);
+  const gridCharge = (d.acW||0) >= FLOW_W || [6,7,8,10].includes(st);
+  const bypass = [8,9,10,11].includes(st);
+  const gridSupport = st===1 && ((d.acIn||0) >= FLOW_W || (d.gridV||0) > 50);
+  const gridOn = (gridCharge || bypass || gridSupport) && (d.gridV||0) > 50;
+  const loadOn = (d.loadW||0) >= FLOW_W || (bypass && (d.outV||0) > 50);
+  let loadFrom = 'No load';
+  if(st===0 && !loadOn) loadFrom = 'No load (standby)';
+  else if(bypass) loadFrom = pvOn && st!==11 ? 'Grid bypass, with solar charging' : 'Grid (bypass)';
+  else if(st===1) loadFrom = pvOn && gridOn ? 'Solar and grid' : (pvOn ? 'Solar' : 'Grid');
+  else if(st===2) loadFrom = 'Battery';
+  else if(st===12) loadFrom = pvOn ? 'Solar and battery' : 'Battery';
+  else if(loadOn) loadFrom = 'Inverter';
+  let story = d.status + '.';
+  if(st===0) story = 'The inverter is in standby. Nothing is feeding a load.';
+  else if(st===2) story = 'The battery is feeding the ' + watts(d.loadW) + ' W load.';
+  else if(st===5) story = loadOn ? 'Solar is charging the battery and feeding the load.' : 'The inverter is charging the battery. The load is idle.';
+  else if(loadOn) story = loadFrom + ' is feeding the load.';
+  if(d.state==='stale') story = 'Last good reading: ' + story;
+  return {
+    pv:pvOn, grid:gridOn,
+    battToInv: d.jk && d.flow==='Discharging',
+    invToBatt: d.jk && d.flow==='Charging',
+    load:loadOn, bypass, loadFrom, batt: d.jk ? d.flow : 'No BMS', doing:d.status, story
+  };
+}
+function nodeClass(active, kind){ return (active ? 'active ' + kind : 'idle'); }
+function overviewBody(d){
+  const f = flowsFor(d);
+  const banner = d.state==='offline' ? 'offline' : d.state==='fault' ? 'fault' : d.state==='stale' ? 'stale' : 'live';
+  const hub = d.state==='offline' ? 'offline' : d.state==='fault' ? 'fault' : d.state==='stale' ? 'stale' : '';
+  const socOff = d.soc==null ? SOC_CIRC : SOC_CIRC * (1 - d.soc/100);
+  const battW = d.battW==null ? '—' : Math.abs(Math.round(d.battW)) + ' W';
+  return `<div class="device-body">
+    <div class="banner ${banner}"><span class="dot"></span><div class="story">${f.story}</div></div>
+    <div class="flow-wrap">
+      <div class="flow-map" id="flow-map">
+        <svg class="flow-svg" id="flow-svg" aria-hidden="true"></svg>
+        <div class="flow-nodes">
+          <div class="flow-node n-solar ${nodeClass(f.pv,'pv')}" id="node-solar"><div class="orb" id="orb-solar"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></div><div class="name">Solar</div><div class="watts">${d.pvW==null?'—':watts(d.pvW)+' W'}</div><div class="sub">${fmt(d.pvV,1)} V · ${f.pv?'feeding':'idle'}</div></div>
+          <div class="flow-node n-grid ${nodeClass(f.grid,'gridn')}" id="node-grid"><div class="orb" id="orb-grid"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M8 21h8M7 8l5-3 5 3M6 13l6-3 6 3M5 18l7-3 7 3"></path></svg></div><div class="name">Grid</div><div class="watts">${d.acIn==null?'—':watts(d.acIn)+' W'}</div><div class="sub">${fmt(d.gridV,1)} V · charge ${watts(d.acW)} W</div></div>
+          <div class="flow-node hub n-inv ${hub}" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill ${f.bypass && d.state!=='offline'?'on':''}">BYPASS</span></div><div class="name">Inverter</div><div class="watts">${d.state==='offline'?'Waiting':d.status}</div><div class="sub">Out ${fmt(d.outV,1)} V</div></div>
+          <div class="flow-node n-load ${nodeClass(f.load,'loadn')}" id="node-load"><div class="orb" id="orb-load"><svg class="icon" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg></div><div class="name">Load</div><div class="watts">${d.loadW==null?'—':watts(d.loadW)+' W'}</div><div class="sub">${fmt(d.loadPct,0)}% · ${f.load?f.loadFrom:'idle'}</div></div>
+          <div class="flow-node n-batt ${nodeClass(f.battToInv||f.invToBatt,'battn')}" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 64 64"><circle class="track" cx="32" cy="32" r="29"></circle><circle class="fill" cx="32" cy="32" r="29" stroke-dasharray="${SOC_CIRC.toFixed(1)}" stroke-dashoffset="${socOff.toFixed(1)}"></circle></svg><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name">Battery</div><div class="watts">${d.soc==null?'—':d.soc+'%'}</div><div class="sub">${battW} · ${f.batt}</div></div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function orbBox(id, map){
+  const el = document.getElementById(id);
+  if(!el) return null;
+  const a = el.getBoundingClientRect();
+  const b = map.getBoundingClientRect();
+  return {x:a.left-b.left+a.width/2, y:a.top-b.top+a.height/2, r:Math.min(a.width,a.height)/2};
+}
+function edgeCircle(from, to){
+  const dx = to.x-from.x, dy = to.y-from.y, len = Math.hypot(dx, dy) || 1;
+  return {x: from.x + dx/len*(from.r+2), y: from.y + dy/len*(from.r+2)};
+}
+function drawLcdFlow(){
+  const map = document.getElementById('flow-map');
+  const svg = document.getElementById('flow-svg');
+  if(!map || !svg || ui.screen!=='device' || ui.tab!=='overview') return;
+  const d = dev();
+  const f = flowsFor(d);
+  const w = map.clientWidth, h = map.clientHeight;
+  if(!w || !h) return;
+  svg.setAttribute('viewBox', '0 0 '+w+' '+h);
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  const solar = orbBox('orb-solar', map), grid = orbBox('orb-grid', map), inv = orbBox('orb-inv', map);
+  const batt = orbBox('orb-batt', map), load = orbBox('orb-load', map);
+  if(!solar || !grid || !inv || !batt || !load) return;
+  const live = d.state==='live';
+  function path(from, to, active, color, shift){
+    let p1 = edgeCircle(from, to), p2 = edgeCircle(to, from);
+    if(shift){
+      const dx = p2.x-p1.x, dy = p2.y-p1.y, len = Math.hypot(dx, dy) || 1;
+      p1 = {x:p1.x + (-dy/len)*shift, y:p1.y + (dx/len)*shift};
+      p2 = {x:p2.x + (-dy/len)*shift, y:p2.y + (dx/len)*shift};
+    }
+    const line = 'M'+p1.x.toFixed(1)+' '+p1.y.toFixed(1)+' L '+p2.x.toFixed(1)+' '+p2.y.toFixed(1);
+    let html = '<path class="track" d="'+line+'"></path>';
+    if(active){
+      html += '<path class="glow" d="'+line+'" stroke="'+color+'"></path>';
+      html += '<path class="live'+(live?' flowing':'')+'" d="'+line+'" stroke="'+color+'"></path>';
+      if(live){
+        html += '<circle class="dotflow" r="3.6" fill="'+color+'" opacity="0"><animateMotion dur="1.35s" repeatCount="indefinite" path="'+line+'"></animateMotion><set attributeName="opacity" to="1" begin="0.05s"></set></circle>';
+      }
+    }
+    return html;
+  }
+  let html = '';
+  html += path(solar, inv, f.pv, FLOW_COLOR.pv);
+  html += path(grid, inv, f.grid, FLOW_COLOR.grid);
+  if(f.invToBatt) html += path(inv, batt, true, FLOW_COLOR.batt);
+  else if(f.battToInv) html += path(batt, inv, true, FLOW_COLOR.batt);
+  else html += path(inv, batt, false, FLOW_COLOR.batt);
+  html += path(inv, load, f.load, f.bypass ? FLOW_COLOR.bypass : FLOW_COLOR.load);
+  svg.innerHTML = html;
+}
+
+function inverterBody(d){
+  if(d.state==='offline') return `<div class="empty"><h2>Inverter offline</h2><p>No Growatt metrics have arrived on <b>${d.growatt}/metrics</b>.</p></div>`;
+  return `<div class="device-body"><div class="rows">
+    <div class="panel"><h2>Output</h2>
+      <div class="kv"><span>Voltage / frequency</span><b>${fmt(d.outV,1)} V · ${fmt(d.outHz,2)} Hz</b></div>
+      <div class="kv"><span>Load</span><b>${watts(d.loadW)} W · ${fmt(d.loadPct,1)}%</b></div>
+      <div class="kv"><span>Priority</span><b>${d.outCfg}</b></div>
+      <div class="kv"><span>Charge source</span><b>${d.chgCfg}</b></div>
+    </div>
+    <div class="panel"><h2>Energy and heat</h2>
+      <div class="kv"><span>PV today / total</span><b>${fmt(d.today,1)} / ${fmt(d.total,0)} kWh</b></div>
+      <div class="kv"><span>Inverter</span><b>${fmt(d.invTemp,1)} °C</b></div>
+      <div class="kv"><span>DC-DC / Buck</span><b>${fmt(d.dcdc,1)} / ${fmt(d.buck,1)} °C</b></div>
+      <div class="kv"><span>MQTT status</span><b>${d.state==='stale'?'Stale':'Success reading modbus'}</b></div>
+    </div>
+  </div>
+  <div class="panel"><h2>Growatt errors</h2><div class="${d.errors==='None'?'':'err'}">${d.errors}</div></div></div>`;
+}
+
+function batteryBody(d){
+  if(!d.jk) return `<div class="empty"><h2>No BMS on this device</h2><p>${d.name} has no JK-BMS topic prefix. Add one in Settings if this inverter has a pack monitor.</p></div>`;
+  if(d.state==='offline') return `<div class="empty"><h2>BMS offline</h2><p>No retained JK-BMS state on <b>${d.jk}</b>.</p></div>`;
+  const cells = d.cellV.map((v,i)=>{
+    const cls = v===d.min?'lo':v===d.max?'hi':'';
+    return `<div class="cell ${cls}"><div class="n">${i+1}</div><div class="cv">${v.toFixed(3)}</div></div>`;
+  }).join('');
+  return `<div class="device-body"><div class="tiles">
+      <div class="tile batt"><div class="k">SOC</div><div class="v">${d.soc}<small>%</small></div><div class="sub">${d.flow}</div></div>
+      <div class="tile batt"><div class="k">Pack</div><div class="v">${fmt(d.battV,2)}<small> V</small></div><div class="sub">${fmt(d.battA,1)} A · ${fmt(d.battW,0)} W</div></div>
+      <div class="tile"><div class="k">Cells</div><div class="v">${fmt(d.avg,3)}<small> V</small></div><div class="sub">Δ ${fmt(d.delta,3)} V</div></div>
+      <div class="tile"><div class="k">MOSFET</div><div class="v">${fmt(d.mos,1)}<small> °C</small></div><div class="sub">Updated ${d.age}</div></div>
+    </div>
+    <div class="panel" style="margin-top:8px">
+      <div class="kv"><span>Charge / discharge / balance</span><b>${d.charge} · ${d.discharge} · ${d.balance}</b></div>
+      <div class="kv"><span>Min / max cell</span><b>${fmt(d.min,3)} / ${fmt(d.max,3)} V</b></div>
+      <div class="kv"><span>BMS errors</span><b>${d.bmsErrors}</b></div>
+    </div>
+    <div class="cells">${cells}</div></div>`;
+}
+
+function controlsBody(d){
+  const pinNote = d.pin ? 'Commands use the PIN saved for '+d.name+'.' : 'No PIN saved for '+d.name+'. Set one in Settings before sending a command.';
+  return `<div class="device-body"><div class="panel"><div class="kv"><span>Selected device</span><b>${d.name} · ${d.growatt}</b></div>
+    <div class="kv"><span>Last command</span><b>${ui.lastCmd}</b></div>
+    <div class="sub">${pinNote}</div></div>
+    <div class="ctrl">
+      <button class="btn" data-cmd="start">Start polling</button>
+      <button class="btn" data-cmd="stop">Stop polling</button>
+      <button class="btn" data-cmd="now">Poll now</button>
+      <button class="btn ok" data-cmd="on">Output on</button>
+      <button class="btn danger" data-cmd="off">Output off</button>
+      <button class="btn danger" data-cmd="reset">Reboot inverter ESP</button>
+    </div></div>`;
+}
+
+function dialogHtml(){
+  if(!ui.dialog) return '';
+  const d = dev();
+  const map = {
+    start:['Start polling?','Resume Modbus polling on '+d.name+'.','Send start',false],
+    stop:['Stop polling?','Pause Modbus polling on '+d.name+'. The dashboard will go stale.','Send stop',false],
+    now:['Poll now?','Ask '+d.name+' for one immediate read.','Send poll',false],
+    on:['Turn output on?','This enables AC output on '+d.name+'. Confirm the load is safe.','Turn output on',true],
+    off:['Turn output off?','This disables AC output on '+d.name+'. Loads on that inverter will lose power.','Turn output off',true],
+    reset:['Reboot '+d.name+'?','The inverter ESP will restart. Monitoring pauses until it reconnects.','Reboot',true]
+  };
+  const item = map[ui.dialog.action];
+  return `<div class="overlay"><div class="dialog ${item[3]?'strong':''}">
+    <h2>${item[0]}</h2><p>${item[1]} Command topic: ${d.growatt}/command.</p>
+    <div class="actions"><button class="btn" data-dialog="cancel">Cancel</button>
+    <button class="btn ${item[3]?'danger':'primary'}" data-dialog="ok">${item[2]}</button></div>
+  </div></div>`;
+}
+
+function setupScreen(){
+  if(ui.kb) return entryScreen();
+  const title = ui.setup==='edit' ? 'Edit device' : 'Settings';
+  let body = '';
+  if(ui.setup==='wifi') body = wifiBody();
+  if(ui.setup==='mqtt') body = mqttBody();
+  if(ui.setup==='devices') body = devicesBody();
+  if(ui.setup==='edit') body = editBody();
+  return `<section class="screen">${headerSetup(title)}<div class="body">${body}</div></section>`;
+}
+
+function steps(active){
+  return `<div class="steps"><span class="${active==='wifi'?'on':''}">1 Wi-Fi</span><span class="${active==='mqtt'?'on':''}">2 Broker</span><span class="${active==='devices'?'on':''}">3 Devices</span></div>`;
+}
+
+function wifiBody(){
+  return `<div class="setup">${steps('wifi')}
+    <div class="list">${wifiNets.map(n=>`<button class="rowbtn" data-ssid="${n.ssid}"><span><b>${n.ssid}</b><div class="meta">${n.lock?'Secured':'Open'} · ${n.rssi} dBm</div></span><span>${ui.wifiSsid===n.ssid?'Selected':''}</span></button>`).join('')}</div>
+    ${ui.wifiSsid?`<div class="field"><label>Password for ${ui.wifiSsid}</label><button class="fakein ${ui.kb==='wifiPass'?'focus':''}" data-kb="wifiPass">${ui.wifiPass? '•'.repeat(ui.wifiPass.length):'Tap to enter password'}</button></div>`:''}
+    ${ui.formError?`<div class="err">${ui.formError}</div>`:''}
+    <div class="actions"><button class="btn" data-setup="mqtt">Skip for now</button><button class="btn primary" data-setup="join">Join network</button></div>
+  </div>`;
+}
+
+function mqttBody(){
+  return `<div class="setup">${steps('mqtt')}
+    <div class="formgrid">
+      <div class="field"><label>Broker address</label><button class="fakein ${ui.kb==='mqttHost'?'focus':''}" data-kb="mqttHost">${ui.mqttHost||'192.168.8.200'}</button></div>
+      <div class="field"><label>Port</label><button class="fakein ${ui.kb==='mqttPort'?'focus':''}" data-kb="mqttPort">${ui.mqttPort||'1883'}</button></div>
+      <div class="field"><label>Username</label><button class="fakein ${ui.kb==='mqttUser'?'focus':''}" data-kb="mqttUser">${ui.mqttUser||'Optional'}</button></div>
+      <div class="field"><label>Password</label><button class="fakein ${ui.kb==='mqttPass'?'focus':''}" data-kb="mqttPass">${ui.mqttPass?'•'.repeat(ui.mqttPass.length):'Leave blank to keep saved'}</button></div>
+    </div>
+    <button class="rowbtn" data-tls="1"><span><b>Use TLS</b><div class="meta">Verify the broker certificate</div></span><span>${ui.mqttTls?'On':'Off'}</span></button>
+    <div class="actions"><button class="btn" data-setup="wifi">Back</button><button class="btn primary" data-setup="devices">Save broker</button></div>
+  </div>`;
+}
+
+function devicesBody(){
+  return `<div class="setup">${steps('devices')}
+    <div class="list">${devices.map(d=>`<button class="rowbtn" data-edit="${d.id}"><span><b>${d.name}</b><div class="meta">${d.growatt}${d.jk?' · '+d.jk:' · no BMS'} · ${d.enabled?'On':'Off'}</div></span><span>Edit</span></button>`).join('')}</div>
+    ${devices.length<4?`<button class="btn" data-add="1">Add device</button>`:`<div class="muted">Four devices is the panel limit.</div>`}
+    <div class="actions"><button class="btn" data-setup="mqtt">Back</button><button class="btn primary" data-go="home">Done</button></div>
+  </div>`;
+}
+
+function editBody(){
+  const d = ui.draft;
+  return `<div class="setup">
+    <div class="formgrid">
+      <div class="field"><label>Name</label><button class="fakein ${ui.kb==='name'?'focus':''}" data-kb="name">${d.name||'Name'}</button></div>
+      <div class="field"><label>Growatt prefix</label><button class="fakein ${ui.kb==='growatt'?'focus':''}" data-kb="growatt">${d.growatt||'growatt'}</button></div>
+      <div class="field"><label>JK-BMS prefix</label><button class="fakein ${ui.kb==='jk'?'focus':''}" data-kb="jk">${d.jk||'Optional'}</button></div>
+      <div class="field"><label>Command PIN</label><button class="fakein ${ui.kb==='pin'?'focus':''}" data-kb="pin">${d.pin?'•'.repeat(d.pin.length):'Leave blank to keep saved'}</button></div>
+    </div>
+    <button class="rowbtn" data-enable="1"><span><b>Show on overview</b><div class="meta">Disabled devices stay saved</div></span><span>${d.enabled?'On':'Off'}</span></button>
+    ${ui.formError?`<div class="err">${ui.formError}</div>`:''}
+    <div class="actions">
+      <button class="btn" data-setup="devices">Cancel</button>
+      <button class="btn danger" data-delete="1">${ui.holdDelete?'Tap again to delete':'Delete'}</button>
+      <button class="btn primary" data-save="1">Save device</button>
+    </div>
+  </div>`;
+}
+
+function keyboardHtml(){
+  if(!ui.kb) return '<div class="kb"></div>';
+  const rows = ui.kbSym
+    ? ['1234567890','-_.@/#','!$%&*?']
+    : ui.kbShift
+      ? ['QWERTYUIOP','ASDFGHJKL','ZXCVBNM']
+      : ['qwertyuiop','asdfghjkl','zxcvbnm'];
+  return `<div class="kb show">${rows.map(r=>`<div class="row">${[...r].map(ch=>`<button class="key" data-key="${ch}">${ch}</button>`).join('')}</div>`).join('')}
+    <div class="row">
+      <button class="key wide" data-key="shift">${ui.kbSym?'ABC':'Shift'}</button>
+      <button class="key wide" data-key="sym">${ui.kbSym?'ABC':'123'}</button>
+      <button class="key wide" data-key="space">Space</button>
+      <button class="key wide" data-key="back">⌫</button>
+      <button class="key wide accent" data-key="done">Done</button>
+    </div></div>`;
+}
+
+function fieldValue(){
+  if(ui.kb==='wifiPass') return ui.wifiPass;
+  if(ui.kb==='mqttHost') return ui.mqttHost;
+  if(ui.kb==='mqttPort') return ui.mqttPort;
+  if(ui.kb==='mqttUser') return ui.mqttUser;
+  if(ui.kb==='mqttPass') return ui.mqttPass;
+  if(ui.draft && ['name','growatt','jk','pin'].includes(ui.kb)) return ui.draft[ui.kb]||'';
+  return '';
+}
+function setField(v){
+  if(ui.kb==='wifiPass') ui.wifiPass=v;
+  else if(ui.kb==='mqttHost') ui.mqttHost=v;
+  else if(ui.kb==='mqttPort') ui.mqttPort=v;
+  else if(ui.kb==='mqttUser') ui.mqttUser=v;
+  else if(ui.kb==='mqttPass') ui.mqttPass=v;
+  else if(ui.draft && ['name','growatt','jk','pin'].includes(ui.kb)) ui.draft[ui.kb]=v;
+}
+
+function uniqueError(draft){
+  if(!draft.name.trim()) return 'Give this device a name.';
+  if(!draft.growatt.trim()) return 'A Growatt topic prefix is required.';
+  const others = devices.filter(d=>d.id!==draft.id && d.enabled);
+  if(draft.enabled && others.some(d=>d.growatt===draft.growatt.trim())) return 'That Growatt prefix is already used by another device.';
+  if(draft.enabled && draft.jk.trim() && others.some(d=>d.jk && d.jk===draft.jk.trim())) return 'That JK-BMS prefix is already used by another device.';
+  if(draft.pin && (draft.pin.length<4 || draft.pin.length>31)) return 'PIN must be 4 to 31 characters.';
+  return '';
+}
+
+function render(){
+  renderScenes();
+  let html = '';
+  if(ui.screen==='home') html = homeScreen();
+  else if(ui.screen==='empty') html = emptyScreen();
+  else if(ui.screen==='device') html = deviceScreen();
+  else if(ui.screen==='welcome') html = welcomeScreen();
+  else html = setupScreen();
+  $('panel').innerHTML = html;
+  if(ui.screen==='device' && ui.tab==='overview') requestAnimationFrame(() => requestAnimationFrame(drawLcdFlow));
+}
+
+document.addEventListener('click', (ev)=>{
+  const t = ev.target.closest('button');
+  if(!t) return;
+  if(t.dataset.scene){ setScene(t.dataset.scene); return; }
+  if(t.dataset.go==='home'){ ui.screen = ui.scene==='empty' ? 'empty' : 'home'; ui.kb=null; ui.firstBoot=false; render(); return; }
+  if(t.dataset.go==='welcome'){ ui.screen='welcome'; ui.kb=null; render(); return; }
+  if(t.dataset.go==='kb-cancel'){ ui.kb=null; render(); return; }
+  if(t.dataset.go==='setup' || t.dataset.go==='setup-devices'){ ui.screen='setup'; ui.setup = t.dataset.go==='setup-devices'?'devices':'wifi'; ui.kb=null; render(); return; }
+  if(t.dataset.open){ ui.selected=Number(t.dataset.open); ui.screen='device'; ui.tab='overview'; render(); return; }
+  if(t.dataset.tab){ ui.tab=t.dataset.tab; ui.dialog=null; render(); return; }
+  if(t.dataset.setup==='join'){
+    if(!ui.wifiSsid){ ui.formError='Choose a network first.'; render(); return; }
+    ui.formError=''; ui.setup='mqtt'; ui.kb=null; render(); return;
+  }
+  if(t.dataset.setup){ ui.setup=t.dataset.setup; ui.kb=null; ui.formError=''; ui.holdDelete=false; render(); return; }
+  if(t.dataset.ssid){ ui.wifiSsid=t.dataset.ssid; ui.kb='wifiPass'; render(); return; }
+  if(t.dataset.tls){ ui.mqttTls=!ui.mqttTls; render(); return; }
+  if(t.dataset.kb){ ui.kb=t.dataset.kb; render(); return; }
+  if(t.dataset.edit){
+    const d = devices.find(x=>x.id===Number(t.dataset.edit));
+    ui.draft = {...d}; ui.editId=d.id; ui.setup='edit'; ui.formError=''; ui.holdDelete=false; render(); return;
+  }
+  if(t.dataset.add){
+    const id = Math.max(...devices.map(d=>d.id))+1;
+    ui.draft = {id,name:'',growatt:'',jk:'',pin:'',enabled:true,state:'offline',status:'—',pvW:null,loadW:null,soc:null,errors:'No MQTT data',jkName:'',age:'never',cellV:[]};
+    ui.editId=null; ui.setup='edit'; render(); return;
+  }
+  if(t.dataset.enable){ ui.draft.enabled=!ui.draft.enabled; render(); return; }
+  if(t.dataset.save){
+    const err = uniqueError(ui.draft);
+    if(err){ ui.formError=err; render(); return; }
+    const saved = {...ui.draft, name:ui.draft.name.trim(), growatt:ui.draft.growatt.trim(), jk:(ui.draft.jk||'').trim()};
+    const idx = devices.findIndex(d=>d.id===saved.id);
+    if(idx>=0) devices[idx] = {...devices[idx], ...saved};
+    else devices.push({...devices[3], ...saved, state:'offline', errors:'No MQTT data'});
+    ui.setup='devices'; ui.kb=null; ui.formError=''; render(); return;
+  }
+  if(t.dataset.delete){
+    if(!ui.holdDelete){ ui.holdDelete=true; render(); return; }
+    const idx = devices.findIndex(d=>d.id===ui.draft.id);
+    if(idx>=0) devices.splice(idx,1);
+    ui.setup='devices'; ui.holdDelete=false; render(); return;
+  }
+  if(t.dataset.cmd){
+    const d = dev();
+    if(!d.pin){ ui.screen='setup'; ui.setup='devices'; render(); return; }
+    ui.dialog = {kind: ['on','off','reset'].includes(t.dataset.cmd)?'strong':'normal', action:t.dataset.cmd};
+    render(); return;
+  }
+  if(t.dataset.dialog==='cancel'){ ui.dialog=null; render(); return; }
+  if(t.dataset.dialog==='ok'){
+    const names = {start:'Start polling',stop:'Stop polling',now:'Poll now',on:'Output on',off:'Output off',reset:'Reboot'};
+    ui.lastCmd = names[ui.dialog.action]+' sent to '+dev().name;
+    ui.toast = ui.lastCmd;
+    ui.dialog=null; render();
+    setTimeout(()=>{ui.toast=''; render();}, 1800);
+    return;
+  }
+  if(t.dataset.key){
+    const k = t.dataset.key;
+    if(k==='done'){ ui.kb=null; render(); return; }
+    if(k==='shift'){ if(ui.kbSym) ui.kbSym=false; else ui.kbShift=!ui.kbShift; render(); return; }
+    if(k==='sym'){ ui.kbSym=!ui.kbSym; render(); return; }
+    let v = fieldValue();
+    if(k==='back') v = v.slice(0,-1);
+    else if(k==='space') v += ' ';
+    else v += k;
+    setField(v); render();
+  }
+});
+
+setScene('live');
+</script>
+</body>
+</html>

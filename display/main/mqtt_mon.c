@@ -1,0 +1,193 @@
+#include "mqtt_mon.h"
+
+#include "model.h"
+#include "settings.h"
+#include "wifi_app.h"
+
+#include <stdio.h>
+#include <string.h>
+#include "esp_crt_bundle.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "mqtt_client.h"
+
+static const char *TAG = "mqtt_mon";
+static esp_mqtt_client_handle_t s_client;
+static bool s_connected;
+static bool s_started;
+static char s_error[80];
+static char s_client_id[32];
+static char s_topic[160];
+static char s_payload[6144];
+static int s_topic_len;
+static int s_payload_len;
+
+static void release_client(void)
+{
+    if (!s_client) return;
+    esp_mqtt_client_stop(s_client);
+    esp_mqtt_client_destroy(s_client);
+    s_client = NULL;
+    s_connected = false;
+    s_started = false;
+}
+
+static void subscribe_all(esp_mqtt_client_handle_t client)
+{
+    display_settings_t *cfg = settings_get();
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+        if (!cfg->devices[i].enabled) continue;
+        char topic[48];
+        if (cfg->devices[i].growatt[0]) {
+            snprintf(topic, sizeof(topic), "%s/#", cfg->devices[i].growatt);
+            esp_mqtt_client_subscribe(client, topic, 0);
+        }
+        if (cfg->devices[i].jk[0]) {
+            snprintf(topic, sizeof(topic), "%s/#", cfg->devices[i].jk);
+            esp_mqtt_client_subscribe(client, topic, 0);
+        }
+    }
+}
+
+static void finish_message(void)
+{
+    if (s_topic_len <= 0) return;
+    s_topic[s_topic_len] = '\0';
+    s_payload[s_payload_len] = '\0';
+    model_handle_topic(s_topic, s_payload);
+    s_topic_len = 0;
+    s_payload_len = 0;
+}
+
+static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    esp_mqtt_event_handle_t event = data;
+    switch ((esp_mqtt_event_id_t)id) {
+        case MQTT_EVENT_CONNECTED:
+            s_connected = true;
+            s_error[0] = '\0';
+            ESP_LOGI(TAG, "connected");
+            subscribe_all(event->client);
+            break;
+        case MQTT_EVENT_DISCONNECTED:
+            s_connected = false;
+            strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
+            break;
+        case MQTT_EVENT_ERROR:
+            strncpy(s_error, "MQTT connection error", sizeof(s_error) - 1);
+            break;
+        case MQTT_EVENT_DATA: {
+            if (event->current_data_offset == 0) {
+                s_topic_len = event->topic_len;
+                if (s_topic_len >= (int)sizeof(s_topic)) s_topic_len = sizeof(s_topic) - 1;
+                memcpy(s_topic, event->topic, s_topic_len);
+                s_payload_len = 0;
+            }
+            int copy = event->data_len;
+            if (s_payload_len + copy >= (int)sizeof(s_payload)) {
+                copy = (int)sizeof(s_payload) - 1 - s_payload_len;
+            }
+            if (copy > 0) {
+                memcpy(s_payload + s_payload_len, event->data, copy);
+                s_payload_len += copy;
+            }
+            if (event->current_data_offset + event->data_len >= event->total_data_len) {
+                finish_message();
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+static void start_client(void)
+{
+    display_settings_t *cfg = settings_get();
+    if (!cfg->mqtt_host[0] || !wifi_app_connected()) return;
+    release_client();
+    esp_mqtt_client_config_t config = {0};
+    config.broker.address.hostname = cfg->mqtt_host;
+    config.broker.address.port = cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883;
+    config.broker.address.transport = cfg->mqtt_tls ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
+    if (cfg->mqtt_tls) config.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+    if (cfg->mqtt_user[0]) config.credentials.username = cfg->mqtt_user;
+    if (cfg->mqtt_pass[0]) config.credentials.authentication.password = cfg->mqtt_pass;
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(s_client_id, sizeof(s_client_id), "lcdmon-%02x%02x%02x%02x%02x%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    config.credentials.client_id = s_client_id;
+    config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
+    config.buffer.size = 8192;
+    config.buffer.out_size = 1024;
+    s_client = esp_mqtt_client_init(&config);
+    if (!s_client) {
+        strncpy(s_error, "MQTT init failed", sizeof(s_error) - 1);
+        return;
+    }
+    esp_mqtt_client_register_event(s_client, MQTT_EVENT_ANY, on_mqtt, NULL);
+    if (esp_mqtt_client_start(s_client) != ESP_OK) {
+        strncpy(s_error, "MQTT start failed", sizeof(s_error) - 1);
+        release_client();
+        return;
+    }
+    s_started = true;
+    strncpy(s_error, "Connecting to broker", sizeof(s_error) - 1);
+}
+
+void mqtt_mon_init(void)
+{
+    s_error[0] = '\0';
+}
+
+void mqtt_mon_apply(void)
+{
+    release_client();
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+        model_lock();
+        model_reset_device(i);
+        model_unlock();
+    }
+}
+
+void mqtt_mon_poll(void)
+{
+    display_settings_t *cfg = settings_get();
+    if (!wifi_app_connected() || !cfg->mqtt_host[0]) {
+        if (s_started) release_client();
+        if (!cfg->mqtt_host[0]) strncpy(s_error, "Broker not set", sizeof(s_error) - 1);
+        else if (!wifi_app_connected()) strncpy(s_error, "Waiting for Wi-Fi", sizeof(s_error) - 1);
+        return;
+    }
+    if (!s_started) start_client();
+}
+
+bool mqtt_mon_connected(void)
+{
+    return s_connected;
+}
+
+const char *mqtt_mon_error(void)
+{
+    return s_error;
+}
+
+bool mqtt_mon_send(int device_index, const char *leaf, const char *command)
+{
+    display_settings_t *cfg = settings_get();
+    if (device_index < 0 || device_index >= DISPLAY_MAX_DEVICES) return false;
+    display_device_cfg_t *dev = &cfg->devices[device_index];
+    if (!s_client || !s_connected || !dev->growatt[0] || !dev->pin[0] || !leaf || !command) return false;
+    char topic[64];
+    char payload[80];
+    snprintf(topic, sizeof(topic), "%s/command/%s", dev->growatt, leaf);
+    snprintf(payload, sizeof(payload), "%s %s", dev->pin, command);
+    int id = esp_mqtt_client_publish(s_client, topic, payload, 0, 1, 0);
+    if (id < 0) return false;
+    model_lock();
+    snprintf(model_device(device_index)->last_cmd, sizeof(model_device(device_index)->last_cmd),
+             "%s %s", leaf, command);
+    model_unlock();
+    return true;
+}

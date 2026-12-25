@@ -14,6 +14,7 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [tcp-debug.md](tcp-debug.md) | TCP debug server on port 1234, PIN-locked commands |
 | [ota.md](ota.md) | Dual `ota_0`/`ota_1`, POST `/ota`, GET `/version` |
 | [configuration.md](configuration.md) | `config.h`, `sdkconfig.defaults`, partitions, build/flash |
+| [../display/README.md](../display/README.md) | Waveshare 800×480 MQTT monitor, setup, and flash |
 
 ## Current status (2026-12-25)
 
@@ -31,3 +32,6 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   on the Settings page. See [web-ui.md](web-ui.md).
 - UI mockup: `ui/dashboard_design.html` is an approval-gate mockup, not
   live firmware. The live pages are served from `main/web_ui.c`.
+- LCD monitor: `display/` is a separate ESP-IDF project for the Waveshare
+  ESP32-S3-Touch-LCD-7. It reads the same MQTT topics and sends PIN
+  commands. See [display/README.md](../display/README.md).
