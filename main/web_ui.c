@@ -117,7 +117,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -172,7 +172,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -294,7 +294,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -350,7 +350,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -420,7 +420,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -612,7 +612,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -686,7 +686,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.33</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1811,18 +1811,38 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
     //   &topic=growatt&growatt_topic=growatt&jk_topic=jk-bms
     // "topic" is the legacy alias for the Growatt topic prefix.
     char port_str[16] = {0};
-    httpd_get_query_str(req, "host", g_state->mqtt_host, sizeof(g_state->mqtt_host) - 1);
-    httpd_get_query_str(req, "user", g_state->mqtt_user, sizeof(g_state->mqtt_user) - 1);
-    char mqtt_password[64] = {0};
+    char mqtt_host[192] = {0};
+    char mqtt_user[96] = {0};
+    char mqtt_topic[192] = {0};
+    char jk_topic[192] = {0};
+    if (httpd_get_query_str(req, "host", mqtt_host, sizeof(mqtt_host))) {
+        url_decode_inplace(mqtt_host);
+        strncpy(g_state->mqtt_host, mqtt_host, sizeof(g_state->mqtt_host) - 1);
+        g_state->mqtt_host[sizeof(g_state->mqtt_host) - 1] = '\0';
+    }
+    if (httpd_get_query_str(req, "user", mqtt_user, sizeof(mqtt_user))) {
+        url_decode_inplace(mqtt_user);
+        strncpy(g_state->mqtt_user, mqtt_user, sizeof(g_state->mqtt_user) - 1);
+        g_state->mqtt_user[sizeof(g_state->mqtt_user) - 1] = '\0';
+    }
+    char mqtt_password[192] = {0};
     if (httpd_get_query_str(req, "password", mqtt_password, sizeof(mqtt_password)) && mqtt_password[0]) {
+        url_decode_inplace(mqtt_password);
         strncpy(g_state->mqtt_password, mqtt_password, sizeof(g_state->mqtt_password) - 1);
         g_state->mqtt_password[sizeof(g_state->mqtt_password) - 1] = '\0';
     }
-    if (httpd_get_query_str(req, "growatt_topic", g_state->mqtt_topic, sizeof(g_state->mqtt_topic) - 1)) {
-    } else if (httpd_get_query_str(req, "topic", g_state->mqtt_topic, sizeof(g_state->mqtt_topic) - 1)) {
+    if (httpd_get_query_str(req, "growatt_topic", mqtt_topic, sizeof(mqtt_topic)) ||
+        httpd_get_query_str(req, "topic", mqtt_topic, sizeof(mqtt_topic))) {
+        url_decode_inplace(mqtt_topic);
+        strncpy(g_state->mqtt_topic, mqtt_topic, sizeof(g_state->mqtt_topic) - 1);
+        g_state->mqtt_topic[sizeof(g_state->mqtt_topic) - 1] = '\0';
     }
-    httpd_get_query_str(req, "jk_topic", g_state->jk_bms_topic, sizeof(g_state->jk_bms_topic) - 1);
-    httpd_get_query_str(req, "jk_bms_topic", g_state->jk_bms_topic, sizeof(g_state->jk_bms_topic) - 1);
+    if (httpd_get_query_str(req, "jk_topic", jk_topic, sizeof(jk_topic)) ||
+        httpd_get_query_str(req, "jk_bms_topic", jk_topic, sizeof(jk_topic))) {
+        url_decode_inplace(jk_topic);
+        strncpy(g_state->jk_bms_topic, jk_topic, sizeof(g_state->jk_bms_topic) - 1);
+        g_state->jk_bms_topic[sizeof(g_state->jk_bms_topic) - 1] = '\0';
+    }
     if (httpd_get_query_str(req, "port", port_str, sizeof(port_str))) {
         g_state->mqtt_client.port = strtol(port_str, NULL, 10);
     }
@@ -1862,9 +1882,10 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
     // If enabled=0 or ssid/password empty, the device falls back to AP
     // (AP_SSID/AP_PASSWORD). Channel/max_sta apply to the AP fallback.
     // Persist and restart: Wi-Fi must restart to apply new credentials.
-    char ssid[64] = {0}, password[32] = {0};
+    char ssid[128] = {0}, password[192] = {0};
     int channel = -1, max_sta = -1, enabled = -1;
     if (httpd_get_query_str(req, "ssid", ssid, sizeof(ssid))) {
+        url_decode_inplace(ssid);
         strncpy(g_state->wifi_ssid, ssid, sizeof(g_state->wifi_ssid) - 1);
         g_state->wifi_ssid[sizeof(g_state->wifi_ssid) - 1] = '\0';
     }
@@ -1872,6 +1893,7 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
     if (httpd_get_query_int(req, "open", &open_net) && open_net) {
         g_state->wifi_password[0] = '\0';
     } else if (httpd_get_query_str(req, "password", password, sizeof(password)) && password[0]) {
+        url_decode_inplace(password);
         strncpy(g_state->wifi_password, password, sizeof(g_state->wifi_password) - 1);
         g_state->wifi_password[sizeof(g_state->wifi_password) - 1] = '\0';
     }

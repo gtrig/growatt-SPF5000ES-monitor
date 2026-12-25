@@ -7,14 +7,14 @@
  * before settings_load() overwrites them with stored values. */
 typedef struct {
     char wifi_ssid[64];
-    char wifi_password[32];
+    char wifi_password[64];
     int wifi_channel;
     int wifi_max_sta;
     bool wifi_enabled;
 
     char mqtt_host[64];
     char mqtt_user[32];
-    char mqtt_password[32];
+    char mqtt_password[64];
     char mqtt_topic[64];
     int mqtt_port;
     bool mqtt_enabled;

@@ -20,7 +20,7 @@ typedef struct {
     mqtt_client_t mqtt_client;
     char mqtt_host[64];
     char mqtt_user[32];
-    char mqtt_password[32];
+    char mqtt_password[64];
     char mqtt_topic[64];        /* Growatt topic prefix (default "growatt") */
     char jk_bms_topic[64];      /* JK-BMS topic prefix (default "jk-bms") */
     bool mqtt_enabled;
@@ -29,7 +29,7 @@ typedef struct {
      * are non-empty, the ESP joins that network as a client. Otherwise it
      * starts as AP (AP_SSID/AP_PASSWORD from config.h). */
     char wifi_ssid[64];
-    char wifi_password[32];
+    char wifi_password[64];
     int wifi_channel;       /* AP channel when falling back */
     int wifi_max_sta;        /* AP max stations when falling back */
     bool wifi_enabled;       /* true = try STA; false = AP fallback */

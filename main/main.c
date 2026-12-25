@@ -370,12 +370,19 @@ static void init_wifi(void)
             .sta = {
                 .scan_method = WIFI_ALL_CHANNEL_SCAN,
                 .threshold.authmode = g_state->wifi_password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN,
+                .sae_pwe_h2e = WPA3_SAE_PWE_BOTH,
+                .pmf_cfg = {
+                    .capable = true,
+                    .required = false,
+                },
             },
         };
-        memcpy(sta_config.sta.ssid, g_state->wifi_ssid, sizeof(sta_config.sta.ssid) - 1);
-        sta_config.sta.ssid[sizeof(sta_config.sta.ssid) - 1] = '\0';
-        memcpy(sta_config.sta.password, g_state->wifi_password, sizeof(sta_config.sta.password) - 1);
-        sta_config.sta.password[sizeof(sta_config.sta.password) - 1] = '\0';
+        size_t ssid_len = strnlen(g_state->wifi_ssid, sizeof(sta_config.sta.ssid));
+        memset(sta_config.sta.ssid, 0, sizeof(sta_config.sta.ssid));
+        memcpy(sta_config.sta.ssid, g_state->wifi_ssid, ssid_len);
+        memset(sta_config.sta.password, 0, sizeof(sta_config.sta.password));
+        memcpy(sta_config.sta.password, g_state->wifi_password,
+               strnlen(g_state->wifi_password, sizeof(sta_config.sta.password)));
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_config));
         ESP_ERROR_CHECK(esp_wifi_start());
         esp_wifi_set_ps(WIFI_PS_NONE);

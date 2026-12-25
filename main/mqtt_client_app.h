@@ -9,7 +9,7 @@ typedef struct {
     bool connected;
     char host[64];
     char user[32];
-    char password[32];
+    char password[64];
     char topic_base[64];       /* Growatt topic prefix, e.g. "growatt" */
     char jk_topic_base[64];    /* JK-BMS topic prefix, e.g. "jk-bms" */
     int port;
