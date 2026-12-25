@@ -1139,6 +1139,7 @@ function renderMqtt(){
     if (m.user) $('mqtt-user').value = m.user;
     if (m.growatt_topic) $('mqtt-topic').value = m.growatt_topic;
     if (m.jk_bms_topic) $('mqtt-jk-topic').value = m.jk_bms_topic;
+    if ($('mqtt-tls') && m.use_tls != null) $('mqtt-tls').checked = !!m.use_tls;
   }
   const d = $('btn-mqtt-disconnect'); if (d) d.disabled = !m.connected;
 }

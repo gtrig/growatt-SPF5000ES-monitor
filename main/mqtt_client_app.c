@@ -3,6 +3,7 @@
 #include "jk_bms_ble.h"
 #include "error_log.h"
 #include "esp_log.h"
+#include "esp_crt_bundle.h"
 #include "esp_event.h"
 #include "esp_mac.h"
 #include <stdio.h>
@@ -129,6 +130,9 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     config.broker.address.hostname = client->host;
     config.broker.address.port = client->port;
     config.broker.address.transport = client->use_tls ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
+    if (client->use_tls) {
+        config.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+    }
     config.credentials.authentication.password = client->password;
     config.credentials.username = client->user;
     uint8_t mac[6] = {0};
