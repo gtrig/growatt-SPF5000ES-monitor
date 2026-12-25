@@ -8,6 +8,7 @@
 #include "ui_common.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "esp_heap_caps.h"
 
 static device_live_t s_dev[DISPLAY_MAX_DEVICES];
 static SemaphoreHandle_t s_lock;
@@ -143,7 +144,7 @@ typedef struct {
     int payload_len;
 } model_msg_t;
 
-static model_msg_t s_queue[MODEL_QUEUE_DEPTH];
+static model_msg_t *s_queue = NULL;
 static SemaphoreHandle_t s_queue_lock;
 static int s_queue_head;
 static int s_queue_count;
@@ -152,6 +153,13 @@ void model_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
     s_queue_lock = xSemaphoreCreateMutex();
+    /* Allocate the queue in PSRAM: a 50 KB static array in .bss exhausts
+     * internal DMA-capable SRAM, causing the LCD bounce buffer allocation
+     * (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) to fail and boot-loop. */
+    s_queue = heap_caps_malloc(sizeof(model_msg_t) * MODEL_QUEUE_DEPTH,
+                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_queue) return;
+    memset(s_queue, 0, sizeof(model_msg_t) * MODEL_QUEUE_DEPTH);
     s_queue_head = 0;
     s_queue_count = 0;
     memset(s_dev, 0, sizeof(s_dev));
@@ -180,7 +188,7 @@ void model_reset_device(int index)
 
 void model_enqueue_topic(const char *topic, int topic_len, const char *payload, int payload_len)
 {
-    if (!topic || !payload || topic_len <= 0 || payload_len <= 0) return;
+    if (!topic || !payload || !s_queue || topic_len <= 0 || payload_len <= 0) return;
     if (s_queue_lock == NULL) return;
     if (xSemaphoreTake(s_queue_lock, 0) != pdTRUE) return; /* contended: drop, keep callback non-blocking */
     if (s_queue_count >= MODEL_QUEUE_DEPTH) {
@@ -198,7 +206,7 @@ void model_enqueue_topic(const char *topic, int topic_len, const char *payload, 
 
 static bool model_dequeue(model_msg_t *out)
 {
-    if (!out || s_queue_lock == NULL) return false;
+    if (!out || !s_queue || s_queue_lock == NULL) return false;
     if (xSemaphoreTake(s_queue_lock, 0) != pdTRUE) return false;
     if (s_queue_count == 0) {
         xSemaphoreGive(s_queue_lock);
