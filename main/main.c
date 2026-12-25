@@ -145,7 +145,7 @@ void poll_once(void)
      * The first chunk is the live-verified set; the extra chunks provide
      * the energy counters (48-63, 64-67, 69-70, 77-78, 81-82, 85-88, 92-95)
      * used by the growatt/metrics MQTT payload. */
-    uint16_t input_buf[98];
+    uint16_t input_buf[45];
     modbus_result_t r1 = modbus_read_input_registers(&g_state->modbus, 0, 45, input_buf);
     last_request_ms = app_now_ms();
     if (r1 == MB_OK) {
