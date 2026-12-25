@@ -6,6 +6,7 @@ idf_component_register(
         "mqtt_mon.c"
         "model.c"
         "ui.c"
+        "ui_common.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
