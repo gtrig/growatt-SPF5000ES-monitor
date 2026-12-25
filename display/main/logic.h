@@ -8,9 +8,11 @@
 
 #include "model.h"
 
-/* Data freshness / battery thresholds used by the pure helpers. */
-#define JK_FRESH_MS 15000u
-#define METRICS_STALE_MS 20000u
+/* Data freshness / battery thresholds used by the pure helpers.
+ * Both were 15/20 s, so a slightly slower poll (e.g. after the MQTT queue
+ * fix) marked data STALE even though it was fresh — ~1 min tolerates it. */
+#define JK_FRESH_MS 60000u
+#define METRICS_STALE_MS 60000u
 #define BATTERY_CURRENT_THRESHOLD_A 0.2f
 #define FLOW_POWER_MIN_W 15
 #define FLOW_VOLTAGE_MIN_V 50
