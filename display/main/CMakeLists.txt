@@ -11,6 +11,7 @@ idf_component_register(
         "ui_flow.c"
         "ui_home.c"
         "ui_device.c"
+        "ui_setup.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
