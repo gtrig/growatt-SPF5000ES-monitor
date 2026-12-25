@@ -80,7 +80,7 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
 {
     lv_obj_t *hdr = lv_obj_create(parent);
     style_screen(hdr);
-    lv_obj_set_size(hdr, 800, 52);
+    lv_obj_set_size(hdr, SCREEN_W, HEADER_H);
     lv_obj_set_style_bg_color(hdr, lv_color_hex(COL_BG2), 0);
     lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(hdr, 1, 0);
@@ -92,7 +92,7 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
 
     if (!home) {
         lv_obj_t *back = button(hdr, LV_SYMBOL_LEFT, COL_CARD, COL_TEXT);
-        lv_obj_set_size(back, 48, 44);
+        lv_obj_set_size(back, HEADER_BTN_W, HEADER_BTN_H);
         lv_obj_add_event_cb(back, device ? go_home : go_back, LV_EVENT_CLICKED, NULL);
     } else {
         label(hdr, "ESPGrowatt", &lv_font_montserrat_16, COL_ACCENT);
@@ -123,7 +123,7 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
     }
     if (home || device) {
         lv_obj_t *set = button(hdr, LV_SYMBOL_SETTINGS, COL_CARD, COL_TEXT);
-        lv_obj_set_size(set, 48, 44);
+        lv_obj_set_size(set, HEADER_BTN_W, HEADER_BTN_H);
         lv_obj_add_event_cb(set, go_setup, LV_EVENT_CLICKED, NULL);
     }
     return hdr;
@@ -192,7 +192,7 @@ void ui_start(void)
     lv_display_set_theme(disp, theme);
     s_root = lv_screen_active();
     style_screen(s_root);
-    lv_obj_set_size(s_root, 800, 480);
+    lv_obj_set_size(s_root, SCREEN_W, SCREEN_H);
     display_settings_t *cfg = settings_get();
     s_first_boot = !cfg->wifi_ssid[0] || !cfg->mqtt_host[0];
     strncpy(s_wifi_ssid, cfg->wifi_ssid, sizeof(s_wifi_ssid) - 1);

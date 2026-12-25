@@ -39,12 +39,12 @@ flow_info_t flows_for(int index, device_view_state_t st, const device_live_t *d,
         return f;
     }
     int code = d->status_code;
-    f.pv = d->pv_w >= 15 && (code == 1 || code == 5 || code == 7 || code == 8 || code == 9 || code == 12);
-    bool grid_charge = d->ac_chg >= 15 || code == 6 || code == 7 || code == 8 || code == 10;
+    f.pv = d->pv_w >= FLOW_POWER_MIN_W && (code == 1 || code == 5 || code == 7 || code == 8 || code == 9 || code == 12);
+    bool grid_charge = d->ac_chg >= FLOW_POWER_MIN_W || code == 6 || code == 7 || code == 8 || code == 10;
     f.bypass = code >= 8 && code <= 11;
-    bool grid_support = code == 1 && (d->ac_in >= 15 || d->grid_v > 50);
-    f.grid = (grid_charge || f.bypass || grid_support) && d->grid_v > 50;
-    f.load = d->load_w >= 15 || (f.bypass && d->out_v > 50);
+    bool grid_support = code == 1 && (d->ac_in >= FLOW_POWER_MIN_W || d->grid_v > FLOW_VOLTAGE_MIN_V);
+    f.grid = (grid_charge || f.bypass || grid_support) && d->grid_v > FLOW_VOLTAGE_MIN_V;
+    f.load = d->load_w >= FLOW_POWER_MIN_W || (f.bypass && d->out_v > FLOW_VOLTAGE_MIN_V);
     bool bms = settings_get()->devices[index].jk[0] && jk_fresh(d, now);
     if (bms) {
         bool chg = battery_is_charging(d);

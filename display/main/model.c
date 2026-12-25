@@ -189,7 +189,7 @@ device_view_state_t model_view_state(int index, uint32_t now)
     device_live_t snap = *d;
     model_unlock();
     if (!snap.metrics_valid) return DEV_VIEW_OFFLINE;
-    if (now - snap.metrics_ms > 20000) return DEV_VIEW_STALE;
+    if (now - snap.metrics_ms > METRICS_STALE_MS) return DEV_VIEW_STALE;
     if (snap.status_code == 3 || (snap.errors[0] && strcmp(snap.errors, "None") != 0 && strcmp(snap.errors, "No MQTT data") != 0)) {
         return DEV_VIEW_FAULT;
     }

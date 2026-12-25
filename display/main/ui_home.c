@@ -281,7 +281,7 @@ void build_home(void)
     make_header(s_root, "", true, false);
     lv_obj_t *body = lv_obj_create(s_root);
     style_screen(body);
-    lv_obj_set_size(body, 800, 428);
+    lv_obj_set_size(body, SCREEN_W, BODY_H);
     lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_pad_all(body, 10, 0);
 
@@ -294,8 +294,8 @@ void build_home(void)
         label(body, "No devices yet", &lv_font_montserrat_28, COL_TEXT);
         lv_obj_t *p = label(body, "Add an inverter and its MQTT topic prefixes.", &lv_font_montserrat_16, COL_MUTED);
         lv_obj_set_style_text_align(p, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_t *btn = button(body, "Add a device", COL_ACCENT, 0x111111);
-        lv_obj_set_size(btn, 220, 52);
+        lv_obj_t *btn = button(body, "Add a device", COL_ACCENT, COL_DARK_TEXT);
+        lv_obj_set_size(btn, 220, ACTION_H);
         lv_obj_add_event_cb(btn, go_devices, LV_EVENT_CLICKED, NULL);
         return;
     }
@@ -396,7 +396,7 @@ void refresh_home(void)
             /* Dark text only when the fill covers the glyphs (>=80%); light
              * text reads over the transparent icon at low SOC. */
             lv_obj_set_style_text_color(s_home_soc[i],
-                lv_color_hex(soc_pct >= 80 ? 0x111111 : COL_TEXT), 0);
+                lv_color_hex(soc_pct >= BATTERY_SOC_HIGH_PCT ? COL_DARK_TEXT : COL_TEXT), 0);
             if (s_home_batt_icon[i]) {
                 lv_obj_set_style_border_color(s_home_batt_icon[i],
                     lv_color_hex(COL_TEXT), 0);
@@ -405,8 +405,8 @@ void refresh_home(void)
                 lv_obj_set_width(s_home_batt_fill[i],
                     soc_pct * s_home_batt_fill_max[i] / 100);
                 lv_obj_set_style_bg_color(s_home_batt_fill[i],
-                    lv_color_hex(soc_pct <= 10 ? COL_BAD :
-                                  soc_pct <= 20 ? COL_WARN : COL_BATT_FILL), 0);
+                    lv_color_hex(soc_pct <= BATTERY_SOC_LOW_PCT ? COL_BAD :
+                                  soc_pct <= BATTERY_SOC_WARN_PCT ? COL_WARN : COL_BATT_FILL), 0);
             }
             if (s_home_batt_nub[i]) {
                 lv_obj_set_style_bg_color(s_home_batt_nub[i],
@@ -420,7 +420,7 @@ void refresh_home(void)
             /* Muted text on muted fill is invisible at high SOC: reuse the
              * live rule — dark text when the fill covers the glyphs. */
             lv_obj_set_style_text_color(s_home_soc[i],
-                lv_color_hex(s_last_soc[i] >= 80 ? 0x111111 : COL_MUTED), 0);
+                lv_color_hex(s_last_soc[i] >= BATTERY_SOC_HIGH_PCT ? COL_DARK_TEXT : COL_MUTED), 0);
             if (s_home_batt_icon[i]) {
                 lv_obj_set_style_border_color(s_home_batt_icon[i],
                     lv_color_hex(COL_MUTED), 0);

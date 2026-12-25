@@ -21,6 +21,31 @@
  * under glare against the near-white outline). */
 #define COL_BATT_FILL 0x00a884
 #define COL_GRID 0x2196f3
+/* Dark text used on accent (bright yellow) backgrounds. */
+#define COL_DARK_TEXT 0x111111
+
+/* Screen / layout geometry. All screen builds derive from these. */
+#define SCREEN_W 800
+#define SCREEN_H 480
+#define HEADER_H 52
+#define BODY_H (SCREEN_H - HEADER_H) /* 428 */
+#define SIDEBAR_W 136
+#define DEVICE_BODY_W (SCREEN_W - SIDEBAR_W) /* 664 */
+#define HEADER_BTN_W 48
+#define HEADER_BTN_H 44
+#define ACTION_H 52
+#define KEYBOARD_H 280
+
+/* Data freshness / battery thresholds. */
+#define JK_FRESH_MS 15000u
+#define METRICS_STALE_MS 20000u
+#define BATTERY_CURRENT_THRESHOLD_A 0.2f
+#define BATTERY_SOC_HIGH_PCT 80
+#define BATTERY_SOC_LOW_PCT 10
+#define BATTERY_SOC_WARN_PCT 20
+#define FLOW_POWER_MIN_W 15
+#define FLOW_VOLTAGE_MIN_V 50
+#define TOAST_DURATION_MS 1800u
 
 typedef enum {
     SCR_WELCOME,
@@ -77,6 +102,8 @@ typedef enum {
 
 uint32_t now_ms(void);
 void style_screen(lv_obj_t *obj);
+/* Transparent flex-row action bar: width 100%, height ACTION_H, aligned end. */
+lv_obj_t *action_row(lv_obj_t *parent);
 lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
 lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg);
 const char *state_label(device_view_state_t st);

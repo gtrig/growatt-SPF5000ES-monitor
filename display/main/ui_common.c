@@ -23,6 +23,19 @@ void style_screen(lv_obj_t *obj)
     lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
 }
 
+lv_obj_t *action_row(lv_obj_t *parent)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    style_screen(row);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, ACTION_H);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    return row;
+}
+
 lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *lbl = lv_label_create(parent);
@@ -65,7 +78,7 @@ uint32_t state_color(device_view_state_t st)
 
 bool jk_fresh(const device_live_t *d, uint32_t now)
 {
-    return d->jk_seen && (now - d->jk_ms) <= 15000;
+    return d->jk_seen && (now - d->jk_ms) <= JK_FRESH_MS;
 }
 
 void fmt_watts(char *buf, size_t n, bool valid, float w)
@@ -115,12 +128,12 @@ void set_border_if(lv_obj_t *obj, uint32_t *cached, uint32_t color)
  * while the battery is actually discharging. */
 bool battery_is_charging(const device_live_t *d)
 {
-    if (fabsf(d->batt_a) > 0.2f) return d->batt_a > 0.0f;
+    if (fabsf(d->batt_a) > BATTERY_CURRENT_THRESHOLD_A) return d->batt_a > 0.0f;
     return d->charging;
 }
 
 bool battery_is_discharging(const device_live_t *d)
 {
-    if (fabsf(d->batt_a) > 0.2f) return d->batt_a < 0.0f;
+    if (fabsf(d->batt_a) > BATTERY_CURRENT_THRESHOLD_A) return d->batt_a < 0.0f;
     return d->discharging;
 }

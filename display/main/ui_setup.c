@@ -21,7 +21,7 @@ void build_welcome(void)
     make_header(s_root, "ESPGrowatt", false, false);
     lv_obj_t *body = lv_obj_create(s_root);
     style_screen(body);
-    lv_obj_set_size(body, 800, 428);
+    lv_obj_set_size(body, SCREEN_W, BODY_H);
     lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -29,8 +29,8 @@ void build_welcome(void)
     label(body, "Set up this monitor", &lv_font_montserrat_28, COL_TEXT);
     lv_obj_t *p = label(body, "Join Wi-Fi, enter the shared MQTT broker, then add each inverter\nwith its own Growatt and JK-BMS topic prefixes.", &lv_font_montserrat_16, COL_MUTED);
     lv_obj_set_style_text_align(p, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *btn = button(body, "Start setup", COL_ACCENT, 0x111111);
-    lv_obj_set_size(btn, 220, 52);
+    lv_obj_t *btn = button(body, "Start setup", COL_ACCENT, COL_DARK_TEXT);
+    lv_obj_set_size(btn, 220, ACTION_H);
     lv_obj_add_event_cb(btn, go_setup, LV_EVENT_CLICKED, NULL);
 }
 
@@ -118,7 +118,7 @@ void build_entry(void)
         lv_textarea_set_max_length(s_kb_ta, (uint32_t)(len ? len - 1 : 16));
     }
     lv_obj_t *kb = lv_keyboard_create(s_root);
-    lv_obj_set_size(kb, 800, 280);
+    lv_obj_set_size(kb, SCREEN_W, KEYBOARD_H);
     lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(kb, s_kb_ta);
     lv_obj_add_event_cb(kb, entry_done, LV_EVENT_READY, NULL);
@@ -294,7 +294,7 @@ void build_setup(void)
     make_header(s_root, title, false, false);
     lv_obj_t *body = lv_obj_create(s_root);
     style_screen(body);
-    lv_obj_set_size(body, 800, 428);
+    lv_obj_set_size(body, SCREEN_W, BODY_H);
     lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_pad_all(body, 10, 0);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -341,21 +341,14 @@ void build_setup(void)
             field_btn(body, shown, s_wifi_pass[0] ? "********" : "", FIELD_WIFI_PASS);
         }
         if (s_form_error[0]) label(body, s_form_error, &lv_font_montserrat_14, COL_BAD);
-        lv_obj_t *actions = lv_obj_create(body);
-        style_screen(actions);
-        lv_obj_set_style_bg_opa(actions, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(actions, LV_PCT(100));
-        lv_obj_set_height(actions, 52);
-        lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(actions, 8, 0);
+        lv_obj_t *actions = action_row(body);
         lv_obj_t *rescan = button(actions, "Rescan", COL_CARD, COL_TEXT);
         lv_obj_set_size(rescan, 120, 44);
         lv_obj_add_event_cb(rescan, rescan_wifi, LV_EVENT_CLICKED, NULL);
         lv_obj_t *skip = button(actions, "Skip for now", COL_CARD, COL_TEXT);
         lv_obj_set_size(skip, 150, 44);
         lv_obj_add_event_cb(skip, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
-        lv_obj_t *join = button(actions, "Join network", COL_ACCENT, 0x111111);
+        lv_obj_t *join = button(actions, "Join network", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(join, 160, 44);
         lv_obj_add_event_cb(join, join_wifi, LV_EVENT_CLICKED, NULL);
     } else if (s_setup == SETUP_MQTT) {
@@ -377,18 +370,11 @@ void build_setup(void)
         lv_obj_set_height(tls, 44);
         lv_obj_add_event_cb(tls, toggle_tls, LV_EVENT_CLICKED, NULL);
         if (s_form_error[0]) label(body, s_form_error, &lv_font_montserrat_14, COL_BAD);
-        lv_obj_t *actions = lv_obj_create(body);
-        style_screen(actions);
-        lv_obj_set_style_bg_opa(actions, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(actions, LV_PCT(100));
-        lv_obj_set_height(actions, 52);
-        lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(actions, 8, 0);
+        lv_obj_t *actions = action_row(body);
         lv_obj_t *back = button(actions, "Back", COL_CARD, COL_TEXT);
         lv_obj_set_size(back, 120, 44);
         lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_WIFI);
-        lv_obj_t *save = button(actions, "Save broker", COL_ACCENT, 0x111111);
+        lv_obj_t *save = button(actions, "Save broker", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(save, 160, 44);
         lv_obj_add_event_cb(save, save_broker, LV_EVENT_CLICKED, NULL);
     } else if (s_setup == SETUP_DEVICES) {
@@ -422,18 +408,11 @@ void build_setup(void)
         } else {
             label(body, "Four devices is the panel limit.", &lv_font_montserrat_14, COL_MUTED);
         }
-        lv_obj_t *actions = lv_obj_create(body);
-        style_screen(actions);
-        lv_obj_set_style_bg_opa(actions, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(actions, LV_PCT(100));
-        lv_obj_set_height(actions, 52);
-        lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(actions, 8, 0);
+        lv_obj_t *actions = action_row(body);
         lv_obj_t *back = button(actions, "Back", COL_CARD, COL_TEXT);
         lv_obj_set_size(back, 120, 44);
         lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
-        lv_obj_t *done = button(actions, "Done", COL_ACCENT, 0x111111);
+        lv_obj_t *done = button(actions, "Done", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(done, 140, 44);
         lv_obj_add_event_cb(done, go_home, LV_EVENT_CLICKED, NULL);
     } else {
@@ -453,21 +432,14 @@ void build_setup(void)
         lv_obj_set_height(en, 44);
         lv_obj_add_event_cb(en, toggle_enable, LV_EVENT_CLICKED, NULL);
         if (s_form_error[0]) label(body, s_form_error, &lv_font_montserrat_14, COL_BAD);
-        lv_obj_t *actions = lv_obj_create(body);
-        style_screen(actions);
-        lv_obj_set_style_bg_opa(actions, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(actions, LV_PCT(100));
-        lv_obj_set_height(actions, 52);
-        lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(actions, 8, 0);
+        lv_obj_t *actions = action_row(body);
         lv_obj_t *cancel = button(actions, "Cancel", COL_CARD, COL_TEXT);
         lv_obj_set_size(cancel, 120, 44);
         lv_obj_add_event_cb(cancel, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_DEVICES);
         lv_obj_t *del = button(actions, s_hold_delete ? "Tap again to delete" : "Delete", COL_BAD, COL_TEXT);
         lv_obj_set_size(del, 200, 44);
         lv_obj_add_event_cb(del, delete_device, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *save = button(actions, "Save device", COL_ACCENT, 0x111111);
+        lv_obj_t *save = button(actions, "Save device", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(save, 150, 44);
         lv_obj_add_event_cb(save, save_device, LV_EVENT_CLICKED, NULL);
     }

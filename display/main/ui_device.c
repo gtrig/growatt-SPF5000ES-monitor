@@ -84,12 +84,13 @@ void build_inverter(void)
     lv_obj_set_flex_flow(prio, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(prio, 8, 0);
     const char *prio_names[] = {"SBU", "Solar first", "Utility first", "SUB"};
+    const cmd_id_t prio_cmds[] = {CMD_PRIO_SBU, CMD_PRIO_SOLAR, CMD_PRIO_UTILITY, CMD_PRIO_SUB};
     for (int i = 0; i < 4; i++) {
         s_prio_btn[i] = button(prio, prio_names[i], COL_CARD2, COL_TEXT);
         lv_obj_set_flex_grow(s_prio_btn[i], 1);
         lv_obj_set_height(s_prio_btn[i], LV_PCT(100));
         lv_obj_set_style_text_font(lv_obj_get_child(s_prio_btn[i], 0), &lv_font_montserrat_14, 0);
-        lv_obj_add_event_cb(s_prio_btn[i], ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)(CMD_PRIO_SBU + i));
+        lv_obj_add_event_cb(s_prio_btn[i], ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)prio_cmds[i]);
     }
     lv_obj_t *err = panel(s_body, "Growatt errors");
     lv_obj_set_width(err, LV_PCT(100));
@@ -178,80 +179,70 @@ void build_battery(void)
     }
 }
 
+typedef struct {
+    cmd_id_t id;
+    const char *leaf;
+    const char *word;
+    const char *title;
+    bool uses_jk;
+    bool strong;
+} cmd_def_t;
+
+static const cmd_def_t cmd_defs[] = {
+    { CMD_START, "polling", "start", "Start polling?", false, false },
+    { CMD_STOP, "polling", "stop", "Stop polling?", false, false },
+    { CMD_NOW, "poll", "now", "Poll now?", false, false },
+    { CMD_ON, "toggle", "on", "Turn output on?", false, true },
+    { CMD_OFF, "toggle", "off", "Turn output off?", false, true },
+    { CMD_RESET, "reset", "reset", "Reboot inverter ESP?", false, true },
+    { CMD_PRIO_SBU, "output", "sbu", "Set priority to SBU?", false, false },
+    { CMD_PRIO_SOLAR, "output", "solar", "Set priority to solar first?", false, false },
+    { CMD_PRIO_UTILITY, "output", "utility", "Set priority to utility first?", false, false },
+    { CMD_PRIO_SUB, "output", "sub", "Set priority to SUB?", false, false },
+    { CMD_CHG_ON, "charging", "on", "Turn charge on?", true, false },
+    { CMD_CHG_OFF, "charging", "off", "Turn charge off?", true, false },
+    { CMD_DIS_ON, "discharging", "on", "Turn discharge on?", true, false },
+    { CMD_DIS_OFF, "discharging", "off", "Turn discharge off?", true, true },
+    { CMD_EMG_ON, "emergency", "on", "Turn emergency mode on?", true, true },
+    { CMD_EMG_OFF, "emergency", "off", "Turn emergency mode off?", true, false },
+};
+
+static const cmd_def_t *cmd_def(cmd_id_t cmd)
+{
+    for (size_t i = 0; i < sizeof(cmd_defs) / sizeof(cmd_defs[0]); i++) {
+        if (cmd_defs[i].id == cmd) return &cmd_defs[i];
+    }
+    return NULL;
+}
+
 bool cmd_uses_jk(cmd_id_t cmd)
 {
-    return cmd >= CMD_CHG_ON && cmd <= CMD_EMG_OFF;
+    const cmd_def_t *def = cmd_def(cmd);
+    return def && def->uses_jk;
 }
 
 bool cmd_is_strong(cmd_id_t cmd)
 {
-    return cmd == CMD_ON || cmd == CMD_OFF || cmd == CMD_RESET || cmd == CMD_DIS_OFF || cmd == CMD_EMG_ON;
+    const cmd_def_t *def = cmd_def(cmd);
+    return def && def->strong;
 }
 
 const char *cmd_leaf(cmd_id_t cmd)
 {
-    switch (cmd) {
-        case CMD_START:
-        case CMD_STOP: return "polling";
-        case CMD_NOW: return "poll";
-        case CMD_ON:
-        case CMD_OFF: return "toggle";
-        case CMD_PRIO_SBU:
-        case CMD_PRIO_SOLAR:
-        case CMD_PRIO_UTILITY:
-        case CMD_PRIO_SUB: return "output";
-        case CMD_CHG_ON:
-        case CMD_CHG_OFF: return "charging";
-        case CMD_DIS_ON:
-        case CMD_DIS_OFF: return "discharging";
-        case CMD_EMG_ON:
-        case CMD_EMG_OFF: return "emergency";
-        default: return "reset";
-    }
+    const cmd_def_t *def = cmd_def(cmd);
+    return def ? def->leaf : "reset";
 }
 
 const char *cmd_word(cmd_id_t cmd)
 {
-    switch (cmd) {
-        case CMD_START: return "start";
-        case CMD_STOP: return "stop";
-        case CMD_NOW: return "now";
-        case CMD_ON:
-        case CMD_CHG_ON:
-        case CMD_DIS_ON:
-        case CMD_EMG_ON: return "on";
-        case CMD_OFF:
-        case CMD_CHG_OFF:
-        case CMD_DIS_OFF:
-        case CMD_EMG_OFF: return "off";
-        case CMD_PRIO_SBU: return "sbu";
-        case CMD_PRIO_SOLAR: return "solar";
-        case CMD_PRIO_UTILITY: return "utility";
-        case CMD_PRIO_SUB: return "sub";
-        default: return "reset";
-    }
+    const cmd_def_t *def = cmd_def(cmd);
+    return def ? def->word : "reset";
 }
 
 const char *cmd_title(cmd_id_t cmd)
 {
-    switch (cmd) {
-        case CMD_START: return "Start polling?";
-        case CMD_STOP: return "Stop polling?";
-        case CMD_NOW: return "Poll now?";
-        case CMD_ON: return "Turn output on?";
-        case CMD_OFF: return "Turn output off?";
-        case CMD_PRIO_SBU: return "Set priority to SBU?";
-        case CMD_PRIO_SOLAR: return "Set priority to solar first?";
-        case CMD_PRIO_UTILITY: return "Set priority to utility first?";
-        case CMD_PRIO_SUB: return "Set priority to SUB?";
-        case CMD_CHG_ON: return "Turn charge on?";
-        case CMD_CHG_OFF: return "Turn charge off?";
-        case CMD_DIS_ON: return "Turn discharge on?";
-        case CMD_DIS_OFF: return "Turn discharge off?";
-        case CMD_EMG_ON: return "Turn emergency mode on?";
-        case CMD_EMG_OFF: return "Turn emergency mode off?";
-        default: return "Reboot inverter ESP?";
-    }
+    const cmd_def_t *def = cmd_def(cmd);
+    return def ? def->title : "Reboot inverter ESP?";
 }
 
 void ask_cmd_id(cmd_id_t cmd)
@@ -285,7 +276,7 @@ void ask_bms(lv_event_t *e)
     model_unlock();
     if (!seen) {
         snprintf(s_toast, sizeof(s_toast), "Switch state not received yet");
-        s_toast_until = now_ms() + 1800;
+        s_toast_until = now_ms() + TOAST_DURATION_MS;
         show_screen(SCR_DEVICE);
         return;
     }
@@ -309,7 +300,7 @@ void dialog_ok(lv_event_t *e)
         ? mqtt_mon_send_jk(s_selected, cmd_leaf(s_pending_cmd), cmd_word(s_pending_cmd))
         : mqtt_mon_send(s_selected, cmd_leaf(s_pending_cmd), cmd_word(s_pending_cmd));
     snprintf(s_toast, sizeof(s_toast), ok ? "Command sent" : "Command failed");
-    s_toast_until = now_ms() + 1800;
+    s_toast_until = now_ms() + TOAST_DURATION_MS;
     s_dialog = false;
     show_screen(SCR_DEVICE);
 }
@@ -335,10 +326,11 @@ void build_controls(void)
     lv_obj_set_style_pad_column(grid, 8, 0);
     const char *names[] = {"Start polling", "Stop polling", "Poll now", "Output on", "Output off", "Reboot inverter ESP"};
     uint32_t colors[] = {COL_CARD2, COL_CARD2, COL_CARD2, 0x1b3a24, 0x3a1b1b, 0x3a1b1b};
+    const cmd_id_t cmds[] = {CMD_START, CMD_STOP, CMD_NOW, CMD_ON, CMD_OFF, CMD_RESET};
     for (int i = 0; i < 6; i++) {
         lv_obj_t *btn = button(grid, names[i], colors[i], COL_TEXT);
         lv_obj_set_grid_cell(btn, LV_GRID_ALIGN_STRETCH, i % 2, 1, LV_GRID_ALIGN_STRETCH, i / 2, 1);
-        lv_obj_add_event_cb(btn, ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(btn, ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)cmds[i]);
     }
 }
 
@@ -355,8 +347,8 @@ void build_device(void)
     make_header(s_root, dev->name[0] ? dev->name : "Device", false, true);
     s_body = lv_obj_create(s_root);
     style_screen(s_body);
-    lv_obj_set_size(s_body, 800 - 136, 428);
-    lv_obj_set_pos(s_body, 0, 52);
+    lv_obj_set_size(s_body, DEVICE_BODY_W, BODY_H);
+    lv_obj_set_pos(s_body, 0, HEADER_H);
     lv_obj_set_style_pad_all(s_body, 8, 0);
     if (s_tab == TAB_OVERVIEW) build_overview();
     else if (s_tab == TAB_INVERTER) build_inverter();
@@ -365,8 +357,8 @@ void build_device(void)
 
     lv_obj_t *tabs = lv_obj_create(s_root);
     style_screen(tabs);
-    lv_obj_set_size(tabs, 136, 428);
-    lv_obj_set_pos(tabs, 800 - 136, 52);
+    lv_obj_set_size(tabs, SIDEBAR_W, BODY_H);
+    lv_obj_set_pos(tabs, SIDEBAR_W, HEADER_H);
     lv_obj_set_style_bg_color(tabs, lv_color_hex(COL_BG2), 0);
     lv_obj_set_style_border_side(tabs, LV_BORDER_SIDE_LEFT, 0);
     lv_obj_set_style_border_width(tabs, 1, 0);
@@ -376,7 +368,7 @@ void build_device(void)
     lv_obj_set_style_pad_row(tabs, 8, 0);
     const char *names[] = {"Overview", "Inverter", "Battery", "Controls"};
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *btn = button(tabs, names[i], s_tab == (tab_id_t)i ? COL_ACCENT : COL_CARD, s_tab == (tab_id_t)i ? 0x111111 : COL_TEXT);
+        lv_obj_t *btn = button(tabs, names[i], s_tab == (tab_id_t)i ? COL_ACCENT : COL_CARD, s_tab == (tab_id_t)i ? COL_DARK_TEXT : COL_TEXT);
         lv_obj_set_style_text_font(lv_obj_get_child(btn, 0), &lv_font_montserrat_14, 0);
         lv_obj_set_width(btn, LV_PCT(100));
         lv_obj_set_flex_grow(btn, 1);
@@ -389,7 +381,7 @@ void build_device(void)
 
     if (s_dialog) {
         lv_obj_t *overlay = lv_obj_create(s_root);
-        lv_obj_set_size(overlay, 800, 480);
+        lv_obj_set_size(overlay, SCREEN_W, SCREEN_H);
         lv_obj_set_style_bg_color(overlay, lv_color_hex(0x000000), 0);
         lv_obj_set_style_bg_opa(overlay, LV_OPA_60, 0);
         lv_obj_set_style_border_width(overlay, 0, 0);
@@ -401,18 +393,11 @@ void build_device(void)
         lv_label_set_text_fmt(label(s_dialog_box, "", &lv_font_montserrat_14, COL_MUTED),
                               "Command topic: %s/command",
                               cmd_uses_jk(s_pending_cmd) ? dev->jk : dev->growatt);
-        lv_obj_t *actions = lv_obj_create(s_dialog_box);
-        style_screen(actions);
-        lv_obj_set_style_bg_opa(actions, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(actions, LV_PCT(100));
-        lv_obj_set_height(actions, 52);
-        lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(actions, 8, 0);
+        lv_obj_t *actions = action_row(s_dialog_box);
         lv_obj_t *cancel = button(actions, "Cancel", COL_CARD2, COL_TEXT);
         lv_obj_set_size(cancel, 120, 44);
         lv_obj_add_event_cb(cancel, dialog_cancel, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *ok = button(actions, "Send", strong ? COL_BAD : COL_ACCENT, strong ? COL_TEXT : 0x111111);
+        lv_obj_t *ok = button(actions, "Send", strong ? COL_BAD : COL_ACCENT, strong ? COL_TEXT : COL_DARK_TEXT);
         lv_obj_set_size(ok, 140, 44);
         lv_obj_add_event_cb(ok, dialog_ok, LV_EVENT_CLICKED, NULL);
     }
@@ -444,7 +429,7 @@ void refresh_device(void)
             if (!s_prio_btn[i]) continue;
             bool on = snap.output_config == i;
             lv_obj_set_style_bg_color(s_prio_btn[i], lv_color_hex(on ? COL_ACCENT : COL_CARD2), 0);
-            lv_obj_set_style_text_color(lv_obj_get_child(s_prio_btn[i], 0), lv_color_hex(on ? 0x111111 : COL_TEXT), 0);
+            lv_obj_set_style_text_color(lv_obj_get_child(s_prio_btn[i], 0), lv_color_hex(on ? COL_DARK_TEXT : COL_TEXT), 0);
         }
         set_text_if(s_inv_chg, model_charge_cfg(snap.charge_config));
         set_fmt_if(s_inv_energy, "%.1f / %.0f kWh", snap.today_kwh, snap.total_kwh);
