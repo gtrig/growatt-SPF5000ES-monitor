@@ -454,15 +454,15 @@ void build_overview(void)
     lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_CLICKABLE);
     flow_state.story = label(flow_state.banner, "", &lv_font_montserrat_14, COL_TEXT);
-    /* No set_pos: LVGL positions children relative to the parent's content
-     * origin, so the banner's pad (8 hor / 6 ver) already provides the inset.
-     * The old 8,6 offset double-counted the padding and pushed the label
-     * flush against the banner's right border, misaligning the text. */
-    lv_obj_set_pos(flow_state.story, 0, 0);
-    lv_obj_set_width(flow_state.story, LV_PCT(100));
-    lv_obj_set_height(flow_state.story, 88);
+    /* Center the text horizontally and vertically in the banner: LVGL has
+     * no vertical text-align style, so size the label to its text and
+     * LV_ALIGN_CENTER it in the banner's content area. The 8 px horizontal /
+     * 6 px vertical padding then provides the inset. */
     lv_label_set_long_mode(flow_state.story, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(flow_state.story, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(flow_state.story, LV_PCT(100));
+    lv_obj_set_height(flow_state.story, LV_SIZE_CONTENT);
+    lv_obj_align(flow_state.story, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_text_align(flow_state.story, LV_TEXT_ALIGN_CENTER, 0);
     /* Same offset correction as in update_flow(): +2 leaves a 6 px gap from
      * the flow's outer bottom-right corner. */
     lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, 2, 2);
