@@ -78,9 +78,7 @@ flow_info_t flows_for(int index, device_view_state_t st, const device_live_t *d,
     return f;
 }
 
-/* fit_label(), set_text_if(), set_fmt_if(), set_border_if() live in ui_common.c. */
-
-static lv_obj_t *icon_box(lv_obj_t *orb)
+lv_obj_t *icon_box(lv_obj_t *orb)
 {
     lv_obj_t *box = lv_obj_create(orb);
     lv_obj_set_size(box, 24, 24);
@@ -95,7 +93,7 @@ static lv_obj_t *icon_box(lv_obj_t *orb)
     return box;
 }
 
-static void icon_stroke(lv_obj_t *box, const lv_point_precise_t *pts, uint32_t count)
+void icon_stroke(lv_obj_t *box, const lv_point_precise_t *pts, uint32_t count)
 {
     lv_obj_t *line = lv_line_create(box);
     lv_line_set_points(line, pts, count);
@@ -106,7 +104,7 @@ static void icon_stroke(lv_obj_t *box, const lv_point_precise_t *pts, uint32_t c
     lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
 }
 
-static lv_obj_t *icon_ring(lv_obj_t *box, int x, int y, int size)
+lv_obj_t *icon_ring(lv_obj_t *box, int x, int y, int size)
 {
     lv_obj_t *ring = lv_obj_create(box);
     lv_obj_set_pos(ring, x, y);
@@ -121,7 +119,7 @@ static lv_obj_t *icon_ring(lv_obj_t *box, int x, int y, int size)
     return ring;
 }
 
-static void add_flow_icon(int idx)
+void add_flow_icon(int idx)
 {
     lv_obj_t *box = icon_box(s_orb[idx]);
     s_icon[idx] = box;
@@ -165,7 +163,7 @@ static void add_flow_icon(int idx)
     }
 }
 
-static void tint_icon(int idx, uint32_t color)
+void tint_icon(int idx, uint32_t color)
 {
     if (!s_icon[idx] || s_icon_color[idx] == color) return;
     uint32_t count = lv_obj_get_child_count(s_icon[idx]);
@@ -177,7 +175,7 @@ static void tint_icon(int idx, uint32_t color)
     s_icon_color[idx] = color;
 }
 
-static lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
+lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
 {
     int width = idx == 2 ? 196 : 148;
     int height = idx == 2 ? 118 : 108;
@@ -211,7 +209,7 @@ static lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
     return node;
 }
 
-static void place_flow_nodes(void)
+void place_flow_nodes(void)
 {
     if (!s_flow) return;
     lv_obj_update_layout(s_flow);
@@ -226,7 +224,7 @@ static void place_flow_nodes(void)
     LV_UNUSED(h);
 }
 
-static void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
+void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
 {
     lv_area_t a, b;
     lv_obj_get_coords(orb, &a);
@@ -237,7 +235,7 @@ static void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
     *y = (a.y1 + a.y2) / 2 - b.y1 - inset_y;
 }
 
-static void set_line(int i, int x1, int y1, int x2, int y2, bool active, uint32_t color)
+void set_line(int i, int x1, int y1, int x2, int y2, bool active, uint32_t color)
 {
     if (!s_line[i]) return;
     if (s_pts[i][0].x != x1 || s_pts[i][0].y != y1 || s_pts[i][1].x != x2 || s_pts[i][1].y != y2) {
@@ -261,12 +259,12 @@ static void set_line(int i, int x1, int y1, int x2, int y2, bool active, uint32_
     }
 }
 
-static int orb_stop_radius(int idx)
+int orb_stop_radius(int idx)
 {
     return (idx == 2 ? 26 : 21) + 4;
 }
 
-static void set_flow_line(int line, int from, int to, bool active, uint32_t color)
+void set_flow_line(int line, int from, int to, bool active, uint32_t color)
 {
     int x1 = s_flow_cx[from];
     int y1 = s_flow_cy[from];

@@ -21,6 +21,7 @@
 /* All shared UI state (s_root, s_screen, s_home_*, s_flow_*, s_bat_*, …)
  * lives in ui_state.c — see ui_state.h. */
 
+
 /* s_inv_*, s_bat_*, s_ctrl_*, s_dialog_*, s_setup_*, s_last_* also live in ui_state.c. */
 
 /* Helpers (now_ms, style_screen, label, button, state_*, jk_fresh,
@@ -1659,6 +1660,7 @@ static void on_tick(lv_timer_t *timer)
         }
     }
 }
+
 
 void ui_start(void)
 {
