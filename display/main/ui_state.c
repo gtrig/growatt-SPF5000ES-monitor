@@ -35,7 +35,11 @@ void clear_ptrs(void)
     }
     flow_state.geom = false;
     flow_state.banner_color = 0;
-    for (int i = 0; i < 4; i++) flow_state.dot[i] = NULL;
+    flow_state.arc_value = -1;
+    for (int i = 0; i < 4; i++) {
+        flow_state.dot[i] = NULL;
+        flow_state.dot_color[i] = 0;
+    }
 
     setup_state.list = setup_state.kb_ta = NULL;
 

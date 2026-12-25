@@ -280,11 +280,18 @@ void update_flow(void)
     if (bms) {
         set_fmt_if(flow_state.watts[4], "%d%%", (int)lroundf(snap.soc));
         set_fmt_if(flow_state.nsub[4], "%d W", (int)lroundf(fabsf(snap.batt_w)));
-        lv_arc_set_value(flow_state.soc_arc, (int)lroundf(snap.soc));
+        int arc = (int)lroundf(snap.soc);
+        if (arc != flow_state.arc_value) {
+            flow_state.arc_value = arc;
+            lv_arc_set_value(flow_state.soc_arc, arc);
+        }
     } else {
         set_text_if(flow_state.watts[4], "-");
         set_text_if(flow_state.nsub[4], f.batt);
-        lv_arc_set_value(flow_state.soc_arc, 0);
+        if (flow_state.arc_value != 0) {
+            flow_state.arc_value = 0;
+            lv_arc_set_value(flow_state.soc_arc, 0);
+        }
     }
     if (flow_state.bypass) {
         bool hide_bypass = !(f.bypass && st != DEV_VIEW_OFFLINE);
@@ -338,7 +345,10 @@ void update_flow(void)
         bool hidden = lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         if (show) {
             if (hidden) lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_style_bg_color(flow_state.dot[i], lv_color_hex(colors[i]), 0);
+            if (flow_state.dot_color[i] != colors[i]) {
+                flow_state.dot_color[i] = colors[i];
+                lv_obj_set_style_bg_color(flow_state.dot[i], lv_color_hex(colors[i]), 0);
+            }
         } else if (!hidden) {
             lv_obj_add_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         }
@@ -398,7 +408,9 @@ void build_overview(void)
     }
     flow_state.banner = lv_obj_create(flow_state.flow);
     lv_obj_set_width(flow_state.banner, 220);
-    lv_obj_set_height(flow_state.banner, LV_SIZE_CONTENT);
+    /* Fixed height: LV_SIZE_CONTENT made the banner reflow on every story
+     * update, re-laying out the whole flow diagram. */
+    lv_obj_set_height(flow_state.banner, 100);
     lv_obj_set_style_bg_color(flow_state.banner, lv_color_hex(COL_CARD2), 0);
     lv_obj_set_style_bg_opa(flow_state.banner, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(flow_state.banner, 1, 0);
@@ -408,7 +420,9 @@ void build_overview(void)
     lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_CLICKABLE);
     flow_state.story = label(flow_state.banner, "", &lv_font_montserrat_14, COL_TEXT);
+    lv_obj_set_pos(flow_state.story, 8, 6);
     lv_obj_set_width(flow_state.story, LV_PCT(100));
+    lv_obj_set_height(flow_state.story, 88);
     lv_label_set_long_mode(flow_state.story, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(flow_state.story, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);

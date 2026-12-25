@@ -128,6 +128,8 @@ typedef struct {
     uint32_t banner_color;
     uint32_t line_color[5];
     int line_width[5];
+    int arc_value; /* -1 = uninitialized; only redraws the arc when SOC changes */
+    uint32_t dot_color[4]; /* cached dot colours, 0 = uninitialized */
 } flow_state_t;
 
 extern flow_state_t flow_state;
