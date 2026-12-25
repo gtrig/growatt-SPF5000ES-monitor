@@ -28,6 +28,9 @@
 #define COL_WARN 0xff9800
 #define COL_PV 0xffb74d
 #define COL_BATT 0x00d2aa
+/* Darker, saturated fill for the home battery icon (light teal washed out
+ * under glare against the near-white outline). */
+#define COL_BATT_FILL 0x00a884
 #define COL_GRID 0x2196f3
 
 typedef enum {
@@ -110,6 +113,12 @@ static lv_obj_t *s_home_badge[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_pv[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_load[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_soc[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_batt_icon[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_batt_fill[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_batt_nub[DISPLAY_MAX_DEVICES];
+static int s_home_batt_fill_max[DISPLAY_MAX_DEVICES];
+static int s_last_soc[DISPLAY_MAX_DEVICES];
+static bool s_last_soc_valid[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_note[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_pv_sub[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_load_sub[DISPLAY_MAX_DEVICES];
@@ -438,6 +447,7 @@ static void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font,
     lv_obj_set_flex_flow(metrics, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(metrics, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(metrics, 8, 0);
+    lv_obj_add_flag(metrics, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     const char *caps[] = {"SOLAR", "LOAD", "BATTERY"};
     uint32_t colors[] = {COL_PV, COL_TEXT, COL_BATT};
     lv_obj_t **vals[] = {&s_home_pv[index], &s_home_load[index], &s_home_soc[index]};
@@ -449,8 +459,73 @@ static void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font,
         lv_obj_set_flex_grow(col, 1);
         lv_obj_set_height(col, LV_PCT(100));
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_add_flag(col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(col, caps[m], &lv_font_montserrat_12, COL_MUTED);
-        *vals[m] = label(col, "-", value_font, colors[m]);
+        if (m == 2) {
+            /* Battery icon: outline with terminal nub, fill bar showing SOC,
+             * and the SOC % text centered inside the icon. Responsive to
+             * layout: single 120px, dual 115px (the dual column is 115px
+             * wide), quad 104px. The nub protrudes past the right edge of
+             * the outline as a terminal, not inside it. */
+            int icon_w = height >= 108 ? 120 : height >= 100 ? 115 : 104;
+            int icon_h = height >= 100 ? 38 : 34;
+            int fill_h = icon_h - 8;
+            int fill_max = icon_w - 6;
+            s_home_batt_fill_max[index] = fill_max;
+            lv_obj_t *icon = lv_obj_create(col);
+            style_screen(icon);
+            lv_obj_set_style_bg_opa(icon, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(icon, 3, 0);
+            lv_obj_set_style_border_color(icon, lv_color_hex(COL_TEXT), 0);
+            lv_obj_set_style_radius(icon, 4, 0);
+            lv_obj_set_width(icon, icon_w);
+            lv_obj_set_height(icon, icon_h);
+            lv_obj_set_style_pad_all(icon, 0, 0);
+            lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_add_flag(icon, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+            s_home_batt_icon[index] = icon;
+            lv_obj_t *fill = lv_obj_create(icon);
+            style_screen(fill);
+            lv_obj_set_style_bg_color(fill, lv_color_hex(COL_BATT_FILL), 0);
+            lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(fill, 0, 0);
+            lv_obj_set_style_radius(fill, 2, 0);
+            lv_obj_set_style_pad_all(fill, 0, 0);
+            lv_obj_set_width(fill, 0);
+            lv_obj_set_height(fill, fill_h);
+            lv_obj_align(fill, LV_ALIGN_LEFT_MID, 3, 0);
+            lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
+            s_home_batt_fill[index] = fill;
+            int nub_h = 18;
+            lv_obj_t *nub = lv_obj_create(icon);
+            style_screen(nub);
+            lv_obj_set_style_bg_color(nub, lv_color_hex(COL_BATT_FILL), 0);
+            lv_obj_set_style_bg_opa(nub, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(nub, 0, 0);
+            lv_obj_set_style_radius(nub, 1, 0);
+            lv_obj_set_style_pad_all(nub, 0, 0);
+            lv_obj_set_width(nub, 6);
+            lv_obj_set_height(nub, nub_h);
+            lv_obj_set_pos(nub, icon_w, (icon_h - nub_h) / 2);
+            lv_obj_remove_flag(nub, LV_OBJ_FLAG_SCROLLABLE);
+            s_home_batt_nub[index] = nub;
+            /* Text colour is set per refresh: dark only when the fill covers
+             * the glyphs, light otherwise. Vertical centring: LVGL draws
+             * text at the top of the label object, so a label set to the
+             * full icon height appears offset up. Set the label height
+             * to the font line height and centre the label in the icon
+             * instead, so the glyphs are truly centred. */
+            const lv_font_t *soc_font = height >= 100 ? &lv_font_montserrat_16 : &lv_font_montserrat_14;
+            *vals[m] = label(icon, "-", soc_font, COL_TEXT);
+            lv_obj_set_style_text_font(*vals[m], soc_font, 0);
+            lv_obj_set_style_text_align(*vals[m], LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_width(*vals[m], icon_w);
+            lv_obj_set_height(*vals[m], lv_font_get_line_height(soc_font));
+            lv_obj_align(*vals[m], LV_ALIGN_CENTER, 0, 0);
+            lv_obj_move_foreground(*vals[m]);
+        } else {
+            *vals[m] = label(col, "-", value_font, colors[m]);
+        }
         if (with_sub) *subs[m] = label(col, "", &lv_font_montserrat_14, COL_MUTED);
     }
 }
@@ -640,6 +715,23 @@ static void build_home(void)
     }
 }
 
+/* Derive charging/discharging from the battery current sign (positive =
+ * charging, negative = discharging), falling back to the MOSFET flags
+ * when the current is near zero. The flags alone can conflict (e.g.
+ * a -4.1 A reading while the charge MOSFET flag is ON) and report CHG
+ * while the battery is actually discharging. */
+static bool battery_is_charging(const device_live_t *d)
+{
+    if (fabsf(d->batt_a) > 0.2f) return d->batt_a > 0.0f;
+    return d->charging;
+}
+
+static bool battery_is_discharging(const device_live_t *d)
+{
+    if (fabsf(d->batt_a) > 0.2f) return d->batt_a < 0.0f;
+    return d->discharging;
+}
+
 typedef struct {
     bool pv, grid, batt_to_inv, inv_to_batt, load, bypass;
     const char *load_from;
@@ -669,9 +761,11 @@ static flow_info_t flows_for(int index, device_view_state_t st, const device_liv
     f.load = d->load_w >= 15 || (f.bypass && d->out_v > 50);
     bool bms = settings_get()->devices[index].jk[0] && jk_fresh(d, now);
     if (bms) {
-        f.inv_to_batt = d->charging;
-        f.batt_to_inv = d->discharging && !d->charging;
-        f.batt = d->charging ? "Charging" : d->discharging ? "Discharging" : "Idle";
+        bool chg = battery_is_charging(d);
+        bool dis = battery_is_discharging(d);
+        f.inv_to_batt = chg;
+        f.batt_to_inv = dis && !chg;
+        f.batt = chg ? "Charging" : dis ? "Discharging" : "Idle";
     } else {
         f.batt = settings_get()->devices[index].jk[0] ? "BMS stale" : "No BMS";
     }
@@ -997,33 +1091,19 @@ static void update_flow(void)
     tint_icon(3, f.load ? COL_OK : COL_MUTED);
     tint_icon(4, (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_MUTED);
 
-    if (!s_flow_geom) place_flow_nodes();
-    int cx[5], cy[5];
-    for (int i = 0; i < 5; i++) orb_center(s_orb[i], s_flow, &cx[i], &cy[i]);
-    bool moved = !s_flow_geom;
-    for (int i = 0; i < 5; i++) {
-        if (cx[i] != s_flow_cx[i] || cy[i] != s_flow_cy[i]) moved = true;
-    }
-    if (moved && s_flow_geom) {
+    /* Geometry is fixed by node size/alignment. Re-measuring orb centres
+     * on every 400 ms refresh caused lines to jump whenever the banner
+     * layout recalculated (~5 s, the main poll interval). Cache the
+     * centres once at the first layout and never recompute them; lines
+     * are redrawn only when the cached endpoints change via set_line().
+     * Place only on the first layout, then cache the orb centres. */
+    if (!s_flow_geom) {
         place_flow_nodes();
-        for (int i = 0; i < 5; i++) orb_center(s_orb[i], s_flow, &cx[i], &cy[i]);
-    }
-    if (moved) {
-        if (s_soc_arc && s_orb[4]) {
-            lv_obj_align_to(s_soc_arc, s_orb[4], LV_ALIGN_CENTER, 0, 0);
-            lv_obj_move_foreground(s_soc_arc);
-        }
-        if (s_bypass && s_orb[2] && !lv_obj_has_flag(s_bypass, LV_OBJ_FLAG_HIDDEN)) {
-            lv_obj_align_to(s_bypass, s_orb[2], LV_ALIGN_TOP_RIGHT, 16, -6);
-            lv_obj_move_foreground(s_bypass);
-        }
-        if (s_banner) {
-            lv_obj_align(s_banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
-            lv_obj_move_foreground(s_banner);
-        }
+        if (s_soc_arc && s_orb[4]) lv_obj_align_to(s_soc_arc, s_orb[4], LV_ALIGN_CENTER, 0, 0);
+        if (s_bypass && s_orb[2]) lv_obj_align_to(s_bypass, s_orb[2], LV_ALIGN_TOP_RIGHT, 16, -6);
+        if (s_banner) lv_obj_align(s_banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
         for (int i = 0; i < 5; i++) {
-            s_flow_cx[i] = cx[i];
-            s_flow_cy[i] = cy[i];
+            orb_center(s_orb[i], s_flow, &s_flow_cx[i], &s_flow_cy[i]);
         }
         s_flow_geom = true;
     }
@@ -2026,8 +2106,73 @@ static void refresh_home(void)
             lv_label_set_text(s_home_load[i], "-");
         }
         bool bms = cfg->devices[i].jk[0] && jk_fresh(&snap, now);
-        if (bms) lv_label_set_text_fmt(s_home_soc[i], "%d%%", (int)lroundf(snap.soc));
-        else lv_label_set_text(s_home_soc[i], "-");
+        if (bms) {
+            int soc_pct = (int)lroundf(snap.soc);
+            if (soc_pct < 0) soc_pct = 0;
+            if (soc_pct > 100) soc_pct = 100;
+            s_last_soc[i] = soc_pct;
+            s_last_soc_valid[i] = true;
+            lv_label_set_text_fmt(s_home_soc[i], "%d%%", soc_pct);
+            /* Dark text only when the fill covers the glyphs (>=80%); light
+             * text reads over the transparent icon at low SOC. */
+            lv_obj_set_style_text_color(s_home_soc[i],
+                lv_color_hex(soc_pct >= 80 ? 0x111111 : COL_TEXT), 0);
+            if (s_home_batt_icon[i]) {
+                lv_obj_set_style_border_color(s_home_batt_icon[i],
+                    lv_color_hex(COL_TEXT), 0);
+            }
+            if (s_home_batt_fill[i]) {
+                lv_obj_set_width(s_home_batt_fill[i],
+                    soc_pct * s_home_batt_fill_max[i] / 100);
+                lv_obj_set_style_bg_color(s_home_batt_fill[i],
+                    lv_color_hex(soc_pct <= 10 ? COL_BAD :
+                                  soc_pct <= 20 ? COL_WARN : COL_BATT_FILL), 0);
+            }
+            if (s_home_batt_nub[i]) {
+                lv_obj_set_style_bg_color(s_home_batt_nub[i],
+                    lv_color_hex(battery_is_charging(&snap) ? COL_ACCENT :
+                                  battery_is_discharging(&snap) ? COL_PV : COL_BATT_FILL), 0);
+            }
+        } else if (cfg->devices[i].jk[0] && s_last_soc_valid[i]) {
+            /* Stale BMS: retain the last good SOC, greyed, instead of
+             * masquerading as 0% / "-". */
+            lv_label_set_text_fmt(s_home_soc[i], "%d%%", s_last_soc[i]);
+            /* Muted text on muted fill is invisible at high SOC: reuse the
+             * live rule — dark text when the fill covers the glyphs. */
+            lv_obj_set_style_text_color(s_home_soc[i],
+                lv_color_hex(s_last_soc[i] >= 80 ? 0x111111 : COL_MUTED), 0);
+            if (s_home_batt_icon[i]) {
+                lv_obj_set_style_border_color(s_home_batt_icon[i],
+                    lv_color_hex(COL_MUTED), 0);
+            }
+            if (s_home_batt_fill[i]) {
+                lv_obj_set_width(s_home_batt_fill[i],
+                    s_last_soc[i] * s_home_batt_fill_max[i] / 100);
+                lv_obj_set_style_bg_color(s_home_batt_fill[i],
+                    lv_color_hex(COL_MUTED), 0);
+            }
+            if (s_home_batt_nub[i]) {
+                lv_obj_set_style_bg_color(s_home_batt_nub[i],
+                    lv_color_hex(COL_MUTED), 0);
+            }
+        } else {
+            lv_label_set_text(s_home_soc[i], "-");
+            lv_obj_set_style_text_color(s_home_soc[i],
+                lv_color_hex(COL_TEXT), 0);
+            if (s_home_batt_icon[i]) {
+                lv_obj_set_style_border_color(s_home_batt_icon[i],
+                    lv_color_hex(COL_MUTED), 0);
+            }
+            if (s_home_batt_fill[i]) {
+                lv_obj_set_width(s_home_batt_fill[i], 0);
+                lv_obj_set_style_bg_color(s_home_batt_fill[i],
+                    lv_color_hex(COL_MUTED), 0);
+            }
+            if (s_home_batt_nub[i]) {
+                lv_obj_set_style_bg_color(s_home_batt_nub[i],
+                    lv_color_hex(COL_MUTED), 0);
+            }
+        }
         if (s_home_pv_sub[i]) {
             if (snap.metrics_valid) lv_label_set_text_fmt(s_home_pv_sub[i], "%.0f V   %.1f A", snap.pv_v, snap.pv_a);
             else lv_label_set_text(s_home_pv_sub[i], "-");
@@ -2037,7 +2182,7 @@ static void refresh_home(void)
             else lv_label_set_text(s_home_load_sub[i], "-");
         }
         if (s_home_soc_sub[i]) {
-            if (bms) lv_label_set_text_fmt(s_home_soc_sub[i], "%.2f V   %+.1f A", snap.batt_v, snap.batt_a);
+            if (bms) lv_label_set_text_fmt(s_home_soc_sub[i], "%.2f V %+.1f A", snap.batt_v, snap.batt_a);
             else lv_label_set_text(s_home_soc_sub[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
         }
         if (s_home_today[i]) {
@@ -2051,8 +2196,10 @@ static void refresh_home(void)
         if (s_home_batt_pwr[i]) {
             if (!bms) lv_label_set_text(s_home_batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else {
-                /* Short codes fit the narrow BATTERY column: "2738 W charging" clipped to "2738 W ch:" */
-                const char *mode = snap.charging ? "CHG" : snap.discharging ? "DIS" : "IDLE";
+                /* Short codes fit the narrow BATTERY column: "2738 W charging" clipped to "2738 W ch:".
+                 * Derive from current sign when the flags conflict. */
+                const char *mode = battery_is_charging(&snap) ? "CHG" :
+                                   battery_is_discharging(&snap) ? "DIS" : "IDLE";
                 lv_label_set_text_fmt(s_home_batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
             }
         }
@@ -2159,7 +2306,8 @@ static void refresh_device(void)
     }
     if (s_tab == TAB_BATTERY && s_bat_soc) {
         lv_label_set_text_fmt(s_bat_soc, "%d%%", (int)lroundf(snap.soc));
-        lv_label_set_text(s_bat_sub, snap.charging ? "Charging" : snap.discharging ? "Discharging" : "Idle");
+        lv_label_set_text(s_bat_sub,
+            battery_is_charging(&snap) ? "Charging" : battery_is_discharging(&snap) ? "Discharging" : "Idle");
         lv_label_set_text_fmt(s_bat_pack, "%.2f V", snap.batt_v);
         lv_label_set_text_fmt(s_bat_delta, "%.1f A | %d W", snap.batt_a, (int)lroundf(snap.batt_w));
         lv_label_set_text_fmt(s_bat_cells, "%.3f V", snap.avg_cell);
@@ -2223,6 +2371,10 @@ static void clear_ptrs(void)
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         s_home_cards[i] = NULL;
         s_home_name[i] = s_home_badge[i] = s_home_pv[i] = s_home_load[i] = s_home_soc[i] = s_home_note[i] = NULL;
+        s_home_batt_icon[i] = s_home_batt_fill[i] = s_home_batt_nub[i] = NULL;
+        s_home_batt_fill_max[i] = 0;
+        s_last_soc[i] = 0;
+        s_last_soc_valid[i] = false;
         s_home_pv_sub[i] = s_home_load_sub[i] = s_home_soc_sub[i] = s_home_info[i] = s_home_more[i] = NULL;
         s_home_today[i] = s_home_load_today[i] = s_home_batt_pwr[i] = NULL;
         s_home_flow[i] = s_home_avg_cell[i] = s_home_delta[i] = s_home_minmax[i] = NULL;
