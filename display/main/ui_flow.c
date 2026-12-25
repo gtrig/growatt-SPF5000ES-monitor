@@ -350,7 +350,10 @@ void update_flow(void)
         place_flow_nodes();
         if (flow_state.soc_arc && flow_state.orb[4]) lv_obj_align_to(flow_state.soc_arc, flow_state.orb[4], LV_ALIGN_CENTER, 0, 0);
         if (flow_state.bypass && flow_state.orb[2]) lv_obj_align_to(flow_state.bypass, flow_state.orb[2], LV_ALIGN_TOP_RIGHT, 16, -6);
-        if (flow_state.banner) lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+        /* LV_ALIGN offsets are relative to the parent's content area (inset by
+         * its padding), not the outer edge. +2, not -6, leaves a 6 px gap
+         * from the flow's outer bottom-right corner. */
+        if (flow_state.banner) lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, 2, 2);
         lv_obj_update_layout(flow_state.flow);
         for (int i = 0; i < 5; i++) {
             orb_center(flow_state.orb[i], flow_state.flow, &flow_state.cx[i], &flow_state.cy[i]);
@@ -456,7 +459,9 @@ void build_overview(void)
     lv_obj_set_height(flow_state.story, 88);
     lv_label_set_long_mode(flow_state.story, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(flow_state.story, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+    /* Same offset correction as in update_flow(): +2 leaves a 6 px gap from
+     * the flow's outer bottom-right corner. */
+    lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, 2, 2);
     update_flow();
 }
 
