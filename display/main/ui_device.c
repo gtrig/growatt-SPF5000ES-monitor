@@ -109,7 +109,8 @@ void build_battery(void)
     }
     uint32_t now = now_ms();
     model_lock();
-    bool fresh = jk_fresh(model_device(s_selected), now);
+    device_live_t *d = model_device(s_selected);
+    bool fresh = d && jk_fresh(d, now);
     model_unlock();
     if (!fresh) {
         lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
@@ -279,8 +280,8 @@ void ask_bms(lv_event_t *e)
     int which = (int)(intptr_t)lv_event_get_user_data(e);
     model_lock();
     device_live_t *live = model_device(s_selected);
-    bool seen = which == 0 ? live->charge_sw_seen : which == 1 ? live->discharge_sw_seen : live->emergency_sw_seen;
-    bool on = which == 0 ? live->charge_sw : which == 1 ? live->discharge_sw : live->emergency_sw;
+    bool seen = live && (which == 0 ? live->charge_sw_seen : which == 1 ? live->discharge_sw_seen : live->emergency_sw_seen);
+    bool on = live && (which == 0 ? live->charge_sw : which == 1 ? live->discharge_sw : live->emergency_sw);
     model_unlock();
     if (!seen) {
         snprintf(s_toast, sizeof(s_toast), "Switch state not received yet");
@@ -422,7 +423,12 @@ void refresh_device(void)
 {
     uint32_t now = now_ms();
     model_lock();
-    device_live_t snap = *model_device(s_selected);
+    device_live_t *live = model_device(s_selected);
+    if (!live) {
+        model_unlock();
+        return;
+    }
+    device_live_t snap = *live;
     model_unlock();
     device_view_state_t st = model_view_state(s_selected, now);
     if (s_dev_badge) {

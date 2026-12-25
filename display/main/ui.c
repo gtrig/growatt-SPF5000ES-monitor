@@ -37,7 +37,7 @@ void go_home(lv_event_t *e)
 {
     LV_UNUSED(e);
     s_first_boot = false;
-    show_screen(settings_enabled_count() ? SCR_HOME : SCR_HOME);
+    show_screen(SCR_HOME);
 }
 
 void go_setup(lv_event_t *e)

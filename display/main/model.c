@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
-#include "esp_timer.h"
+#include "ui_common.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -21,11 +21,6 @@ static const char *OUTPUT_CFG[] = {
     "Solar battery utility (SBU)", "Solar first", "Utility first", "Solar utility battery (SUB)"
 };
 static const char *CHARGE_CFG[] = { "Solar first", "Solar and utility", "Only solar" };
-
-static uint32_t now_ms(void)
-{
-    return (uint32_t)(esp_timer_get_time() / 1000);
-}
 
 static bool prefix_match(const char *topic, const char *prefix, const char **rest)
 {
@@ -144,12 +139,13 @@ void model_unlock(void) { xSemaphoreGive(s_lock); }
 
 device_live_t *model_device(int index)
 {
-    if (index < 0 || index >= DISPLAY_MAX_DEVICES) return &s_dev[0];
+    if (index < 0 || index >= DISPLAY_MAX_DEVICES) return NULL;
     return &s_dev[index];
 }
 
 void model_reset_device(int index)
 {
+    if (index < 0 || index >= DISPLAY_MAX_DEVICES) return;
     memset(&s_dev[index], 0, sizeof(s_dev[index]));
     s_dev[index].status_code = -1;
     s_dev[index].output_config = -1;
@@ -185,7 +181,12 @@ void model_handle_topic(const char *topic, const char *payload)
 device_view_state_t model_view_state(int index, uint32_t now)
 {
     model_lock();
-    device_live_t snap = *model_device(index);
+    device_live_t *d = model_device(index);
+    if (!d) {
+        model_unlock();
+        return DEV_VIEW_OFFLINE;
+    }
+    device_live_t snap = *d;
     model_unlock();
     if (!snap.metrics_valid) return DEV_VIEW_OFFLINE;
     if (now - snap.metrics_ms > 20000) return DEV_VIEW_STALE;

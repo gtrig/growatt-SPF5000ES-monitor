@@ -49,7 +49,8 @@ const char *field_label(field_id_t field)
         case FIELD_NAME: return "Device name";
         case FIELD_GROWATT: return "Growatt prefix";
         case FIELD_JK: return "JK-BMS prefix";
-        default: return "Command PIN";
+        case FIELD_PIN: return "Command PIN";
+        default: return "Unknown field";
     }
 }
 
@@ -206,7 +207,7 @@ int free_slot(void)
 {
     display_settings_t *cfg = settings_get();
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
-        if (!cfg->devices[i].name[0]) return i;
+        if (!cfg->devices[i].name[0] && !cfg->devices[i].growatt[0]) return i;
     }
     return -1;
 }

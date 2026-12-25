@@ -43,6 +43,7 @@ typedef struct {
 void model_init(void);
 void model_lock(void);
 void model_unlock(void);
+/* Returns NULL on invalid index (no silent fallback to device 0). */
 device_live_t *model_device(int index);
 void model_reset_device(int index);
 void model_handle_topic(const char *topic, const char *payload);

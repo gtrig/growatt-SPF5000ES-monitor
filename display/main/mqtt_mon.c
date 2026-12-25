@@ -186,8 +186,10 @@ static bool mqtt_mon_publish_cmd(int device_index, const char *prefix, const cha
     int id = esp_mqtt_client_publish(s_client, topic, payload, 0, 1, 0);
     if (id < 0) return false;
     model_lock();
-    snprintf(model_device(device_index)->last_cmd, sizeof(model_device(device_index)->last_cmd),
-             "%s %s", leaf, command);
+    device_live_t *live = model_device(device_index);
+    if (live) {
+        snprintf(live->last_cmd, sizeof(live->last_cmd), "%s %s", leaf, command);
+    }
     model_unlock();
     return true;
 }

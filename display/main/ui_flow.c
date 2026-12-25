@@ -291,7 +291,12 @@ void update_flow(void)
     if (!s_flow || s_screen != SCR_DEVICE || s_tab != TAB_OVERVIEW) return;
     uint32_t now = now_ms();
     model_lock();
-    device_live_t snap = *model_device(s_selected);
+    device_live_t *live = model_device(s_selected);
+    if (!live) {
+        model_unlock();
+        return;
+    }
+    device_live_t snap = *live;
     model_unlock();
     device_view_state_t st = model_view_state(s_selected, now);
     flow_info_t f = flows_for(s_selected, st, &snap, now);

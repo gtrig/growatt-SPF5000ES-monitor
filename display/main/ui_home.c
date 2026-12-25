@@ -366,7 +366,12 @@ void refresh_home(void)
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         if (!s_home_cards[i]) continue;
         model_lock();
-        device_live_t snap = *model_device(i);
+        device_live_t *live = model_device(i);
+        if (!live) {
+            model_unlock();
+            continue;
+        }
+        device_live_t snap = *live;
         model_unlock();
         device_view_state_t st = model_view_state(i, now);
         lv_label_set_text(s_home_name[i], cfg->devices[i].name);
