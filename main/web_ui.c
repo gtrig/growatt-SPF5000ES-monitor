@@ -117,7 +117,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -172,7 +172,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -294,7 +294,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -350,7 +350,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -420,7 +420,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -612,7 +612,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -686,7 +686,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.28</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.29</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1330,6 +1330,14 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
     char commands[65];
     app_state_take_lock();
     const jk_bms_state_t *bms = &g_state->jk_bms.bms;
+    char mac_json[40];
+    char name_json[80];
+    char hw_json[40];
+    char sw_json[40];
+    json_escape(mac_json, sizeof(mac_json), g_state->jk_bms.mac);
+    json_escape(name_json, sizeof(name_json), bms->name);
+    json_escape(hw_json, sizeof(hw_json), bms->hw_version);
+    json_escape(sw_json, sizeof(sw_json), bms->sw_version);
     for (int i = 0; i < 32; i++) snprintf(commands + i * 2, 3, "%02x", bms->supported_commands[i]);
     size_t off = 0;
     off = jk_json_append(buf, sizeof(buf), off,
@@ -1359,10 +1367,10 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         g_state->jk_bms.connected ? "true" : "false",
         (bms->online && bms->last_update_ms && app_now_ms() >= bms->last_update_ms &&
          (app_now_ms() - bms->last_update_ms) < 15000) ? "true" : "false",
-        g_state->jk_bms.mac,
-        bms->name,
-        bms->hw_version,
-        bms->sw_version,
+        mac_json,
+        name_json,
+        hw_json,
+        sw_json,
         bms->cell_count,
         bms->soc,
         bms->battery_voltage,
@@ -1458,16 +1466,26 @@ static esp_err_t jk_bms_scan_handler(httpd_req_t *req)
     uint8_t count = 0;
     jk_bms_ble_get_scan_devices(entries, JK_BMS_MAX_SCAN_DEVICES, &count);
     char buf[4096];
+    char connected_mac[40];
+    json_escape(connected_mac, sizeof(connected_mac), g_state->jk_bms.mac);
     size_t off = 0;
-    off += snprintf(buf + off, sizeof(buf) - off,
+    off = jk_json_append(buf, sizeof(buf), off,
         "{\"scanning\":%s,\"count\":%u,\"connected_mac\":\"%s\",\"devices\":[",
-        jk_bms_ble_is_scanning() ? "true" : "false", count, g_state->jk_bms.mac);
+        jk_bms_ble_is_scanning() ? "true" : "false", count, connected_mac);
     for (uint8_t i = 0; i < count; i++) {
-        off += snprintf(buf + off, sizeof(buf) - off, "%s{\"index\":%u,\"mac\":\"%s\",\"name\":\"%s\",\"rssi\":%d,\"has_ffe0\":%s,\"last_seen_ms\":%llu}",
-            i ? "," : "", i, entries[i].mac, entries[i].name, entries[i].rssi,
+        char mac_json[40];
+        char name_json[80];
+        json_escape(mac_json, sizeof(mac_json), entries[i].mac);
+        json_escape(name_json, sizeof(name_json), entries[i].name);
+        off = jk_json_append(buf, sizeof(buf), off, "%s{\"index\":%u,\"mac\":\"%s\",\"name\":\"%s\",\"rssi\":%d,\"has_ffe0\":%s,\"last_seen_ms\":%llu}",
+            i ? "," : "", i, mac_json, name_json, entries[i].rssi,
             entries[i].has_ffe0 ? "true" : "false", (unsigned long long)entries[i].last_seen_ms);
     }
-    off += snprintf(buf + off, sizeof(buf) - off, "]}");
+    off = jk_json_append(buf, sizeof(buf), off, "]}");
+    if (off >= sizeof(buf)) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_send(req, "{\"error\":\"scan json truncated\"}", HTTPD_RESP_USE_STRLEN);
+    }
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, off);
 }
@@ -1751,14 +1769,20 @@ static esp_err_t wifi_scan_handler(httpd_req_t *req)
 
 static esp_err_t wifi_status_handler(httpd_req_t *req)
 {
-    char buf[512];
+    char buf[768];
+    char mode_json[16];
+    char ip_json[32];
+    char ssid_json[140];
+    json_escape(mode_json, sizeof(mode_json), g_state->wifi_mode);
+    json_escape(ip_json, sizeof(ip_json), g_state->wifi_sta_ip);
+    json_escape(ssid_json, sizeof(ssid_json), g_state->wifi_ssid);
     snprintf(buf, sizeof(buf),
         "{\"mode\":\"%s\",\"sta_connected\":%s,\"sta_ip\":\"%s\",\"sta_ssid\":\"%s\","
         "\"sta_enabled\":%s,\"ap_ssid\":\"%s\",\"ap_channel\":%d,\"ap_max_sta\":%d}",
-        g_state->wifi_mode,
+        mode_json,
         g_state->wifi_sta_connected ? "true" : "false",
-        g_state->wifi_sta_ip,
-        g_state->wifi_ssid,
+        ip_json,
+        ssid_json,
         g_state->wifi_enabled ? "true" : "false",
         AP_SSID, g_state->wifi_channel, g_state->wifi_max_sta);
     httpd_resp_set_type(req, "application/json");
@@ -1865,14 +1889,24 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
 static esp_err_t mqtt_status_handler(httpd_req_t *req)
 {
     char buf[1024];
+    char host_json[140];
+    char user_json[80];
+    char growatt_json[140];
+    char jk_topic_json[140];
+    char jk_mac_json[40];
+    json_escape(host_json, sizeof(host_json), g_state->mqtt_host);
+    json_escape(user_json, sizeof(user_json), g_state->mqtt_user);
+    json_escape(growatt_json, sizeof(growatt_json), g_state->mqtt_topic);
+    json_escape(jk_topic_json, sizeof(jk_topic_json), g_state->jk_bms_topic);
+    json_escape(jk_mac_json, sizeof(jk_mac_json), g_state->jk_bms.mac);
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"connected\":%s,\"host\":\"%s\",\"port\":%d,\"user\":\"%s\","
         "\"growatt_topic\":\"%s\",\"jk_bms_topic\":\"%s\",\"jk_mac\":\"%s\",\"jk_enabled\":%s}",
         g_state->mqtt_enabled ? "true" : "false",
         g_state->mqtt_client.connected ? "true" : "false",
-        g_state->mqtt_host, g_state->mqtt_client.port, g_state->mqtt_user,
-        g_state->mqtt_topic, g_state->jk_bms_topic,
-        g_state->jk_bms.mac, g_state->jk_bms.enabled ? "true" : "false");
+        host_json, g_state->mqtt_client.port, user_json,
+        growatt_json, jk_topic_json,
+        jk_mac_json, g_state->jk_bms.enabled ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }

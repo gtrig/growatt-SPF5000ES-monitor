@@ -1265,7 +1265,7 @@ async function renderScan(){
   setHtml('jk-scan-status', 'Scan: <b>' + (j.scanning ? 'running' : 'idle') + '</b> · ' + j.count + ' found');
   const tb = $('jk-scan-devices');
   if (!tb) return;
-  tb.innerHTML = (j.devices || []).sort((a, b) => b.rssi - a.rssi).map(d => `<tr><td>${d.mac}</td><td>${d.name || '—'}</td><td>${d.rssi} dBm</td><td>${d.has_ffe0 ? 'yes' : 'no'}</td><td><button class="btn" data-connect="${d.index}">Connect</button></td></tr>`).join('') || '<tr><td colspan="5">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr>';
+  tb.innerHTML = (j.devices || []).sort((a, b) => b.rssi - a.rssi).map(d => `<tr><td>${esc(d.mac)}</td><td>${esc(d.name || '—')}</td><td>${d.rssi} dBm</td><td>${d.has_ffe0 ? 'yes' : 'no'}</td><td><button class="btn" data-connect="${d.index}">Connect</button></td></tr>`).join('') || '<tr><td colspan="5">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr>';
   tb.querySelectorAll('[data-connect]').forEach(b => b.addEventListener('click', async () => {
     await postFetch('/jk_bms_scan_connect?index=' + b.dataset.connect);
     const match = (j.devices || []).find(d => d.index === +b.dataset.connect);

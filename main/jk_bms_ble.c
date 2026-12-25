@@ -256,6 +256,20 @@ void jk_bms_ble_parse_frame(const uint8_t *data, size_t len)
     else if (type == 0x03) jk_bms_parse_device_info(s_ble, data, len);
 }
 
+static void jk_bms_copy_name(char *dst, size_t dst_size, const uint8_t *name, uint8_t name_len)
+{
+    size_t o = 0;
+    if (!dst || dst_size == 0) return;
+    dst[0] = '\0';
+    if (!name) return;
+    for (uint8_t i = 0; i < name_len && o + 1 < dst_size; i++) {
+        unsigned char c = name[i];
+        if (c < 0x20 || c == 0x7f) continue;
+        dst[o++] = (char)c;
+    }
+    dst[o] = '\0';
+}
+
 static void jk_bms_addr_to_mac(const ble_addr_t *addr, char *out, size_t size)
 {
     if (!addr || !out || size < 18) return;
@@ -373,7 +387,7 @@ static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, co
             s_scan_devices[i].last_seen_ms = app_now_ms();
             if (fields && fields->num_uuids16 > 0) s_scan_devices[i].has_ffe0 = true;
             if (fields && fields->name_len > 0) {
-                strncpy(s_scan_devices[i].name, (const char *)fields->name, sizeof(s_scan_devices[i].name) - 1);
+                jk_bms_copy_name(s_scan_devices[i].name, sizeof(s_scan_devices[i].name), fields->name, fields->name_len);
             }
             app_state_give_lock();
             ESP_LOGI(TAG, "Scan updated %s rssi=%d ffe0=%d", mac, rssi, s_scan_devices[i].has_ffe0);
@@ -386,7 +400,7 @@ static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, co
         e->addr = *addr;
         strncpy(e->mac, mac, sizeof(e->mac) - 1);
         if (fields && fields->name_len > 0) {
-            strncpy(e->name, (const char *)fields->name, sizeof(e->name) - 1);
+            jk_bms_copy_name(e->name, sizeof(e->name), fields->name, fields->name_len);
         }
         e->rssi = rssi;
         e->last_seen_ms = app_now_ms();
