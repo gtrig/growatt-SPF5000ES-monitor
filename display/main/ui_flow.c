@@ -454,7 +454,11 @@ void build_overview(void)
     lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_CLICKABLE);
     flow_state.story = label(flow_state.banner, "", &lv_font_montserrat_14, COL_TEXT);
-    lv_obj_set_pos(flow_state.story, 8, 6);
+    /* No set_pos: LVGL positions children relative to the parent's content
+     * origin, so the banner's pad (8 hor / 6 ver) already provides the inset.
+     * The old 8,6 offset double-counted the padding and pushed the label
+     * flush against the banner's right border, misaligning the text. */
+    lv_obj_set_pos(flow_state.story, 0, 0);
     lv_obj_set_width(flow_state.story, LV_PCT(100));
     lv_obj_set_height(flow_state.story, 88);
     lv_label_set_long_mode(flow_state.story, LV_LABEL_LONG_WRAP);
