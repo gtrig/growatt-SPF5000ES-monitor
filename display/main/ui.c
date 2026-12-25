@@ -117,7 +117,12 @@ static lv_obj_t *s_home_soc_sub[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_info[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_more[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_today[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_load_today[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_home_batt_pwr[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_flow[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_avg_cell[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_delta[DISPLAY_MAX_DEVICES];
+static lv_obj_t *s_home_minmax[DISPLAY_MAX_DEVICES];
 static lv_obj_t *s_dev_title;
 static lv_obj_t *s_dev_badge;
 static lv_obj_t *s_body;
@@ -486,13 +491,21 @@ static void home_fill_card(lv_obj_t *card, int index, const char *name, int view
         lv_obj_set_flex_grow(solar, 1);
         lv_obj_set_height(solar, LV_PCT(100));
         lv_obj_set_flex_flow(solar, LV_FLEX_FLOW_COLUMN);
-        label(solar, "TODAY", &lv_font_montserrat_12, COL_MUTED);
+        label(solar, "SOLAR TODAY", &lv_font_montserrat_12, COL_MUTED);
         s_home_today[index] = label(solar, "-", &lv_font_montserrat_20, COL_PV);
-        lv_obj_t *gap = lv_obj_create(extra);
-        style_screen(gap);
-        lv_obj_set_style_bg_opa(gap, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(gap, 1);
-        lv_obj_set_height(gap, LV_PCT(100));
+        /* Middle column: load consumption today (kWh). This is the inverter's
+         * Op discharge energy today (registers 85-86), not the battery + grid
+         * discharge sum, and distinct from SOLAR TODAY (Epv1_today_H, solar
+         * generation). The lifetime solar total (Epv1_Total_H) was static
+         * context, so it was replaced with this daily consumption value. */
+        lv_obj_t *load_col = lv_obj_create(extra);
+        style_screen(load_col);
+        lv_obj_set_style_bg_opa(load_col, LV_OPA_TRANSP, 0);
+        lv_obj_set_flex_grow(load_col, 1);
+        lv_obj_set_height(load_col, LV_PCT(100));
+        lv_obj_set_flex_flow(load_col, LV_FLEX_FLOW_COLUMN);
+        label(load_col, "LOAD TODAY", &lv_font_montserrat_12, COL_MUTED);
+        s_home_load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
         lv_obj_t *batt = lv_obj_create(extra);
         style_screen(batt);
         lv_obj_set_style_bg_opa(batt, LV_OPA_TRANSP, 0);
@@ -501,6 +514,47 @@ static void home_fill_card(lv_obj_t *card, int index, const char *name, int view
         lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_COLUMN);
         label(batt, "BATTERY", &lv_font_montserrat_12, COL_MUTED);
         s_home_batt_pwr[index] = label(batt, "-", &lv_font_montserrat_20, COL_BATT);
+        s_home_flow[index] = label(card, "No inverter data", &lv_font_montserrat_16, COL_TEXT);
+        lv_obj_set_width(s_home_flow[index], LV_PCT(100));
+        lv_obj_set_height(s_home_flow[index], 56);
+        lv_label_set_long_mode(s_home_flow[index], LV_LABEL_LONG_WRAP);
+        /* Battery health strip replaces the thermal strip. DC-DC / BUCK /
+         * MOSFET temps duplicate the detail screens and give no decision.
+         * AVG CELL / CELL Δ / MIN / MAX are the only remaining dynamic,
+         * non-duplicated battery-health readings on the home card. */
+        lv_obj_t *health = lv_obj_create(card);
+        style_screen(health);
+        lv_obj_set_style_bg_opa(health, LV_OPA_TRANSP, 0);
+        lv_obj_set_width(health, LV_PCT(100));
+        lv_obj_set_height(health, 56);
+        lv_obj_set_flex_flow(health, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(health, 8, 0);
+        lv_obj_t *avg = lv_obj_create(health);
+        style_screen(avg);
+        lv_obj_set_style_bg_opa(avg, LV_OPA_TRANSP, 0);
+        lv_obj_set_flex_grow(avg, 1);
+        lv_obj_set_height(avg, LV_PCT(100));
+        lv_obj_set_flex_flow(avg, LV_FLEX_FLOW_COLUMN);
+        label(avg, "AVG CELL", &lv_font_montserrat_12, COL_MUTED);
+        s_home_avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
+        lv_obj_t *delta = lv_obj_create(health);
+        style_screen(delta);
+        lv_obj_set_style_bg_opa(delta, LV_OPA_TRANSP, 0);
+        lv_obj_set_flex_grow(delta, 1);
+        lv_obj_set_height(delta, LV_PCT(100));
+        lv_obj_set_flex_flow(delta, LV_FLEX_FLOW_COLUMN);
+        /* "Δ" is not in the Montserrat set (same as the · fix) — use plain ASCII. */
+        label(delta, "CELL DIFF", &lv_font_montserrat_12, COL_MUTED);
+        s_home_delta[index] = label(delta, "-", &lv_font_montserrat_20, COL_BATT);
+        lv_obj_t *minmax = lv_obj_create(health);
+        style_screen(minmax);
+        lv_obj_set_style_bg_opa(minmax, LV_OPA_TRANSP, 0);
+        lv_obj_set_flex_grow(minmax, 1);
+        lv_obj_set_height(minmax, LV_PCT(100));
+        lv_obj_set_flex_flow(minmax, LV_FLEX_FLOW_COLUMN);
+        label(minmax, "MIN / MAX", &lv_font_montserrat_12, COL_MUTED);
+        /* Smaller font so "3.345 / 3.345 V" fits the narrow column (was clipped). */
+        s_home_minmax[index] = label(minmax, "-", &lv_font_montserrat_14, COL_BATT);
         s_home_info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
         lv_obj_set_width(s_home_info[index], LV_PCT(100));
         lv_label_set_long_mode(s_home_info[index], LV_LABEL_LONG_WRAP);
@@ -632,7 +686,10 @@ static flow_info_t flows_for(int index, device_view_state_t st, const device_liv
     if (code == 0) strncpy(f.story, "The inverter is in standby. Nothing is feeding a load.", sizeof(f.story) - 1);
     else if (code == 2) snprintf(f.story, sizeof(f.story), "The battery is feeding the %d W load.", (int)lroundf(d->load_w));
     else if (code == 5) strncpy(f.story, f.load ? "Solar is charging the battery and feeding the load." : "The inverter is charging the battery. The load is idle.", sizeof(f.story) - 1);
-    else snprintf(f.story, sizeof(f.story), "%s is feeding the load.", f.load ? f.load_from : model_status_text(code));
+    else if (f.load && strstr(f.load_from, " and ")) {
+        /* "Solar and battery" / "Solar and grid" take "are", not "is" */
+        snprintf(f.story, sizeof(f.story), "%s are feeding the load.", f.load_from);
+    } else snprintf(f.story, sizeof(f.story), "%s is feeding the load.", f.load ? f.load_from : model_status_text(code));
     if (st == DEV_VIEW_STALE) {
         char tmp[160];
         snprintf(tmp, sizeof(tmp), "Last good reading: %.120s", f.story);
@@ -1916,6 +1973,29 @@ static void refresh_clock(void)
     set_text_if(s_clock, buf);
 }
 
+/* Short codes for the view==2 home "more" line: the full model names
+ * ("Solar battery utility (SBU)") wrap to 2-3 lines in the narrow card. */
+static const char *home_short_output_cfg(int code)
+{
+    switch (code) {
+        case 0: return "SBU";
+        case 1: return "Solar first";
+        case 2: return "Utility first";
+        case 3: return "SUB";
+        default: return "Unknown";
+    }
+}
+
+static const char *home_short_charge_cfg(int code)
+{
+    switch (code) {
+        case 0: return "Solar first";
+        case 1: return "Solar+utility";
+        case 2: return "Only solar";
+        default: return "Unknown";
+    }
+}
+
 static void refresh_home(void)
 {
     if (s_wifi_pill) {
@@ -1964,15 +2044,44 @@ static void refresh_home(void)
             if (snap.metrics_valid) lv_label_set_text_fmt(s_home_today[i], "%.1f kWh", snap.today_kwh);
             else lv_label_set_text(s_home_today[i], "-");
         }
+        if (s_home_load_today[i]) {
+            if (snap.metrics_valid) lv_label_set_text_fmt(s_home_load_today[i], "%.1f kWh", snap.load_today_kwh);
+            else lv_label_set_text(s_home_load_today[i], "-");
+        }
         if (s_home_batt_pwr[i]) {
             if (!bms) lv_label_set_text(s_home_batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else {
-                const char *mode = snap.charging ? "charging" : snap.discharging ? "discharging" : "idle";
+                /* Short codes fit the narrow BATTERY column: "2738 W charging" clipped to "2738 W ch:" */
+                const char *mode = snap.charging ? "CHG" : snap.discharging ? "DIS" : "IDLE";
                 lv_label_set_text_fmt(s_home_batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
             }
         }
+        if (s_home_flow[i]) {
+            flow_info_t f = flows_for(i, st, &snap, now);
+            lv_label_set_text(s_home_flow[i], f.story);
+            lv_obj_set_style_text_color(s_home_flow[i], lv_color_hex(state_color(st)), 0);
+        }
+        if (s_home_avg_cell[i]) {
+            if (bms && snap.avg_cell > 0) lv_label_set_text_fmt(s_home_avg_cell[i], "%.3f V", snap.avg_cell);
+            else if (!bms) lv_label_set_text(s_home_avg_cell[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else lv_label_set_text(s_home_avg_cell[i], "-");
+        }
+        if (s_home_delta[i]) {
+            if (bms && snap.delta > 0) lv_label_set_text_fmt(s_home_delta[i], "%.3f V", snap.delta);
+            else if (!bms) lv_label_set_text(s_home_delta[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else lv_label_set_text(s_home_delta[i], "-");
+        }
+        if (s_home_minmax[i]) {
+            if (bms && snap.min_cell > 0 && snap.max_cell > 0)
+                lv_label_set_text_fmt(s_home_minmax[i], "%.3f / %.3f V", snap.min_cell, snap.max_cell);
+            else if (!bms) lv_label_set_text(s_home_minmax[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else lv_label_set_text(s_home_minmax[i], "-");
+        }
         if (s_home_info[i]) {
-            if (!snap.metrics_valid) lv_label_set_text(s_home_info[i], "Waiting for inverter data");
+            if (s_home_flow[i]) {
+                if (!snap.metrics_valid) lv_label_set_text(s_home_info[i], "Waiting for inverter data");
+                else lv_label_set_text_fmt(s_home_info[i], "Inverter %.1f °C", snap.inv_temp);
+            } else if (!snap.metrics_valid) lv_label_set_text(s_home_info[i], "Waiting for inverter data");
             else if (s_home_today[i] && bms) {
                 lv_label_set_text_fmt(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A",
                                       snap.grid_v, snap.batt_v, snap.batt_a);
@@ -1988,7 +2097,17 @@ static void refresh_home(void)
             }
         }
         if (s_home_more[i]) {
-            if (!snap.metrics_valid) lv_label_set_text(s_home_more[i], "");
+            if (s_home_flow[i]) {
+                if (!snap.metrics_valid) lv_label_set_text(s_home_more[i], "");
+                else if (cfg->devices[i].jk[0] && snap.jk_seen) {
+                    lv_label_set_text_fmt(s_home_more[i], "Output %s | Charge %s | BMS %lus ago",
+                                          home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config),
+                                          (unsigned long)((now - snap.jk_ms) / 1000));
+                } else {
+                    lv_label_set_text_fmt(s_home_more[i], "Output %s | Charge %s",
+                                          home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config));
+                }
+            } else if (!snap.metrics_valid) lv_label_set_text(s_home_more[i], "");
             else {
                 lv_label_set_text_fmt(s_home_more[i], "Inverter %.1f °C    %s    Charge %s%s",
                                       snap.inv_temp, model_output_cfg(snap.output_config),
@@ -1996,7 +2115,13 @@ static void refresh_home(void)
                                       snap.errors[0] && strcmp(snap.errors, "None") != 0 ? "    Fault" : "");
             }
         }
-        if (st == DEV_VIEW_LIVE) lv_label_set_text(s_home_note[i], model_status_text(snap.status_code));
+        if (s_home_flow[i] && st == DEV_VIEW_LIVE) {
+            if (snap.errors[0] && strcmp(snap.errors, "None") != 0 && strcmp(snap.errors, "No MQTT data") != 0) {
+                lv_label_set_text(s_home_note[i], snap.errors);
+            } else if (snap.bms_errors[0] && strcmp(snap.bms_errors, "None") != 0) {
+                lv_label_set_text(s_home_note[i], snap.bms_errors);
+            } else lv_label_set_text(s_home_note[i], model_status_text(snap.status_code));
+        } else if (st == DEV_VIEW_LIVE) lv_label_set_text(s_home_note[i], model_status_text(snap.status_code));
         else if (st == DEV_VIEW_STALE) lv_label_set_text(s_home_note[i], "Last update is stale");
         else lv_label_set_text(s_home_note[i], snap.errors[0] ? snap.errors : "No MQTT data");
         lv_obj_set_style_text_color(s_home_note[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_OK : state_color(st)), 0);
@@ -2099,7 +2224,8 @@ static void clear_ptrs(void)
         s_home_cards[i] = NULL;
         s_home_name[i] = s_home_badge[i] = s_home_pv[i] = s_home_load[i] = s_home_soc[i] = s_home_note[i] = NULL;
         s_home_pv_sub[i] = s_home_load_sub[i] = s_home_soc_sub[i] = s_home_info[i] = s_home_more[i] = NULL;
-        s_home_today[i] = s_home_batt_pwr[i] = NULL;
+        s_home_today[i] = s_home_load_today[i] = s_home_batt_pwr[i] = NULL;
+        s_home_flow[i] = s_home_avg_cell[i] = s_home_delta[i] = s_home_minmax[i] = NULL;
     }
     for (int i = 0; i < 16; i++) s_cell[i] = NULL;
     for (int i = 0; i < 5; i++) {

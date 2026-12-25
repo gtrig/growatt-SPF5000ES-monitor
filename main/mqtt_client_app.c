@@ -271,6 +271,7 @@ void mqtt_client_publish_status(mqtt_client_t *client)
         "\"Ebat_dischrTotal_H\":%.2f,\"Ebat_dischrTotal_L\":%.2f,"
         "\"Eac_dischrToday_H\":%.2f,\"Eac_dischrToday_L\":%.2f,"
         "\"Eac_dischrTotal_H\":%.2f,\"Eac_dischrTotal_L\":%.2f,"
+        "\"Eop_dischrToday_H\":%.2f,\"Eop_dischrToday_L\":%.2f,"
         "\"ACChrCurr\":%.2f,"
         "\"AC_DisChrWatt_H\":%.2f,\"AC_DisChrWatt_L\":%.2f,"
         "\"AC_DisChrVA_H\":%.2f,\"AC_DisChrVA_L\":%.2f,"
@@ -303,6 +304,7 @@ void mqtt_client_publish_status(mqtt_client_t *client)
         energy_h(in[62], in[63]), energy_l(in[63]),
         energy_h(in[64], in[65]), energy_l(in[65]),
         energy_h(in[66], in[67]), energy_l(in[67]),
+        energy_h(in[85], in[86]), energy_l(in[86]),
         (double)in[68] * 0.1,
         power_h(in[69], in[70]), power_l(in[69], in[70]),
         power_h(in[71], in[72]), power_l(in[71], in[72]),

@@ -62,6 +62,10 @@ static void parse_metrics(device_live_t *d, const char *payload)
     d->buck = json_num(root, "Buck1_NTC");
     d->today_kwh = json_num(root, "Epv1_today_H");
     d->total_kwh = json_num(root, "Epv1_Total_H");
+    /* Consumption today: the inverter's own Op discharge energy counter
+     * (registers 85-86), not the battery + grid discharge sum — the sum
+     * undercounts (e.g. 2.7 kWh vs 4.7 kWh on the Giordis device). */
+    d->load_today_kwh = json_num(root, "Eop_dischrToday_H");
     d->metrics_valid = true;
     d->metrics_ms = now_ms();
     cJSON_Delete(root);

@@ -51,6 +51,7 @@ Epv1_today_H, Epv1_today_L, Epv1_Total_H, Epv1_Total_L,
 Eac_chrToday_H, Eac_chrToday_L, Eac_chrTotal_H, Eac_chrTotal_L,
 Ebat_dischrToday_H, Ebat_dischrToday_L, Ebat_dischrTotal_H, Ebat_dischrTotal_L,
 Eac_dischrToday_H, Eac_dischrToday_L, Eac_dischrTotal_H, Eac_dischrTotal_L,
+Eop_dischrToday_H, Eop_dischrToday_L,
 ACChrCurr, AC_DisChrWatt_H, AC_DisChrWatt_L, AC_DisChrVA_H, AC_DisChrVA_L,
 Bat_DisChrWatt_H, Bat_DisChrWatt_L, Bat_DisChrVA_H, Bat_DisChrVA_L,
 Bat_Watt_H, Bat_Watt_L, BatOverCharge, MpptFanSpeed, InvFanSpeed
@@ -99,6 +100,7 @@ Register mapping (input 0-97):
 | Ebat_dischrTotal_H/L | 62-63 | same energy combine |
 | Eac_dischrToday_H/L | 64-65 | same energy combine |
 | Eac_dischrTotal_H/L | 66-67 | same energy combine |
+| Eop_dischrToday_H/L | 85-86 | same energy combine |
 | ACChrCurr | 68 | 0.1 |
 | AC_DisChrWatt_H/L | 69-70 | pair * 0.1, then L = H * 256 |
 | AC_DisChrVA_H / AC_DisChrVA_L | 71-72 | pair * 0.1, then L = H * 256 |

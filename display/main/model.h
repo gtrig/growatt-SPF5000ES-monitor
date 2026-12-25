@@ -22,7 +22,7 @@ typedef struct {
     float load_w, load_pct, out_v, out_hz;
     float grid_v, grid_hz, ac_chg, ac_in;
     float inv_temp, dcdc, buck;
-    float today_kwh, total_kwh;
+    float today_kwh, total_kwh, load_today_kwh;
     int holding_0;
     int output_config;
     int charge_config;
