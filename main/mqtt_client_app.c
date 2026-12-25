@@ -190,11 +190,8 @@ static void mqtt_publish_text(const char *topic, const char *text, int retain)
 
 static float jk_cell_voltage(const jk_bms_state_t *bms, uint8_t cell_num)
 {
-    /* JK reports a 1-based cell number. Accept 0 as the first cell as well. */
+    /* JK02_32S reports a 0-based cell number. */
     int idx = cell_num;
-    if (idx >= 1 && idx <= JK_BMS_MAX_CELLS) {
-        idx -= 1;
-    }
     if (idx < 0 || idx >= JK_BMS_MAX_CELLS) {
         return bms->avg_cell_voltage;
     }

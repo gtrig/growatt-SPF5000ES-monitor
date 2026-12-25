@@ -43,11 +43,14 @@ static uint64_t s_handshake_ms = 0;
 static bool s_dsc_started = false;
 /* Parse off the NimBLE host task. Cell frames arrive often, and the host
  * stack is only 4 KB. */
-static uint8_t s_ready[3][300];
+#define JK_READY_MAX 8
+static uint8_t s_ready[JK_READY_MAX][300];
 static volatile uint8_t s_ready_count = 0;
 static uint64_t s_last_cell_log_ms = 0;
 static portMUX_TYPE s_ready_mux = portMUX_INITIALIZER_UNLOCKED;
 
+static void jk_bms_copy_name(char *dst, size_t dst_size, const uint8_t *name, uint8_t name_len);
+static void jk_bms_queue_frame_locked(const uint8_t *frame);
 static int jk_bms_gap_event(struct ble_gap_event *event, void *arg);
 static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_svc *svc, void *arg);
 static int jk_bms_disc_chr_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_chr *chr, void *arg);
@@ -121,9 +124,18 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
         bms.battery_current = (int32_t)(f[158] | ((uint32_t)f[159] << 8) | ((uint32_t)f[160] << 16) | ((uint32_t)f[161] << 24)) * 0.001f;
     }
     bms.battery_power = bms.battery_voltage * bms.battery_current;
+    if (len > 163) {
+        bms.temp_sensors[0] = ((int16_t)(f[162] | ((uint16_t)f[163] << 8))) * 0.1f;
+    }
+    if (len > 165) {
+        bms.temp_sensors[1] = ((int16_t)(f[164] | ((uint16_t)f[165] << 8))) * 0.1f;
+    }
     if (len > 169) {
         bms.errors_bitmask = (int32_t)(f[166] | ((uint32_t)f[167] << 8) | ((uint32_t)f[168] << 16) | ((uint32_t)f[169] << 24));
         error_log_note_jk((uint32_t)bms.errors_bitmask);
+    }
+    if (len > 171) {
+        bms.balance_current_mA = (int16_t)(f[170] | ((uint16_t)f[171] << 8));
     }
     if (len > 172) bms.balancing_action = f[172];
     if (len > 173) bms.soc = f[173];
@@ -131,10 +143,22 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
         bms.remaining_capacity_mAh = (uint32_t)(f[174] | ((uint32_t)f[175] << 8) | ((uint32_t)f[176] << 16) | ((uint32_t)f[177] << 24));
         bms.nominal_capacity_mAh = (uint32_t)(f[178] | ((uint32_t)f[179] << 8) | ((uint32_t)f[180] << 16) | ((uint32_t)f[181] << 24));
     }
+    if (len > 185) {
+        bms.cycle_count = (uint32_t)(f[182] | ((uint32_t)f[183] << 8) | ((uint32_t)f[184] << 16) | ((uint32_t)f[185] << 24));
+    }
     if (len > 189) bms.soh = f[190];
+    if (len > 197) {
+        bms.total_runtime_s = (uint32_t)(f[194] | ((uint32_t)f[195] << 8) | ((uint32_t)f[196] << 16) | ((uint32_t)f[197] << 24));
+    }
     if (len > 198) {
         bms.charge_mosfet = f[198] != 0;
         bms.discharge_mosfet = f[199] != 0;
+    }
+    if (len > 257) {
+        bms.temp_sensors[3] = ((int16_t)(f[256] | ((uint16_t)f[257] << 8))) * 0.1f;
+    }
+    if (len > 259) {
+        bms.temp_sensors[2] = ((int16_t)(f[258] | ((uint16_t)f[259] << 8))) * 0.1f;
     }
     if (len > 219) {
         bms.emergency_countdown_s = (uint16_t)f[218] | ((uint16_t)f[219] << 8);
@@ -229,7 +253,7 @@ static void jk_bms_parse_device_info(jk_bms_ble_t *ble, const uint8_t *f, size_t
     char name[32] = {0};
     char hw[16] = {0};
     char sw[16] = {0};
-    memcpy(name, f + 46, 13); name[13] = '\0';
+    jk_bms_copy_name(name, sizeof(name), f + 46, 16);
     memcpy(hw, f + 22, 8); hw[8] = '\0';
     memcpy(sw, f + 30, 8); sw[8] = '\0';
     strncpy(bms.name, name, sizeof(bms.name) - 1);
@@ -319,6 +343,30 @@ static void jk_bms_reset_session(void)
     }
 }
 
+static void jk_bms_queue_frame_locked(const uint8_t *frame)
+{
+    uint8_t type = frame[4];
+    if (s_ready_count >= JK_READY_MAX) {
+        if (type != 0x01 && type != 0x03) {
+            return;
+        }
+        int drop = -1;
+        for (uint8_t i = 0; i < s_ready_count; i++) {
+            if (s_ready[i][4] == 0x02) {
+                drop = (int)i;
+                break;
+            }
+        }
+        if (drop < 0) drop = 0;
+        if (drop + 1 < s_ready_count) {
+            memmove(s_ready[drop], s_ready[drop + 1], 300 * (s_ready_count - drop - 1));
+        }
+        s_ready_count--;
+    }
+    memcpy(s_ready[s_ready_count], frame, 300);
+    s_ready_count++;
+}
+
 static void jk_bms_feed_notify(const uint8_t *data, uint16_t len)
 {
     if (!data || len == 0) return;
@@ -358,10 +406,7 @@ static void jk_bms_feed_notify(const uint8_t *data, uint16_t len)
             s_frame[0] == 0x55 && s_frame[1] == 0xAA && s_frame[2] == 0xEB && s_frame[3] == 0x90) {
             if (jk_bms_crc8(s_frame, 299) == s_frame[299]) {
                 portENTER_CRITICAL(&s_ready_mux);
-                if (s_ready_count < 3) {
-                    memcpy(s_ready[s_ready_count], s_frame, 300);
-                    s_ready_count++;
-                }
+                jk_bms_queue_frame_locked(s_frame);
                 portEXIT_CRITICAL(&s_ready_mux);
             } else {
                 ESP_LOGW(TAG, "Frame CRC mismatch");
@@ -455,13 +500,10 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             if (has_ffe0 && !s_connecting && s_ble && s_ble->enabled && !s_ble->connected) {
                 char seen[18] = {0};
                 jk_bms_addr_to_mac(&event->disc.addr, seen, sizeof(seen));
-                if (s_ble->mac[0] && !jk_bms_mac_matches(s_ble->mac, seen)) {
+                /* Connect only to the configured MAC. Do not auto-bind the first
+                 * 0xFFE0 advertiser or write NVS from the GAP callback. */
+                if (!s_ble->mac[0] || !jk_bms_mac_matches(s_ble->mac, seen)) {
                     break;
-                }
-                if (strcasecmp(s_ble->mac, seen) != 0) {
-                    strncpy(s_ble->mac, seen, sizeof(s_ble->mac) - 1);
-                    s_ble->mac[sizeof(s_ble->mac) - 1] = '\0';
-                    settings_save_jk_bms();
                 }
                 uint8_t own_addr_type;
                 ble_hs_id_infer_auto(0, &own_addr_type);
