@@ -35,7 +35,7 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad)
     lv_obj_add_event_cb(card, open_device, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    s_home_cards[index] = card;
+    home_state.cards[index] = card;
     return card;
 }
 
@@ -48,8 +48,8 @@ void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *fo
     lv_obj_set_height(top, 32);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_home_name[index] = label(top, name, font, COL_TEXT);
-    s_home_badge[index] = label(top, "OFFLINE", &lv_font_montserrat_12, COL_BAD);
+    home_state.name[index] = label(top, name, font, COL_TEXT);
+    home_state.badge[index] = label(top, "OFFLINE", &lv_font_montserrat_12, COL_BAD);
 }
 
 void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height)
@@ -65,8 +65,8 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
     lv_obj_add_flag(metrics, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     const char *caps[] = {"SOLAR", "LOAD", "BATTERY"};
     uint32_t colors[] = {COL_PV, COL_TEXT, COL_BATT};
-    lv_obj_t **vals[] = {&s_home_pv[index], &s_home_load[index], &s_home_soc[index]};
-    lv_obj_t **subs[] = {&s_home_pv_sub[index], &s_home_load_sub[index], &s_home_soc_sub[index]};
+    lv_obj_t **vals[] = {&home_state.pv[index], &home_state.load[index], &home_state.soc[index]};
+    lv_obj_t **subs[] = {&home_state.pv_sub[index], &home_state.load_sub[index], &home_state.soc_sub[index]};
     for (int m = 0; m < 3; m++) {
         lv_obj_t *col = lv_obj_create(metrics);
         style_screen(col);
@@ -86,7 +86,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             int icon_h = height >= 100 ? 38 : 34;
             int fill_h = icon_h - 8;
             int fill_max = icon_w - 6;
-            s_home_batt_fill_max[index] = fill_max;
+            home_state.batt_fill_max[index] = fill_max;
             lv_obj_t *icon = lv_obj_create(col);
             style_screen(icon);
             lv_obj_set_style_bg_opa(icon, LV_OPA_TRANSP, 0);
@@ -98,7 +98,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             lv_obj_set_style_pad_all(icon, 0, 0);
             lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_flag(icon, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-            s_home_batt_icon[index] = icon;
+            home_state.batt_icon[index] = icon;
             lv_obj_t *fill = lv_obj_create(icon);
             style_screen(fill);
             lv_obj_set_style_bg_color(fill, lv_color_hex(COL_BATT_FILL), 0);
@@ -110,7 +110,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             lv_obj_set_height(fill, fill_h);
             lv_obj_align(fill, LV_ALIGN_LEFT_MID, 3, 0);
             lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
-            s_home_batt_fill[index] = fill;
+            home_state.batt_fill[index] = fill;
             int nub_h = 18;
             lv_obj_t *nub = lv_obj_create(icon);
             style_screen(nub);
@@ -123,7 +123,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
             lv_obj_set_height(nub, nub_h);
             lv_obj_set_pos(nub, icon_w, (icon_h - nub_h) / 2);
             lv_obj_remove_flag(nub, LV_OBJ_FLAG_SCROLLABLE);
-            s_home_batt_nub[index] = nub;
+            home_state.batt_nub[index] = nub;
             /* Text colour is set per refresh: dark only when the fill covers
              * the glyphs, light otherwise. Vertical centring: LVGL draws
              * text at the top of the label object, so a label set to the
@@ -150,19 +150,19 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
     if (view == 1) {
         home_title(card, index, name, &lv_font_montserrat_28);
         home_metrics(card, index, &lv_font_montserrat_28, true, 108);
-        s_home_info[index] = label(card, "", &lv_font_montserrat_16, COL_TEXT);
-        lv_obj_set_width(s_home_info[index], LV_PCT(100));
-        lv_label_set_long_mode(s_home_info[index], LV_LABEL_LONG_WRAP);
-        s_home_more[index] = label(card, "", &lv_font_montserrat_16, COL_MUTED);
-        lv_obj_set_width(s_home_more[index], LV_PCT(100));
-        lv_label_set_long_mode(s_home_more[index], LV_LABEL_LONG_WRAP);
+        home_state.info[index] = label(card, "", &lv_font_montserrat_16, COL_TEXT);
+        lv_obj_set_width(home_state.info[index], LV_PCT(100));
+        lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_WRAP);
+        home_state.more[index] = label(card, "", &lv_font_montserrat_16, COL_MUTED);
+        lv_obj_set_width(home_state.more[index], LV_PCT(100));
+        lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_WRAP);
         lv_obj_t *spacer = lv_obj_create(card);
         style_screen(spacer);
         lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
         lv_obj_set_width(spacer, LV_PCT(100));
         lv_obj_set_flex_grow(spacer, 1);
-        s_home_note[index] = label(card, "No MQTT data", &lv_font_montserrat_20, COL_BAD);
-        lv_obj_set_width(s_home_note[index], LV_PCT(100));
+        home_state.note[index] = label(card, "No MQTT data", &lv_font_montserrat_20, COL_BAD);
+        lv_obj_set_width(home_state.note[index], LV_PCT(100));
         return;
     }
     if (view == 2) {
@@ -182,7 +182,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_height(solar, LV_PCT(100));
         lv_obj_set_flex_flow(solar, LV_FLEX_FLOW_COLUMN);
         label(solar, "SOLAR TODAY", &lv_font_montserrat_12, COL_MUTED);
-        s_home_today[index] = label(solar, "-", &lv_font_montserrat_20, COL_PV);
+        home_state.today[index] = label(solar, "-", &lv_font_montserrat_20, COL_PV);
         /* Middle column: load consumption today (kWh). This is the inverter's
          * Op discharge energy today (registers 85-86), not the battery + grid
          * discharge sum, and distinct from SOLAR TODAY (Epv1_today_H, solar
@@ -195,7 +195,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_height(load_col, LV_PCT(100));
         lv_obj_set_flex_flow(load_col, LV_FLEX_FLOW_COLUMN);
         label(load_col, "LOAD TODAY", &lv_font_montserrat_12, COL_MUTED);
-        s_home_load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
+        home_state.load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
         lv_obj_t *batt = lv_obj_create(extra);
         style_screen(batt);
         lv_obj_set_style_bg_opa(batt, LV_OPA_TRANSP, 0);
@@ -203,11 +203,11 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_height(batt, LV_PCT(100));
         lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_COLUMN);
         label(batt, "BATTERY", &lv_font_montserrat_12, COL_MUTED);
-        s_home_batt_pwr[index] = label(batt, "-", &lv_font_montserrat_20, COL_BATT);
-        s_home_flow[index] = label(card, "No inverter data", &lv_font_montserrat_16, COL_TEXT);
-        lv_obj_set_width(s_home_flow[index], LV_PCT(100));
-        lv_obj_set_height(s_home_flow[index], 56);
-        lv_label_set_long_mode(s_home_flow[index], LV_LABEL_LONG_WRAP);
+        home_state.batt_pwr[index] = label(batt, "-", &lv_font_montserrat_20, COL_BATT);
+        home_state.flow[index] = label(card, "No inverter data", &lv_font_montserrat_16, COL_TEXT);
+        lv_obj_set_width(home_state.flow[index], LV_PCT(100));
+        lv_obj_set_height(home_state.flow[index], 56);
+        lv_label_set_long_mode(home_state.flow[index], LV_LABEL_LONG_WRAP);
         /* Battery health strip replaces the thermal strip. DC-DC / BUCK /
          * MOSFET temps duplicate the detail screens and give no decision.
          * AVG CELL / CELL Δ / MIN / MAX are the only remaining dynamic,
@@ -226,7 +226,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_height(avg, LV_PCT(100));
         lv_obj_set_flex_flow(avg, LV_FLEX_FLOW_COLUMN);
         label(avg, "AVG CELL", &lv_font_montserrat_12, COL_MUTED);
-        s_home_avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
+        home_state.avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
         lv_obj_t *delta = lv_obj_create(health);
         style_screen(delta);
         lv_obj_set_style_bg_opa(delta, LV_OPA_TRANSP, 0);
@@ -235,7 +235,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_flow(delta, LV_FLEX_FLOW_COLUMN);
         /* "Δ" is not in the Montserrat set (same as the · fix) — use plain ASCII. */
         label(delta, "CELL DIFF", &lv_font_montserrat_12, COL_MUTED);
-        s_home_delta[index] = label(delta, "-", &lv_font_montserrat_20, COL_BATT);
+        home_state.delta[index] = label(delta, "-", &lv_font_montserrat_20, COL_BATT);
         lv_obj_t *minmax = lv_obj_create(health);
         style_screen(minmax);
         lv_obj_set_style_bg_opa(minmax, LV_OPA_TRANSP, 0);
@@ -244,42 +244,42 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_flow(minmax, LV_FLEX_FLOW_COLUMN);
         label(minmax, "MIN / MAX", &lv_font_montserrat_12, COL_MUTED);
         /* Smaller font so "3.345 / 3.345 V" fits the narrow column (was clipped). */
-        s_home_minmax[index] = label(minmax, "-", &lv_font_montserrat_14, COL_BATT);
-        s_home_info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
-        lv_obj_set_width(s_home_info[index], LV_PCT(100));
-        lv_label_set_long_mode(s_home_info[index], LV_LABEL_LONG_WRAP);
-        s_home_more[index] = label(card, "", &lv_font_montserrat_14, COL_MUTED);
-        lv_obj_set_width(s_home_more[index], LV_PCT(100));
-        lv_label_set_long_mode(s_home_more[index], LV_LABEL_LONG_WRAP);
+        home_state.minmax[index] = label(minmax, "-", &lv_font_montserrat_14, COL_BATT);
+        home_state.info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
+        lv_obj_set_width(home_state.info[index], LV_PCT(100));
+        lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_WRAP);
+        home_state.more[index] = label(card, "", &lv_font_montserrat_14, COL_MUTED);
+        lv_obj_set_width(home_state.more[index], LV_PCT(100));
+        lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_WRAP);
         lv_obj_t *spacer = lv_obj_create(card);
         style_screen(spacer);
         lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
         lv_obj_set_width(spacer, LV_PCT(100));
         lv_obj_set_flex_grow(spacer, 1);
-        s_home_note[index] = label(card, "No MQTT data", &lv_font_montserrat_16, COL_BAD);
-        lv_obj_set_width(s_home_note[index], LV_PCT(100));
-        lv_label_set_long_mode(s_home_note[index], LV_LABEL_LONG_DOT);
+        home_state.note[index] = label(card, "No MQTT data", &lv_font_montserrat_16, COL_BAD);
+        lv_obj_set_width(home_state.note[index], LV_PCT(100));
+        lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
         return;
     }
     home_title(card, index, name, &lv_font_montserrat_20);
     home_metrics(card, index, &lv_font_montserrat_24, false, 62);
-    s_home_info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
-    lv_obj_set_width(s_home_info[index], LV_PCT(100));
-    lv_label_set_long_mode(s_home_info[index], LV_LABEL_LONG_DOT);
+    home_state.info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
+    lv_obj_set_width(home_state.info[index], LV_PCT(100));
+    lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_DOT);
     lv_obj_t *spacer = lv_obj_create(card);
     style_screen(spacer);
     lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
     lv_obj_set_width(spacer, LV_PCT(100));
     lv_obj_set_flex_grow(spacer, 1);
-    s_home_note[index] = label(card, "No MQTT data", &lv_font_montserrat_14, COL_BAD);
-    lv_obj_set_width(s_home_note[index], LV_PCT(100));
-    lv_label_set_long_mode(s_home_note[index], LV_LABEL_LONG_DOT);
+    home_state.note[index] = label(card, "No MQTT data", &lv_font_montserrat_14, COL_BAD);
+    lv_obj_set_width(home_state.note[index], LV_PCT(100));
+    lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
 }
 
 void build_home(void)
 {
-    make_header(s_root, "", true, false);
-    lv_obj_t *body = lv_obj_create(s_root);
+    make_header(g_ui.root, "", true, false);
+    lv_obj_t *body = lv_obj_create(g_ui.root);
     style_screen(body);
     lv_obj_set_size(body, SCREEN_W, BODY_H);
     lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -353,18 +353,18 @@ const char *home_short_charge_cfg(int code)
 
 void refresh_home(void)
 {
-    if (s_wifi_pill) {
-        set_text_if(s_wifi_pill, wifi_app_connected() ? "Wi-Fi" : "Wi-Fi down");
-        lv_obj_set_style_text_color(s_wifi_pill, lv_color_hex(wifi_app_connected() ? COL_OK : COL_BAD), 0);
+    if (g_ui.wifi_pill) {
+        set_text_if(g_ui.wifi_pill, wifi_app_connected() ? "Wi-Fi" : "Wi-Fi down");
+        lv_obj_set_style_text_color(g_ui.wifi_pill, lv_color_hex(wifi_app_connected() ? COL_OK : COL_BAD), 0);
     }
-    if (s_mqtt_pill) {
-        set_text_if(s_mqtt_pill, mqtt_mon_connected() ? "MQTT" : "MQTT down");
-        lv_obj_set_style_text_color(s_mqtt_pill, lv_color_hex(mqtt_mon_connected() ? COL_OK : COL_BAD), 0);
+    if (g_ui.mqtt_pill) {
+        set_text_if(g_ui.mqtt_pill, mqtt_mon_connected() ? "MQTT" : "MQTT down");
+        lv_obj_set_style_text_color(g_ui.mqtt_pill, lv_color_hex(mqtt_mon_connected() ? COL_OK : COL_BAD), 0);
     }
     uint32_t now = now_ms();
     display_settings_t *cfg = settings_get();
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
-        if (!s_home_cards[i]) continue;
+        if (!home_state.cards[i]) continue;
         model_lock();
         device_live_t *live = model_device(i);
         if (!live) {
@@ -374,184 +374,184 @@ void refresh_home(void)
         device_live_t snap = *live;
         model_unlock();
         device_view_state_t st = model_view_state(i, now);
-        set_text_if(s_home_name[i], cfg->devices[i].name);
-        set_text_if(s_home_badge[i], state_label(st));
-        lv_obj_set_style_text_color(s_home_badge[i], lv_color_hex(state_color(st)), 0);
-        lv_obj_set_style_border_color(s_home_cards[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_BORDER : state_color(st)), 0);
+        set_text_if(home_state.name[i], cfg->devices[i].name);
+        set_text_if(home_state.badge[i], state_label(st));
+        lv_obj_set_style_text_color(home_state.badge[i], lv_color_hex(state_color(st)), 0);
+        lv_obj_set_style_border_color(home_state.cards[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_BORDER : state_color(st)), 0);
         if (snap.metrics_valid) {
-            set_fmt_if(s_home_pv[i], "%d W", (int)lroundf(snap.pv_w));
-            set_fmt_if(s_home_load[i], "%d W", (int)lroundf(snap.load_w));
+            set_fmt_if(home_state.pv[i], "%d W", (int)lroundf(snap.pv_w));
+            set_fmt_if(home_state.load[i], "%d W", (int)lroundf(snap.load_w));
         } else {
-            set_text_if(s_home_pv[i], "-");
-            set_text_if(s_home_load[i], "-");
+            set_text_if(home_state.pv[i], "-");
+            set_text_if(home_state.load[i], "-");
         }
         bool bms = cfg->devices[i].jk[0] && jk_fresh(&snap, now);
         if (bms) {
             int soc_pct = (int)lroundf(snap.soc);
             if (soc_pct < 0) soc_pct = 0;
             if (soc_pct > 100) soc_pct = 100;
-            s_last_soc[i] = soc_pct;
-            s_last_soc_valid[i] = true;
-            set_fmt_if(s_home_soc[i], "%d%%", soc_pct);
+            home_state.last_soc[i] = soc_pct;
+            home_state.last_soc_valid[i] = true;
+            set_fmt_if(home_state.soc[i], "%d%%", soc_pct);
             /* Dark text only when the fill covers the glyphs (>=80%); light
              * text reads over the transparent icon at low SOC. */
-            lv_obj_set_style_text_color(s_home_soc[i],
+            lv_obj_set_style_text_color(home_state.soc[i],
                 lv_color_hex(soc_pct >= BATTERY_SOC_HIGH_PCT ? COL_DARK_TEXT : COL_TEXT), 0);
-            if (s_home_batt_icon[i]) {
-                lv_obj_set_style_border_color(s_home_batt_icon[i],
+            if (home_state.batt_icon[i]) {
+                lv_obj_set_style_border_color(home_state.batt_icon[i],
                     lv_color_hex(COL_TEXT), 0);
             }
-            if (s_home_batt_fill[i]) {
-                lv_obj_set_width(s_home_batt_fill[i],
-                    soc_pct * s_home_batt_fill_max[i] / 100);
-                lv_obj_set_style_bg_color(s_home_batt_fill[i],
+            if (home_state.batt_fill[i]) {
+                lv_obj_set_width(home_state.batt_fill[i],
+                    soc_pct * home_state.batt_fill_max[i] / 100);
+                lv_obj_set_style_bg_color(home_state.batt_fill[i],
                     lv_color_hex(soc_pct <= BATTERY_SOC_LOW_PCT ? COL_BAD :
                                   soc_pct <= BATTERY_SOC_WARN_PCT ? COL_WARN : COL_BATT_FILL), 0);
             }
-            if (s_home_batt_nub[i]) {
-                lv_obj_set_style_bg_color(s_home_batt_nub[i],
+            if (home_state.batt_nub[i]) {
+                lv_obj_set_style_bg_color(home_state.batt_nub[i],
                     lv_color_hex(battery_is_charging(&snap) ? COL_ACCENT :
                                   battery_is_discharging(&snap) ? COL_PV : COL_BATT_FILL), 0);
             }
-        } else if (cfg->devices[i].jk[0] && s_last_soc_valid[i]) {
+        } else if (cfg->devices[i].jk[0] && home_state.last_soc_valid[i]) {
             /* Stale BMS: retain the last good SOC, greyed, instead of
              * masquerading as 0% / "-". */
-            set_fmt_if(s_home_soc[i], "%d%%", s_last_soc[i]);
+            set_fmt_if(home_state.soc[i], "%d%%", home_state.last_soc[i]);
             /* Muted text on muted fill is invisible at high SOC: reuse the
              * live rule — dark text when the fill covers the glyphs. */
-            lv_obj_set_style_text_color(s_home_soc[i],
-                lv_color_hex(s_last_soc[i] >= BATTERY_SOC_HIGH_PCT ? COL_DARK_TEXT : COL_MUTED), 0);
-            if (s_home_batt_icon[i]) {
-                lv_obj_set_style_border_color(s_home_batt_icon[i],
+            lv_obj_set_style_text_color(home_state.soc[i],
+                lv_color_hex(home_state.last_soc[i] >= BATTERY_SOC_HIGH_PCT ? COL_DARK_TEXT : COL_MUTED), 0);
+            if (home_state.batt_icon[i]) {
+                lv_obj_set_style_border_color(home_state.batt_icon[i],
                     lv_color_hex(COL_MUTED), 0);
             }
-            if (s_home_batt_fill[i]) {
-                lv_obj_set_width(s_home_batt_fill[i],
-                    s_last_soc[i] * s_home_batt_fill_max[i] / 100);
-                lv_obj_set_style_bg_color(s_home_batt_fill[i],
+            if (home_state.batt_fill[i]) {
+                lv_obj_set_width(home_state.batt_fill[i],
+                    home_state.last_soc[i] * home_state.batt_fill_max[i] / 100);
+                lv_obj_set_style_bg_color(home_state.batt_fill[i],
                     lv_color_hex(COL_MUTED), 0);
             }
-            if (s_home_batt_nub[i]) {
-                lv_obj_set_style_bg_color(s_home_batt_nub[i],
+            if (home_state.batt_nub[i]) {
+                lv_obj_set_style_bg_color(home_state.batt_nub[i],
                     lv_color_hex(COL_MUTED), 0);
             }
         } else {
-            set_text_if(s_home_soc[i], "-");
-            lv_obj_set_style_text_color(s_home_soc[i],
+            set_text_if(home_state.soc[i], "-");
+            lv_obj_set_style_text_color(home_state.soc[i],
                 lv_color_hex(COL_TEXT), 0);
-            if (s_home_batt_icon[i]) {
-                lv_obj_set_style_border_color(s_home_batt_icon[i],
+            if (home_state.batt_icon[i]) {
+                lv_obj_set_style_border_color(home_state.batt_icon[i],
                     lv_color_hex(COL_MUTED), 0);
             }
-            if (s_home_batt_fill[i]) {
-                lv_obj_set_width(s_home_batt_fill[i], 0);
-                lv_obj_set_style_bg_color(s_home_batt_fill[i],
+            if (home_state.batt_fill[i]) {
+                lv_obj_set_width(home_state.batt_fill[i], 0);
+                lv_obj_set_style_bg_color(home_state.batt_fill[i],
                     lv_color_hex(COL_MUTED), 0);
             }
-            if (s_home_batt_nub[i]) {
-                lv_obj_set_style_bg_color(s_home_batt_nub[i],
+            if (home_state.batt_nub[i]) {
+                lv_obj_set_style_bg_color(home_state.batt_nub[i],
                     lv_color_hex(COL_MUTED), 0);
             }
         }
-        if (s_home_pv_sub[i]) {
-            if (snap.metrics_valid) set_fmt_if(s_home_pv_sub[i], "%.0f V   %.1f A", snap.pv_v, snap.pv_a);
-            else set_text_if(s_home_pv_sub[i], "-");
+        if (home_state.pv_sub[i]) {
+            if (snap.metrics_valid) set_fmt_if(home_state.pv_sub[i], "%.0f V   %.1f A", snap.pv_v, snap.pv_a);
+            else set_text_if(home_state.pv_sub[i], "-");
         }
-        if (s_home_load_sub[i]) {
-            if (snap.metrics_valid) set_fmt_if(s_home_load_sub[i], "%.0f%%   %.0f V", snap.load_pct, snap.out_v);
-            else set_text_if(s_home_load_sub[i], "-");
+        if (home_state.load_sub[i]) {
+            if (snap.metrics_valid) set_fmt_if(home_state.load_sub[i], "%.0f%%   %.0f V", snap.load_pct, snap.out_v);
+            else set_text_if(home_state.load_sub[i], "-");
         }
-        if (s_home_soc_sub[i]) {
-            if (bms) set_fmt_if(s_home_soc_sub[i], "%.2f V %+.1f A", snap.batt_v, snap.batt_a);
-            else set_text_if(s_home_soc_sub[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+        if (home_state.soc_sub[i]) {
+            if (bms) set_fmt_if(home_state.soc_sub[i], "%.2f V %+.1f A", snap.batt_v, snap.batt_a);
+            else set_text_if(home_state.soc_sub[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
         }
-        if (s_home_today[i]) {
-            if (snap.metrics_valid) set_fmt_if(s_home_today[i], "%.1f kWh", snap.today_kwh);
-            else set_text_if(s_home_today[i], "-");
+        if (home_state.today[i]) {
+            if (snap.metrics_valid) set_fmt_if(home_state.today[i], "%.1f kWh", snap.today_kwh);
+            else set_text_if(home_state.today[i], "-");
         }
-        if (s_home_load_today[i]) {
-            if (snap.metrics_valid) set_fmt_if(s_home_load_today[i], "%.1f kWh", snap.load_today_kwh);
-            else set_text_if(s_home_load_today[i], "-");
+        if (home_state.load_today[i]) {
+            if (snap.metrics_valid) set_fmt_if(home_state.load_today[i], "%.1f kWh", snap.load_today_kwh);
+            else set_text_if(home_state.load_today[i], "-");
         }
-        if (s_home_batt_pwr[i]) {
-            if (!bms) set_text_if(s_home_batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+        if (home_state.batt_pwr[i]) {
+            if (!bms) set_text_if(home_state.batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else {
                 /* Short codes fit the narrow BATTERY column: "2738 W charging" clipped to "2738 W ch:".
                  * Derive from current sign when the flags conflict. */
                 const char *mode = battery_is_charging(&snap) ? "CHG" :
                                    battery_is_discharging(&snap) ? "DIS" : "IDLE";
-                set_fmt_if(s_home_batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
+                set_fmt_if(home_state.batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
             }
         }
-        if (s_home_flow[i]) {
+        if (home_state.flow[i]) {
             flow_info_t f = flows_for(i, st, &snap, now);
-            set_text_if(s_home_flow[i], f.story);
-            lv_obj_set_style_text_color(s_home_flow[i], lv_color_hex(state_color(st)), 0);
+            set_text_if(home_state.flow[i], f.story);
+            lv_obj_set_style_text_color(home_state.flow[i], lv_color_hex(state_color(st)), 0);
         }
-        if (s_home_avg_cell[i]) {
-            if (bms && snap.avg_cell > 0) set_fmt_if(s_home_avg_cell[i], "%.3f V", snap.avg_cell);
-            else if (!bms) set_text_if(s_home_avg_cell[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else set_text_if(s_home_avg_cell[i], "-");
+        if (home_state.avg_cell[i]) {
+            if (bms && snap.avg_cell > 0) set_fmt_if(home_state.avg_cell[i], "%.3f V", snap.avg_cell);
+            else if (!bms) set_text_if(home_state.avg_cell[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else set_text_if(home_state.avg_cell[i], "-");
         }
-        if (s_home_delta[i]) {
-            if (bms && snap.delta > 0) set_fmt_if(s_home_delta[i], "%.3f V", snap.delta);
-            else if (!bms) set_text_if(s_home_delta[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else set_text_if(s_home_delta[i], "-");
+        if (home_state.delta[i]) {
+            if (bms && snap.delta > 0) set_fmt_if(home_state.delta[i], "%.3f V", snap.delta);
+            else if (!bms) set_text_if(home_state.delta[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else set_text_if(home_state.delta[i], "-");
         }
-        if (s_home_minmax[i]) {
+        if (home_state.minmax[i]) {
             if (bms && snap.min_cell > 0 && snap.max_cell > 0)
-                set_fmt_if(s_home_minmax[i], "%.3f / %.3f V", snap.min_cell, snap.max_cell);
-            else if (!bms) set_text_if(s_home_minmax[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else set_text_if(s_home_minmax[i], "-");
+                set_fmt_if(home_state.minmax[i], "%.3f / %.3f V", snap.min_cell, snap.max_cell);
+            else if (!bms) set_text_if(home_state.minmax[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else set_text_if(home_state.minmax[i], "-");
         }
-        if (s_home_info[i]) {
-            if (s_home_flow[i]) {
-                if (!snap.metrics_valid) set_text_if(s_home_info[i], "Waiting for inverter data");
-                else set_fmt_if(s_home_info[i], "Inverter %.1f °C", snap.inv_temp);
-            } else if (!snap.metrics_valid) set_text_if(s_home_info[i], "Waiting for inverter data");
-            else if (s_home_today[i] && bms) {
-                set_fmt_if(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A",
+        if (home_state.info[i]) {
+            if (home_state.flow[i]) {
+                if (!snap.metrics_valid) set_text_if(home_state.info[i], "Waiting for inverter data");
+                else set_fmt_if(home_state.info[i], "Inverter %.1f °C", snap.inv_temp);
+            } else if (!snap.metrics_valid) set_text_if(home_state.info[i], "Waiting for inverter data");
+            else if (home_state.today[i] && bms) {
+                set_fmt_if(home_state.info[i], "Grid %.0f V    Battery %.2f V  %+.1f A",
                                       snap.grid_v, snap.batt_v, snap.batt_a);
-            } else if (s_home_today[i]) {
-                set_fmt_if(s_home_info[i], "Grid %.0f V    Output %.0f V",
+            } else if (home_state.today[i]) {
+                set_fmt_if(home_state.info[i], "Grid %.0f V    Output %.0f V",
                                       snap.grid_v, snap.out_v);
             } else if (bms) {
-                set_fmt_if(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A    Today %.1f kWh",
+                set_fmt_if(home_state.info[i], "Grid %.0f V    Battery %.2f V  %+.1f A    Today %.1f kWh",
                                       snap.grid_v, snap.batt_v, snap.batt_a, snap.today_kwh);
             } else {
-                set_fmt_if(s_home_info[i], "Grid %.0f V    Output %.0f V  %.1f Hz    Today %.1f kWh",
+                set_fmt_if(home_state.info[i], "Grid %.0f V    Output %.0f V  %.1f Hz    Today %.1f kWh",
                                       snap.grid_v, snap.out_v, snap.out_hz, snap.today_kwh);
             }
         }
-        if (s_home_more[i]) {
-            if (s_home_flow[i]) {
-                if (!snap.metrics_valid) set_text_if(s_home_more[i], "");
+        if (home_state.more[i]) {
+            if (home_state.flow[i]) {
+                if (!snap.metrics_valid) set_text_if(home_state.more[i], "");
                 else if (cfg->devices[i].jk[0] && snap.jk_seen) {
-                    set_fmt_if(s_home_more[i], "Output %s | Charge %s | BMS %lus ago",
+                    set_fmt_if(home_state.more[i], "Output %s | Charge %s | BMS %lus ago",
                                           home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config),
                                           (unsigned long)((now - snap.jk_ms) / 1000));
                 } else {
-                    set_fmt_if(s_home_more[i], "Output %s | Charge %s",
+                    set_fmt_if(home_state.more[i], "Output %s | Charge %s",
                                           home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config));
                 }
-            } else if (!snap.metrics_valid) set_text_if(s_home_more[i], "");
+            } else if (!snap.metrics_valid) set_text_if(home_state.more[i], "");
             else {
-                set_fmt_if(s_home_more[i], "Inverter %.1f °C    %s    Charge %s%s",
+                set_fmt_if(home_state.more[i], "Inverter %.1f °C    %s    Charge %s%s",
                                       snap.inv_temp, model_output_cfg(snap.output_config),
                                       model_charge_cfg(snap.charge_config),
                                       snap.errors[0] && strcmp(snap.errors, "None") != 0 ? "    Fault" : "");
             }
         }
-        if (s_home_flow[i] && st == DEV_VIEW_LIVE) {
+        if (home_state.flow[i] && st == DEV_VIEW_LIVE) {
             if (snap.errors[0] && strcmp(snap.errors, "None") != 0 && strcmp(snap.errors, "No MQTT data") != 0) {
-                set_text_if(s_home_note[i], snap.errors);
+                set_text_if(home_state.note[i], snap.errors);
             } else if (snap.bms_errors[0] && strcmp(snap.bms_errors, "None") != 0) {
-                set_text_if(s_home_note[i], snap.bms_errors);
-            } else set_text_if(s_home_note[i], model_status_text(snap.status_code));
-        } else if (st == DEV_VIEW_LIVE) set_text_if(s_home_note[i], model_status_text(snap.status_code));
-        else if (st == DEV_VIEW_STALE) set_text_if(s_home_note[i], "Last update is stale");
-        else set_text_if(s_home_note[i], snap.errors[0] ? snap.errors : "No MQTT data");
-        lv_obj_set_style_text_color(s_home_note[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_OK : state_color(st)), 0);
+                set_text_if(home_state.note[i], snap.bms_errors);
+            } else set_text_if(home_state.note[i], model_status_text(snap.status_code));
+        } else if (st == DEV_VIEW_LIVE) set_text_if(home_state.note[i], model_status_text(snap.status_code));
+        else if (st == DEV_VIEW_STALE) set_text_if(home_state.note[i], "Last update is stale");
+        else set_text_if(home_state.note[i], snap.errors[0] ? snap.errors : "No MQTT data");
+        lv_obj_set_style_text_color(home_state.note[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_OK : state_color(st)), 0);
     }
 }
 

@@ -4,114 +4,139 @@
 #include "settings.h"
 #include "lvgl.h"
 
-/* Shared UI state. All widget pointers and scalar state live here;
- * screen code includes this header and accesses the externs directly.
- * clear_ptrs() resets every pointer and cached value for a new screen. */
+/* Shared UI state, grouped by screen. clear_ptrs() resets every pointer
+ * and cached value for a new screen. Global state lives in g_ui; per-screen
+ * widget arrays live in home_state, device_state, flow_state and setup_state. */
 
-extern lv_obj_t *s_root;
-extern screen_id_t s_screen;
-extern setup_id_t s_setup;
-extern tab_id_t s_tab;
-extern field_id_t s_field;
-extern int s_selected;
-extern int s_edit_slot;
-extern bool s_first_boot;
-extern bool s_hold_delete;
-extern char s_form_error[96];
-extern char s_wifi_ssid[33];
-extern char s_wifi_pass[65];
-extern display_device_cfg_t s_draft;
-extern cmd_id_t s_pending_cmd;
-extern bool s_dialog;
-extern char s_toast[64];
-extern uint32_t s_toast_until;
+typedef struct {
+    lv_obj_t *root;
+    screen_id_t screen;
+    setup_id_t setup;
+    tab_id_t tab;
+    field_id_t field;
+    int selected;
+    int edit_slot;
+    bool first_boot;
+    bool hold_delete;
+    char form_error[96];
+    char wifi_ssid[33];
+    char wifi_pass[65];
+    display_device_cfg_t draft;
+    cmd_id_t pending_cmd;
+    bool dialog;
+    char toast[64];
+    uint32_t toast_until;
+    /* Header widgets, rebuilt on every show_screen(). */
+    lv_obj_t *wifi_pill;
+    lv_obj_t *mqtt_pill;
+    lv_obj_t *clock;
+    /* Last-seen Wi-Fi scan signature, used to rebuild the setup list only
+     * when the scan changes. */
+    int last_scan;
+    bool last_scanning;
+} ui_global_state_t;
 
-extern lv_obj_t *s_wifi_pill;
-extern lv_obj_t *s_mqtt_pill;
-extern lv_obj_t *s_clock;
-extern lv_obj_t *s_home_cards[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_name[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_badge[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_pv[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_load[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_soc[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_batt_icon[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_batt_fill[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_batt_nub[DISPLAY_MAX_DEVICES];
-extern int s_home_batt_fill_max[DISPLAY_MAX_DEVICES];
-extern int s_last_soc[DISPLAY_MAX_DEVICES];
-extern bool s_last_soc_valid[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_note[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_pv_sub[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_load_sub[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_soc_sub[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_info[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_more[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_today[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_load_today[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_batt_pwr[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_flow[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_avg_cell[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_delta[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_home_minmax[DISPLAY_MAX_DEVICES];
-extern lv_obj_t *s_dev_title;
-extern lv_obj_t *s_dev_badge;
-extern lv_obj_t *s_body;
-extern lv_obj_t *s_banner;
-extern lv_obj_t *s_story;
-extern lv_obj_t *s_flow;
-extern lv_obj_t *s_node[5];
-extern lv_obj_t *s_orb[5];
-extern lv_obj_t *s_watts[5];
-extern lv_obj_t *s_nsub[5];
-extern lv_obj_t *s_hub_status;
-extern lv_obj_t *s_bypass;
-extern lv_obj_t *s_soc_arc;
-extern lv_obj_t *s_line[5];
-extern lv_point_precise_t s_pts[5][2];
-extern lv_obj_t *s_dot[5];
-extern lv_obj_t *s_icon[5];
-extern float s_dot_t[5];
-extern bool s_flow_geom;
-extern int s_flow_cx[5];
-extern int s_flow_cy[5];
-extern uint32_t s_icon_color[5];
-extern uint32_t s_orb_color[5];
-extern uint32_t s_banner_color;
-extern uint32_t s_line_color[5];
-extern int s_line_width[5];
+extern ui_global_state_t g_ui;
 
-extern lv_obj_t *s_inv_out;
-extern lv_obj_t *s_inv_load;
-extern lv_obj_t *s_inv_prio;
-extern lv_obj_t *s_inv_chg;
-extern lv_obj_t *s_inv_energy;
-extern lv_obj_t *s_inv_temp;
-extern lv_obj_t *s_inv_heat;
-extern lv_obj_t *s_inv_mqtt;
-extern lv_obj_t *s_inv_err;
-extern lv_obj_t *s_prio_btn[4];
-extern lv_obj_t *s_bms_btn[3];
-extern lv_obj_t *s_bat_soc;
-extern lv_obj_t *s_bat_pack;
-extern lv_obj_t *s_bat_sub;
-extern lv_obj_t *s_bat_cells;
-extern lv_obj_t *s_bat_delta;
-extern lv_obj_t *s_bat_cell_sub;
-extern lv_obj_t *s_bat_mos;
-extern lv_obj_t *s_bat_age;
-extern lv_obj_t *s_bat_flags;
-extern lv_obj_t *s_bat_minmax;
-extern lv_obj_t *s_bat_err;
-extern lv_obj_t *s_cell[16];
-extern lv_obj_t *s_ctrl_dev;
-extern lv_obj_t *s_ctrl_last;
-extern lv_obj_t *s_ctrl_pin;
-extern lv_obj_t *s_dialog_box;
-extern lv_obj_t *s_toast_lbl;
-extern lv_obj_t *s_setup_list;
-extern lv_obj_t *s_kb_ta;
-extern int s_last_scan;
-extern bool s_last_scanning;
+typedef struct {
+    lv_obj_t *cards[DISPLAY_MAX_DEVICES];
+    lv_obj_t *name[DISPLAY_MAX_DEVICES];
+    lv_obj_t *badge[DISPLAY_MAX_DEVICES];
+    lv_obj_t *pv[DISPLAY_MAX_DEVICES];
+    lv_obj_t *load[DISPLAY_MAX_DEVICES];
+    lv_obj_t *soc[DISPLAY_MAX_DEVICES];
+    lv_obj_t *batt_icon[DISPLAY_MAX_DEVICES];
+    lv_obj_t *batt_fill[DISPLAY_MAX_DEVICES];
+    lv_obj_t *batt_nub[DISPLAY_MAX_DEVICES];
+    int batt_fill_max[DISPLAY_MAX_DEVICES];
+    int last_soc[DISPLAY_MAX_DEVICES];
+    bool last_soc_valid[DISPLAY_MAX_DEVICES];
+    lv_obj_t *note[DISPLAY_MAX_DEVICES];
+    lv_obj_t *pv_sub[DISPLAY_MAX_DEVICES];
+    lv_obj_t *load_sub[DISPLAY_MAX_DEVICES];
+    lv_obj_t *soc_sub[DISPLAY_MAX_DEVICES];
+    lv_obj_t *info[DISPLAY_MAX_DEVICES];
+    lv_obj_t *more[DISPLAY_MAX_DEVICES];
+    lv_obj_t *today[DISPLAY_MAX_DEVICES];
+    lv_obj_t *load_today[DISPLAY_MAX_DEVICES];
+    lv_obj_t *batt_pwr[DISPLAY_MAX_DEVICES];
+    lv_obj_t *flow[DISPLAY_MAX_DEVICES];
+    lv_obj_t *avg_cell[DISPLAY_MAX_DEVICES];
+    lv_obj_t *delta[DISPLAY_MAX_DEVICES];
+    lv_obj_t *minmax[DISPLAY_MAX_DEVICES];
+} home_state_t;
+
+extern home_state_t home_state;
+
+typedef struct {
+    lv_obj_t *title;
+    lv_obj_t *badge;
+    lv_obj_t *body;
+    lv_obj_t *inv_out;
+    lv_obj_t *inv_load;
+    lv_obj_t *inv_prio;
+    lv_obj_t *inv_chg;
+    lv_obj_t *inv_energy;
+    lv_obj_t *inv_temp;
+    lv_obj_t *inv_heat;
+    lv_obj_t *inv_mqtt;
+    lv_obj_t *inv_err;
+    lv_obj_t *prio_btn[4];
+    lv_obj_t *bms_btn[3];
+    lv_obj_t *bat_soc;
+    lv_obj_t *bat_pack;
+    lv_obj_t *bat_sub;
+    lv_obj_t *bat_cells;
+    lv_obj_t *bat_delta;
+    lv_obj_t *bat_cell_sub;
+    lv_obj_t *bat_mos;
+    lv_obj_t *bat_age;
+    lv_obj_t *bat_flags;
+    lv_obj_t *bat_minmax;
+    lv_obj_t *bat_err;
+    lv_obj_t *cell[16];
+    lv_obj_t *ctrl_dev;
+    lv_obj_t *ctrl_last;
+    lv_obj_t *ctrl_pin;
+    lv_obj_t *dialog_box;
+    lv_obj_t *toast_lbl;
+} device_state_t;
+
+extern device_state_t device_state;
+
+typedef struct {
+    lv_obj_t *banner;
+    lv_obj_t *story;
+    lv_obj_t *flow;
+    lv_obj_t *node[5];
+    lv_obj_t *orb[5];
+    lv_obj_t *watts[5];
+    lv_obj_t *nsub[5];
+    lv_obj_t *hub_status;
+    lv_obj_t *bypass;
+    lv_obj_t *soc_arc;
+    lv_obj_t *line[5];
+    lv_point_precise_t pts[5][2];
+    lv_obj_t *dot[5];
+    lv_obj_t *icon[5];
+    float dot_t[5];
+    bool geom;
+    int cx[5];
+    int cy[5];
+    uint32_t icon_color[5];
+    uint32_t orb_color[5];
+    uint32_t banner_color;
+    uint32_t line_color[5];
+    int line_width[5];
+} flow_state_t;
+
+extern flow_state_t flow_state;
+
+typedef struct {
+    lv_obj_t *list;
+    lv_obj_t *kb_ta;
+} setup_state_t;
+
+extern setup_state_t setup_state;
 
 void clear_ptrs(void);

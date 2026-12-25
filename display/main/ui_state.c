@@ -1,141 +1,53 @@
 #include "ui_state.h"
 
-lv_obj_t *s_root;
-screen_id_t s_screen;
-setup_id_t s_setup;
-tab_id_t s_tab;
-field_id_t s_field;
-int s_selected;
-int s_edit_slot;
-bool s_first_boot;
-bool s_hold_delete;
-char s_form_error[96];
-char s_wifi_ssid[33];
-char s_wifi_pass[65];
-display_device_cfg_t s_draft;
-cmd_id_t s_pending_cmd;
-bool s_dialog;
-char s_toast[64];
-uint32_t s_toast_until;
-
-lv_obj_t *s_wifi_pill;
-lv_obj_t *s_mqtt_pill;
-lv_obj_t *s_clock;
-lv_obj_t *s_home_cards[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_name[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_badge[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_pv[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_load[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_soc[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_batt_icon[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_batt_fill[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_batt_nub[DISPLAY_MAX_DEVICES];
-int s_home_batt_fill_max[DISPLAY_MAX_DEVICES];
-int s_last_soc[DISPLAY_MAX_DEVICES];
-bool s_last_soc_valid[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_note[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_pv_sub[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_load_sub[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_soc_sub[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_info[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_more[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_today[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_load_today[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_batt_pwr[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_flow[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_avg_cell[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_delta[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_home_minmax[DISPLAY_MAX_DEVICES];
-lv_obj_t *s_dev_title;
-lv_obj_t *s_dev_badge;
-lv_obj_t *s_body;
-lv_obj_t *s_banner;
-lv_obj_t *s_story;
-lv_obj_t *s_flow;
-lv_obj_t *s_node[5];
-lv_obj_t *s_orb[5];
-lv_obj_t *s_watts[5];
-lv_obj_t *s_nsub[5];
-lv_obj_t *s_hub_status;
-lv_obj_t *s_bypass;
-lv_obj_t *s_soc_arc;
-lv_obj_t *s_line[5];
-lv_point_precise_t s_pts[5][2];
-lv_obj_t *s_dot[5];
-lv_obj_t *s_icon[5];
-float s_dot_t[5];
-bool s_flow_geom;
-int s_flow_cx[5];
-int s_flow_cy[5];
-uint32_t s_icon_color[5];
-uint32_t s_orb_color[5];
-uint32_t s_banner_color;
-uint32_t s_line_color[5];
-int s_line_width[5];
-
-lv_obj_t *s_inv_out;
-lv_obj_t *s_inv_load;
-lv_obj_t *s_inv_prio;
-lv_obj_t *s_inv_chg;
-lv_obj_t *s_inv_energy;
-lv_obj_t *s_inv_temp;
-lv_obj_t *s_inv_heat;
-lv_obj_t *s_inv_mqtt;
-lv_obj_t *s_inv_err;
-lv_obj_t *s_prio_btn[4];
-lv_obj_t *s_bms_btn[3];
-lv_obj_t *s_bat_soc;
-lv_obj_t *s_bat_pack;
-lv_obj_t *s_bat_sub;
-lv_obj_t *s_bat_cells;
-lv_obj_t *s_bat_delta;
-lv_obj_t *s_bat_cell_sub;
-lv_obj_t *s_bat_mos;
-lv_obj_t *s_bat_age;
-lv_obj_t *s_bat_flags;
-lv_obj_t *s_bat_minmax;
-lv_obj_t *s_bat_err;
-lv_obj_t *s_cell[16];
-lv_obj_t *s_ctrl_dev;
-lv_obj_t *s_ctrl_last;
-lv_obj_t *s_ctrl_pin;
-lv_obj_t *s_dialog_box;
-lv_obj_t *s_toast_lbl;
-lv_obj_t *s_setup_list;
-lv_obj_t *s_kb_ta;
-int s_last_scan = -1;
-bool s_last_scanning;
+ui_global_state_t g_ui = { .last_scan = -1 };
+home_state_t home_state;
+device_state_t device_state;
+flow_state_t flow_state;
+setup_state_t setup_state;
 
 void clear_ptrs(void)
 {
-    s_wifi_pill = s_mqtt_pill = s_clock = s_dev_title = s_dev_badge = s_body = NULL;
-    s_banner = s_story = s_flow = s_hub_status = s_bypass = s_soc_arc = NULL;
-    s_inv_out = s_inv_load = s_inv_prio = s_inv_chg = s_inv_energy = s_inv_temp = s_inv_heat = s_inv_mqtt = s_inv_err = NULL;
-    s_bat_soc = s_bat_pack = s_bat_sub = s_bat_cells = s_bat_delta = s_bat_cell_sub = s_bat_mos = s_bat_age = s_bat_flags = s_bat_minmax = s_bat_err = NULL;
-    for (int i = 0; i < 4; i++) s_prio_btn[i] = NULL;
-    for (int i = 0; i < 3; i++) s_bms_btn[i] = NULL;
-    s_ctrl_dev = s_ctrl_last = s_ctrl_pin = s_dialog_box = s_toast_lbl = s_setup_list = s_kb_ta = NULL;
-    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
-        s_home_cards[i] = NULL;
-        s_home_name[i] = s_home_badge[i] = s_home_pv[i] = s_home_load[i] = s_home_soc[i] = s_home_note[i] = NULL;
-        s_home_batt_icon[i] = s_home_batt_fill[i] = s_home_batt_nub[i] = NULL;
-        s_home_batt_fill_max[i] = 0;
-        s_last_soc[i] = 0;
-        s_last_soc_valid[i] = false;
-        s_home_pv_sub[i] = s_home_load_sub[i] = s_home_soc_sub[i] = s_home_info[i] = s_home_more[i] = NULL;
-        s_home_today[i] = s_home_load_today[i] = s_home_batt_pwr[i] = NULL;
-        s_home_flow[i] = s_home_avg_cell[i] = s_home_delta[i] = s_home_minmax[i] = NULL;
-    }
-    for (int i = 0; i < 16; i++) s_cell[i] = NULL;
+    g_ui.wifi_pill = g_ui.mqtt_pill = g_ui.clock = NULL;
+
+    device_state.title = device_state.badge = device_state.body = NULL;
+    device_state.inv_out = device_state.inv_load = device_state.inv_prio = device_state.inv_chg = NULL;
+    device_state.inv_energy = device_state.inv_temp = device_state.inv_heat = device_state.inv_mqtt = device_state.inv_err = NULL;
+    for (int i = 0; i < 4; i++) device_state.prio_btn[i] = NULL;
+    for (int i = 0; i < 3; i++) device_state.bms_btn[i] = NULL;
+    device_state.bat_soc = device_state.bat_pack = device_state.bat_sub = device_state.bat_cells = NULL;
+    device_state.bat_delta = device_state.bat_cell_sub = device_state.bat_mos = device_state.bat_age = NULL;
+    device_state.bat_flags = device_state.bat_minmax = device_state.bat_err = NULL;
+    device_state.ctrl_dev = device_state.ctrl_last = device_state.ctrl_pin = NULL;
+    device_state.dialog_box = device_state.toast_lbl = NULL;
+    for (int i = 0; i < 16; i++) device_state.cell[i] = NULL;
+
+    flow_state.banner = flow_state.story = flow_state.flow = NULL;
+    flow_state.hub_status = flow_state.bypass = flow_state.soc_arc = NULL;
     for (int i = 0; i < 5; i++) {
-        s_node[i] = s_orb[i] = s_watts[i] = s_nsub[i] = s_line[i] = s_icon[i] = NULL;
-        s_flow_cx[i] = s_flow_cy[i] = 0;
-        s_icon_color[i] = s_orb_color[i] = 0;
-        s_line_color[i] = 0;
-        s_line_width[i] = 0;
-        s_pts[i][0].x = s_pts[i][0].y = s_pts[i][1].x = s_pts[i][1].y = 0;
+        flow_state.node[i] = flow_state.orb[i] = flow_state.watts[i] = flow_state.nsub[i] = NULL;
+        flow_state.line[i] = flow_state.icon[i] = NULL;
+        flow_state.cx[i] = flow_state.cy[i] = 0;
+        flow_state.icon_color[i] = flow_state.orb_color[i] = 0;
+        flow_state.line_color[i] = 0;
+        flow_state.line_width[i] = 0;
+        flow_state.pts[i][0].x = flow_state.pts[i][0].y = flow_state.pts[i][1].x = flow_state.pts[i][1].y = 0;
     }
-    s_flow_geom = false;
-    s_banner_color = 0;
-    for (int i = 0; i < 4; i++) s_dot[i] = NULL;
+    flow_state.geom = false;
+    flow_state.banner_color = 0;
+    for (int i = 0; i < 4; i++) flow_state.dot[i] = NULL;
+
+    setup_state.list = setup_state.kb_ta = NULL;
+
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+        home_state.cards[i] = NULL;
+        home_state.name[i] = home_state.badge[i] = home_state.pv[i] = home_state.load[i] = home_state.soc[i] = home_state.note[i] = NULL;
+        home_state.batt_icon[i] = home_state.batt_fill[i] = home_state.batt_nub[i] = NULL;
+        home_state.batt_fill_max[i] = 0;
+        home_state.last_soc[i] = 0;
+        home_state.last_soc_valid[i] = false;
+        home_state.pv_sub[i] = home_state.load_sub[i] = home_state.soc_sub[i] = home_state.info[i] = home_state.more[i] = NULL;
+        home_state.today[i] = home_state.load_today[i] = home_state.batt_pwr[i] = NULL;
+        home_state.flow[i] = home_state.avg_cell[i] = home_state.delta[i] = home_state.minmax[i] = NULL;
+    }
 }

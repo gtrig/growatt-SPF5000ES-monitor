@@ -47,17 +47,17 @@ void ask_bms(lv_event_t *e);
 void build_inverter(void)
 {
     uint32_t now = now_ms();
-    if (model_view_state(s_selected, now) == DEV_VIEW_OFFLINE) {
-        lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(s_body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        label(s_body, "Inverter offline", &lv_font_montserrat_24, COL_TEXT);
-        lv_label_set_text_fmt(label(s_body, "", &lv_font_montserrat_14, COL_MUTED),
-                              "No Growatt metrics on %s/metrics", settings_get()->devices[s_selected].growatt);
+    if (model_view_state(g_ui.selected, now) == DEV_VIEW_OFFLINE) {
+        lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(device_state.body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        label(device_state.body, "Inverter offline", &lv_font_montserrat_24, COL_TEXT);
+        lv_label_set_text_fmt(label(device_state.body, "", &lv_font_montserrat_14, COL_MUTED),
+                              "No Growatt metrics on %s/metrics", settings_get()->devices[g_ui.selected].growatt);
         return;
     }
-    lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, 8, 0);
-    lv_obj_t *row = lv_obj_create(s_body);
+    lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(device_state.body, 8, 0);
+    lv_obj_t *row = lv_obj_create(device_state.body);
     style_screen(row);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, 210);
@@ -66,18 +66,18 @@ void build_inverter(void)
     lv_obj_t *left = panel(row, "Output");
     lv_obj_set_flex_grow(left, 1);
     lv_obj_set_height(left, LV_PCT(100));
-    kv_row(left, "Voltage / frequency", &s_inv_out);
-    kv_row(left, "Load", &s_inv_load);
-    kv_row(left, "Priority", &s_inv_prio);
-    kv_row(left, "Charge source", &s_inv_chg);
+    kv_row(left, "Voltage / frequency", &device_state.inv_out);
+    kv_row(left, "Load", &device_state.inv_load);
+    kv_row(left, "Priority", &device_state.inv_prio);
+    kv_row(left, "Charge source", &device_state.inv_chg);
     lv_obj_t *right = panel(row, "Energy and heat");
     lv_obj_set_flex_grow(right, 1);
     lv_obj_set_height(right, LV_PCT(100));
-    kv_row(right, "PV today / total", &s_inv_energy);
-    kv_row(right, "Inverter", &s_inv_temp);
-    kv_row(right, "DC-DC / Buck", &s_inv_heat);
-    kv_row(right, "MQTT status", &s_inv_mqtt);
-    lv_obj_t *prio = lv_obj_create(s_body);
+    kv_row(right, "PV today / total", &device_state.inv_energy);
+    kv_row(right, "Inverter", &device_state.inv_temp);
+    kv_row(right, "DC-DC / Buck", &device_state.inv_heat);
+    kv_row(right, "MQTT status", &device_state.inv_mqtt);
+    lv_obj_t *prio = lv_obj_create(device_state.body);
     style_screen(prio);
     lv_obj_set_width(prio, LV_PCT(100));
     lv_obj_set_height(prio, 48);
@@ -86,51 +86,51 @@ void build_inverter(void)
     const char *prio_names[] = {"SBU", "Solar first", "Utility first", "SUB"};
     const cmd_id_t prio_cmds[] = {CMD_PRIO_SBU, CMD_PRIO_SOLAR, CMD_PRIO_UTILITY, CMD_PRIO_SUB};
     for (int i = 0; i < 4; i++) {
-        s_prio_btn[i] = button(prio, prio_names[i], COL_CARD2, COL_TEXT);
-        lv_obj_set_flex_grow(s_prio_btn[i], 1);
-        lv_obj_set_height(s_prio_btn[i], LV_PCT(100));
-        lv_obj_set_style_text_font(lv_obj_get_child(s_prio_btn[i], 0), &lv_font_montserrat_14, 0);
-        lv_obj_add_event_cb(s_prio_btn[i], ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)prio_cmds[i]);
+        device_state.prio_btn[i] = button(prio, prio_names[i], COL_CARD2, COL_TEXT);
+        lv_obj_set_flex_grow(device_state.prio_btn[i], 1);
+        lv_obj_set_height(device_state.prio_btn[i], LV_PCT(100));
+        lv_obj_set_style_text_font(lv_obj_get_child(device_state.prio_btn[i], 0), &lv_font_montserrat_14, 0);
+        lv_obj_add_event_cb(device_state.prio_btn[i], ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)prio_cmds[i]);
     }
-    lv_obj_t *err = panel(s_body, "Growatt errors");
+    lv_obj_t *err = panel(device_state.body, "Growatt errors");
     lv_obj_set_width(err, LV_PCT(100));
     lv_obj_set_flex_grow(err, 1);
-    s_inv_err = label(err, "None", &lv_font_montserrat_14, COL_TEXT);
+    device_state.inv_err = label(err, "None", &lv_font_montserrat_14, COL_TEXT);
 }
 
 void build_battery(void)
 {
-    display_device_cfg_t *dev = &settings_get()->devices[s_selected];
+    display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
     if (!dev->jk[0]) {
-        lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(s_body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        label(s_body, "No BMS on this device", &lv_font_montserrat_24, COL_TEXT);
-        label(s_body, "Add a JK-BMS prefix in Settings if this pack is monitored.", &lv_font_montserrat_14, COL_MUTED);
+        lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(device_state.body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        label(device_state.body, "No BMS on this device", &lv_font_montserrat_24, COL_TEXT);
+        label(device_state.body, "Add a JK-BMS prefix in Settings if this pack is monitored.", &lv_font_montserrat_14, COL_MUTED);
         return;
     }
     uint32_t now = now_ms();
     model_lock();
-    device_live_t *d = model_device(s_selected);
+    device_live_t *d = model_device(g_ui.selected);
     bool fresh = d && jk_fresh(d, now);
     model_unlock();
     if (!fresh) {
-        lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(s_body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        label(s_body, "BMS offline", &lv_font_montserrat_24, COL_TEXT);
-        lv_label_set_text_fmt(label(s_body, "", &lv_font_montserrat_14, COL_MUTED), "No fresh JK-BMS state on %s", dev->jk);
+        lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(device_state.body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        label(device_state.body, "BMS offline", &lv_font_montserrat_24, COL_TEXT);
+        lv_label_set_text_fmt(label(device_state.body, "", &lv_font_montserrat_14, COL_MUTED), "No fresh JK-BMS state on %s", dev->jk);
         return;
     }
-    lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, 8, 0);
-    lv_obj_t *tiles = lv_obj_create(s_body);
+    lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(device_state.body, 8, 0);
+    lv_obj_t *tiles = lv_obj_create(device_state.body);
     style_screen(tiles);
     lv_obj_set_width(tiles, LV_PCT(100));
     lv_obj_set_height(tiles, 88);
     lv_obj_set_flex_flow(tiles, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tiles, 8, 0);
     const char *caps[] = {"SOC", "PACK", "CELLS", "MOSFET"};
-    lv_obj_t **vals[] = {&s_bat_soc, &s_bat_pack, &s_bat_cells, &s_bat_mos};
-    lv_obj_t **subs[] = {&s_bat_sub, &s_bat_delta, &s_bat_cell_sub, &s_bat_age};
+    lv_obj_t **vals[] = {&device_state.bat_soc, &device_state.bat_pack, &device_state.bat_cells, &device_state.bat_mos};
+    lv_obj_t **subs[] = {&device_state.bat_sub, &device_state.bat_delta, &device_state.bat_cell_sub, &device_state.bat_age};
     for (int i = 0; i < 4; i++) {
         lv_obj_t *tile = panel(tiles, NULL);
         lv_obj_set_flex_grow(tile, 1);
@@ -139,12 +139,12 @@ void build_battery(void)
         *vals[i] = label(tile, "-", &lv_font_montserrat_20, COL_BATT);
         *subs[i] = label(tile, "", &lv_font_montserrat_12, COL_MUTED);
     }
-    lv_obj_t *info = panel(s_body, NULL);
+    lv_obj_t *info = panel(device_state.body, NULL);
     lv_obj_set_width(info, LV_PCT(100));
-    kv_row(info, "Charge / discharge / balance", &s_bat_flags);
-    kv_row(info, "Min / max cell", &s_bat_minmax);
-    kv_row(info, "BMS errors", &s_bat_err);
-    lv_obj_t *modes = lv_obj_create(s_body);
+    kv_row(info, "Charge / discharge / balance", &device_state.bat_flags);
+    kv_row(info, "Min / max cell", &device_state.bat_minmax);
+    kv_row(info, "BMS errors", &device_state.bat_err);
+    lv_obj_t *modes = lv_obj_create(device_state.body);
     style_screen(modes);
     lv_obj_set_width(modes, LV_PCT(100));
     lv_obj_set_height(modes, 48);
@@ -152,13 +152,13 @@ void build_battery(void)
     lv_obj_set_style_pad_column(modes, 8, 0);
     const char *mode_names[] = {"Charge", "Discharge", "Emergency"};
     for (int i = 0; i < 3; i++) {
-        s_bms_btn[i] = button(modes, mode_names[i], COL_CARD2, COL_TEXT);
-        lv_obj_set_flex_grow(s_bms_btn[i], 1);
-        lv_obj_set_height(s_bms_btn[i], LV_PCT(100));
-        lv_obj_set_style_text_font(lv_obj_get_child(s_bms_btn[i], 0), &lv_font_montserrat_14, 0);
-        lv_obj_add_event_cb(s_bms_btn[i], ask_bms, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        device_state.bms_btn[i] = button(modes, mode_names[i], COL_CARD2, COL_TEXT);
+        lv_obj_set_flex_grow(device_state.bms_btn[i], 1);
+        lv_obj_set_height(device_state.bms_btn[i], LV_PCT(100));
+        lv_obj_set_style_text_font(lv_obj_get_child(device_state.bms_btn[i], 0), &lv_font_montserrat_14, 0);
+        lv_obj_add_event_cb(device_state.bms_btn[i], ask_bms, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    lv_obj_t *cells = lv_obj_create(s_body);
+    lv_obj_t *cells = lv_obj_create(device_state.body);
     style_screen(cells);
     lv_obj_set_width(cells, LV_PCT(100));
     lv_obj_set_flex_grow(cells, 1);
@@ -174,8 +174,8 @@ void build_battery(void)
         lv_obj_t *num = label(cell, "", &lv_font_montserrat_12, COL_MUTED);
         lv_label_set_text_fmt(num, "%d", i + 1);
         lv_obj_set_style_text_align(num, LV_TEXT_ALIGN_CENTER, 0);
-        s_cell[i] = label(cell, "-", &lv_font_montserrat_14, COL_TEXT);
-        lv_obj_set_style_text_align(s_cell[i], LV_TEXT_ALIGN_CENTER, 0);
+        device_state.cell[i] = label(cell, "-", &lv_font_montserrat_14, COL_TEXT);
+        lv_obj_set_style_text_align(device_state.cell[i], LV_TEXT_ALIGN_CENTER, 0);
     }
 }
 
@@ -247,17 +247,17 @@ const char *cmd_title(cmd_id_t cmd)
 
 void ask_cmd_id(cmd_id_t cmd)
 {
-    if (!settings_get()->devices[s_selected].pin[0]) {
-        s_edit_slot = s_selected;
-        s_draft = settings_get()->devices[s_selected];
-        s_setup = SETUP_EDIT;
-        s_form_error[0] = '\0';
-        strncpy(s_form_error, "Set a command PIN before sending.", sizeof(s_form_error) - 1);
+    if (!settings_get()->devices[g_ui.selected].pin[0]) {
+        g_ui.edit_slot = g_ui.selected;
+        g_ui.draft = settings_get()->devices[g_ui.selected];
+        g_ui.setup = SETUP_EDIT;
+        g_ui.form_error[0] = '\0';
+        strncpy(g_ui.form_error, "Set a command PIN before sending.", sizeof(g_ui.form_error) - 1);
         show_screen(SCR_SETUP);
         return;
     }
-    s_pending_cmd = cmd;
-    s_dialog = true;
+    g_ui.pending_cmd = cmd;
+    g_ui.dialog = true;
     show_screen(SCR_DEVICE);
 }
 
@@ -270,13 +270,13 @@ void ask_bms(lv_event_t *e)
 {
     int which = (int)(intptr_t)lv_event_get_user_data(e);
     model_lock();
-    device_live_t *live = model_device(s_selected);
+    device_live_t *live = model_device(g_ui.selected);
     bool seen = live && (which == 0 ? live->charge_sw_seen : which == 1 ? live->discharge_sw_seen : live->emergency_sw_seen);
     bool on = live && (which == 0 ? live->charge_sw : which == 1 ? live->discharge_sw : live->emergency_sw);
     model_unlock();
     if (!seen) {
-        snprintf(s_toast, sizeof(s_toast), "Switch state not received yet");
-        s_toast_until = now_ms() + TOAST_DURATION_MS;
+        snprintf(g_ui.toast, sizeof(g_ui.toast), "Switch state not received yet");
+        g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
         show_screen(SCR_DEVICE);
         return;
     }
@@ -289,32 +289,32 @@ void ask_bms(lv_event_t *e)
 void dialog_cancel(lv_event_t *e)
 {
     LV_UNUSED(e);
-    s_dialog = false;
+    g_ui.dialog = false;
     show_screen(SCR_DEVICE);
 }
 
 void dialog_ok(lv_event_t *e)
 {
     LV_UNUSED(e);
-    bool ok = cmd_uses_jk(s_pending_cmd)
-        ? mqtt_mon_send_jk(s_selected, cmd_leaf(s_pending_cmd), cmd_word(s_pending_cmd))
-        : mqtt_mon_send(s_selected, cmd_leaf(s_pending_cmd), cmd_word(s_pending_cmd));
-    snprintf(s_toast, sizeof(s_toast), ok ? "Command sent" : "Command failed");
-    s_toast_until = now_ms() + TOAST_DURATION_MS;
-    s_dialog = false;
+    bool ok = cmd_uses_jk(g_ui.pending_cmd)
+        ? mqtt_mon_send_jk(g_ui.selected, cmd_leaf(g_ui.pending_cmd), cmd_word(g_ui.pending_cmd))
+        : mqtt_mon_send(g_ui.selected, cmd_leaf(g_ui.pending_cmd), cmd_word(g_ui.pending_cmd));
+    snprintf(g_ui.toast, sizeof(g_ui.toast), ok ? "Command sent" : "Command failed");
+    g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+    g_ui.dialog = false;
     show_screen(SCR_DEVICE);
 }
 
 void build_controls(void)
 {
-    lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_body, 8, 0);
-    lv_obj_t *info = panel(s_body, NULL);
+    lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(device_state.body, 8, 0);
+    lv_obj_t *info = panel(device_state.body, NULL);
     lv_obj_set_width(info, LV_PCT(100));
-    kv_row(info, "Selected device", &s_ctrl_dev);
-    kv_row(info, "Last command", &s_ctrl_last);
-    s_ctrl_pin = label(info, "", &lv_font_montserrat_14, COL_MUTED);
-    lv_obj_t *grid = lv_obj_create(s_body);
+    kv_row(info, "Selected device", &device_state.ctrl_dev);
+    kv_row(info, "Last command", &device_state.ctrl_last);
+    device_state.ctrl_pin = label(info, "", &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_t *grid = lv_obj_create(device_state.body);
     style_screen(grid);
     lv_obj_set_width(grid, LV_PCT(100));
     lv_obj_set_flex_grow(grid, 1);
@@ -336,26 +336,26 @@ void build_controls(void)
 
 void select_tab(lv_event_t *e)
 {
-    s_tab = (tab_id_t)(intptr_t)lv_event_get_user_data(e);
-    s_dialog = false;
+    g_ui.tab = (tab_id_t)(intptr_t)lv_event_get_user_data(e);
+    g_ui.dialog = false;
     show_screen(SCR_DEVICE);
 }
 
 void build_device(void)
 {
-    display_device_cfg_t *dev = &settings_get()->devices[s_selected];
-    make_header(s_root, dev->name[0] ? dev->name : "Device", false, true);
-    s_body = lv_obj_create(s_root);
-    style_screen(s_body);
-    lv_obj_set_size(s_body, DEVICE_BODY_W, BODY_H);
-    lv_obj_set_pos(s_body, 0, HEADER_H);
-    lv_obj_set_style_pad_all(s_body, 8, 0);
-    if (s_tab == TAB_OVERVIEW) build_overview();
-    else if (s_tab == TAB_INVERTER) build_inverter();
-    else if (s_tab == TAB_BATTERY) build_battery();
+    display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
+    make_header(g_ui.root, dev->name[0] ? dev->name : "Device", false, true);
+    device_state.body = lv_obj_create(g_ui.root);
+    style_screen(device_state.body);
+    lv_obj_set_size(device_state.body, DEVICE_BODY_W, BODY_H);
+    lv_obj_set_pos(device_state.body, 0, HEADER_H);
+    lv_obj_set_style_pad_all(device_state.body, 8, 0);
+    if (g_ui.tab == TAB_OVERVIEW) build_overview();
+    else if (g_ui.tab == TAB_INVERTER) build_inverter();
+    else if (g_ui.tab == TAB_BATTERY) build_battery();
     else build_controls();
 
-    lv_obj_t *tabs = lv_obj_create(s_root);
+    lv_obj_t *tabs = lv_obj_create(g_ui.root);
     style_screen(tabs);
     lv_obj_set_size(tabs, SIDEBAR_W, BODY_H);
     lv_obj_set_pos(tabs, SIDEBAR_W, HEADER_H);
@@ -368,32 +368,32 @@ void build_device(void)
     lv_obj_set_style_pad_row(tabs, 8, 0);
     const char *names[] = {"Overview", "Inverter", "Battery", "Controls"};
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *btn = button(tabs, names[i], s_tab == (tab_id_t)i ? COL_ACCENT : COL_CARD, s_tab == (tab_id_t)i ? COL_DARK_TEXT : COL_TEXT);
+        lv_obj_t *btn = button(tabs, names[i], g_ui.tab == (tab_id_t)i ? COL_ACCENT : COL_CARD, g_ui.tab == (tab_id_t)i ? COL_DARK_TEXT : COL_TEXT);
         lv_obj_set_style_text_font(lv_obj_get_child(btn, 0), &lv_font_montserrat_14, 0);
         lv_obj_set_width(btn, LV_PCT(100));
         lv_obj_set_flex_grow(btn, 1);
         lv_obj_add_event_cb(btn, select_tab, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
 
-    s_toast_lbl = label(s_root, s_toast, &lv_font_montserrat_14, COL_TEXT);
-    lv_obj_align(s_toast_lbl, LV_ALIGN_BOTTOM_MID, -68, -12);
-    if (!s_toast[0] || now_ms() > s_toast_until) lv_obj_add_flag(s_toast_lbl, LV_OBJ_FLAG_HIDDEN);
+    device_state.toast_lbl = label(g_ui.root, g_ui.toast, &lv_font_montserrat_14, COL_TEXT);
+    lv_obj_align(device_state.toast_lbl, LV_ALIGN_BOTTOM_MID, -68, -12);
+    if (!g_ui.toast[0] || now_ms() > g_ui.toast_until) lv_obj_add_flag(device_state.toast_lbl, LV_OBJ_FLAG_HIDDEN);
 
-    if (s_dialog) {
-        lv_obj_t *overlay = lv_obj_create(s_root);
+    if (g_ui.dialog) {
+        lv_obj_t *overlay = lv_obj_create(g_ui.root);
         lv_obj_set_size(overlay, SCREEN_W, SCREEN_H);
         lv_obj_set_style_bg_color(overlay, lv_color_hex(0x000000), 0);
         lv_obj_set_style_bg_opa(overlay, LV_OPA_60, 0);
         lv_obj_set_style_border_width(overlay, 0, 0);
-        s_dialog_box = panel(overlay, NULL);
-        lv_obj_set_size(s_dialog_box, 460, 220);
-        lv_obj_center(s_dialog_box);
-        bool strong = cmd_is_strong(s_pending_cmd);
-        label(s_dialog_box, cmd_title(s_pending_cmd), &lv_font_montserrat_20, strong ? COL_BAD : COL_TEXT);
-        lv_label_set_text_fmt(label(s_dialog_box, "", &lv_font_montserrat_14, COL_MUTED),
+        device_state.dialog_box = panel(overlay, NULL);
+        lv_obj_set_size(device_state.dialog_box, 460, 220);
+        lv_obj_center(device_state.dialog_box);
+        bool strong = cmd_is_strong(g_ui.pending_cmd);
+        label(device_state.dialog_box, cmd_title(g_ui.pending_cmd), &lv_font_montserrat_20, strong ? COL_BAD : COL_TEXT);
+        lv_label_set_text_fmt(label(device_state.dialog_box, "", &lv_font_montserrat_14, COL_MUTED),
                               "Command topic: %s/command",
-                              cmd_uses_jk(s_pending_cmd) ? dev->jk : dev->growatt);
-        lv_obj_t *actions = action_row(s_dialog_box);
+                              cmd_uses_jk(g_ui.pending_cmd) ? dev->jk : dev->growatt);
+        lv_obj_t *actions = action_row(device_state.dialog_box);
         lv_obj_t *cancel = button(actions, "Cancel", COL_CARD2, COL_TEXT);
         lv_obj_set_size(cancel, 120, 44);
         lv_obj_add_event_cb(cancel, dialog_cancel, LV_EVENT_CLICKED, NULL);
@@ -408,87 +408,87 @@ void refresh_device(void)
 {
     uint32_t now = now_ms();
     model_lock();
-    device_live_t *live = model_device(s_selected);
+    device_live_t *live = model_device(g_ui.selected);
     if (!live) {
         model_unlock();
         return;
     }
     device_live_t snap = *live;
     model_unlock();
-    device_view_state_t st = model_view_state(s_selected, now);
-    if (s_dev_badge) {
-        set_text_if(s_dev_badge, state_label(st));
-        lv_obj_set_style_text_color(s_dev_badge, lv_color_hex(state_color(st)), 0);
+    device_view_state_t st = model_view_state(g_ui.selected, now);
+    if (device_state.badge) {
+        set_text_if(device_state.badge, state_label(st));
+        lv_obj_set_style_text_color(device_state.badge, lv_color_hex(state_color(st)), 0);
     }
-    if (s_tab == TAB_OVERVIEW) update_flow();
-    if (s_tab == TAB_INVERTER && s_inv_out) {
-        set_fmt_if(s_inv_out, "%.1f V | %.2f Hz", snap.out_v, snap.out_hz);
-        set_fmt_if(s_inv_load, "%d W | %.1f%%", (int)lroundf(snap.load_w), snap.load_pct);
-        set_text_if(s_inv_prio, model_output_cfg(snap.output_config));
+    if (g_ui.tab == TAB_OVERVIEW) update_flow();
+    if (g_ui.tab == TAB_INVERTER && device_state.inv_out) {
+        set_fmt_if(device_state.inv_out, "%.1f V | %.2f Hz", snap.out_v, snap.out_hz);
+        set_fmt_if(device_state.inv_load, "%d W | %.1f%%", (int)lroundf(snap.load_w), snap.load_pct);
+        set_text_if(device_state.inv_prio, model_output_cfg(snap.output_config));
         for (int i = 0; i < 4; i++) {
-            if (!s_prio_btn[i]) continue;
+            if (!device_state.prio_btn[i]) continue;
             bool on = snap.output_config == i;
-            lv_obj_set_style_bg_color(s_prio_btn[i], lv_color_hex(on ? COL_ACCENT : COL_CARD2), 0);
-            lv_obj_set_style_text_color(lv_obj_get_child(s_prio_btn[i], 0), lv_color_hex(on ? COL_DARK_TEXT : COL_TEXT), 0);
+            lv_obj_set_style_bg_color(device_state.prio_btn[i], lv_color_hex(on ? COL_ACCENT : COL_CARD2), 0);
+            lv_obj_set_style_text_color(lv_obj_get_child(device_state.prio_btn[i], 0), lv_color_hex(on ? COL_DARK_TEXT : COL_TEXT), 0);
         }
-        set_text_if(s_inv_chg, model_charge_cfg(snap.charge_config));
-        set_fmt_if(s_inv_energy, "%.1f / %.0f kWh", snap.today_kwh, snap.total_kwh);
-        set_fmt_if(s_inv_temp, "%.1f °C", snap.inv_temp);
-        set_fmt_if(s_inv_heat, "%.1f / %.1f °C", snap.dcdc, snap.buck);
-        set_text_if(s_inv_mqtt, st == DEV_VIEW_STALE ? "Stale" : (snap.mqtt_status[0] ? snap.mqtt_status : "-"));
-        set_text_if(s_inv_err, snap.errors[0] ? snap.errors : "None");
+        set_text_if(device_state.inv_chg, model_charge_cfg(snap.charge_config));
+        set_fmt_if(device_state.inv_energy, "%.1f / %.0f kWh", snap.today_kwh, snap.total_kwh);
+        set_fmt_if(device_state.inv_temp, "%.1f °C", snap.inv_temp);
+        set_fmt_if(device_state.inv_heat, "%.1f / %.1f °C", snap.dcdc, snap.buck);
+        set_text_if(device_state.inv_mqtt, st == DEV_VIEW_STALE ? "Stale" : (snap.mqtt_status[0] ? snap.mqtt_status : "-"));
+        set_text_if(device_state.inv_err, snap.errors[0] ? snap.errors : "None");
     }
-    if (s_tab == TAB_BATTERY && s_bat_soc) {
-        set_fmt_if(s_bat_soc, "%d%%", (int)lroundf(snap.soc));
-        set_text_if(s_bat_sub,
+    if (g_ui.tab == TAB_BATTERY && device_state.bat_soc) {
+        set_fmt_if(device_state.bat_soc, "%d%%", (int)lroundf(snap.soc));
+        set_text_if(device_state.bat_sub,
             battery_is_charging(&snap) ? "Charging" : battery_is_discharging(&snap) ? "Discharging" : "Idle");
-        set_fmt_if(s_bat_pack, "%.2f V", snap.batt_v);
-        set_fmt_if(s_bat_delta, "%.1f A | %d W", snap.batt_a, (int)lroundf(snap.batt_w));
-        set_fmt_if(s_bat_cells, "%.3f V", snap.avg_cell);
-        set_fmt_if(s_bat_cell_sub, "d %.3f V", snap.delta);
-        set_fmt_if(s_bat_minmax, "%.3f / %.3f V", snap.min_cell, snap.max_cell);
-        set_fmt_if(s_bat_mos, "%.1f °C", snap.mos_temp);
-        set_fmt_if(s_bat_age, "%lus ago", (unsigned long)((now - snap.jk_ms) / 1000));
-        set_fmt_if(s_bat_flags, "%s | %s | %s", snap.charging ? "ON" : "OFF", snap.discharging ? "ON" : "OFF", snap.balancing ? "ON" : "OFF");
+        set_fmt_if(device_state.bat_pack, "%.2f V", snap.batt_v);
+        set_fmt_if(device_state.bat_delta, "%.1f A | %d W", snap.batt_a, (int)lroundf(snap.batt_w));
+        set_fmt_if(device_state.bat_cells, "%.3f V", snap.avg_cell);
+        set_fmt_if(device_state.bat_cell_sub, "d %.3f V", snap.delta);
+        set_fmt_if(device_state.bat_minmax, "%.3f / %.3f V", snap.min_cell, snap.max_cell);
+        set_fmt_if(device_state.bat_mos, "%.1f °C", snap.mos_temp);
+        set_fmt_if(device_state.bat_age, "%lus ago", (unsigned long)((now - snap.jk_ms) / 1000));
+        set_fmt_if(device_state.bat_flags, "%s | %s | %s", snap.charging ? "ON" : "OFF", snap.discharging ? "ON" : "OFF", snap.balancing ? "ON" : "OFF");
         const bool bms_seen[] = {snap.charge_sw_seen, snap.discharge_sw_seen, snap.emergency_sw_seen};
         const bool bms_on[] = {snap.charge_sw, snap.discharge_sw, snap.emergency_sw};
         const char *bms_names[] = {"Charge", "Discharge", "Emergency"};
         for (int i = 0; i < 3; i++) {
-            if (!s_bms_btn[i]) continue;
+            if (!device_state.bms_btn[i]) continue;
             char text[24];
             if (!bms_seen[i]) snprintf(text, sizeof(text), "%s ?", bms_names[i]);
             else snprintf(text, sizeof(text), "%s %s", bms_names[i], bms_on[i] ? "ON" : "OFF");
-            set_text_if(lv_obj_get_child(s_bms_btn[i], 0), text);
-            lv_obj_set_style_bg_color(s_bms_btn[i], lv_color_hex(bms_seen[i] && bms_on[i] ? 0x1b3a24 : COL_CARD2), 0);
+            set_text_if(lv_obj_get_child(device_state.bms_btn[i], 0), text);
+            lv_obj_set_style_bg_color(device_state.bms_btn[i], lv_color_hex(bms_seen[i] && bms_on[i] ? 0x1b3a24 : COL_CARD2), 0);
         }
-        set_text_if(s_bat_err, snap.bms_errors[0] ? snap.bms_errors : "None");
+        set_text_if(device_state.bat_err, snap.bms_errors[0] ? snap.bms_errors : "None");
         int count = snap.cell_count > 0 ? snap.cell_count : 16;
         if (count > 16) count = 16;
         for (int i = 0; i < 16; i++) {
-            if (!s_cell[i]) continue;
+            if (!device_state.cell[i]) continue;
             if (i < count && snap.cell_v[i] > 0) {
-                set_fmt_if(s_cell[i], "%.3f", snap.cell_v[i]);
+                set_fmt_if(device_state.cell[i], "%.3f", snap.cell_v[i]);
                 uint32_t col = COL_TEXT;
                 if (fabsf(snap.cell_v[i] - snap.min_cell) < 0.0005f) col = COL_GRID;
                 if (fabsf(snap.cell_v[i] - snap.max_cell) < 0.0005f) col = COL_WARN;
-                lv_obj_set_style_text_color(s_cell[i], lv_color_hex(col), 0);
+                lv_obj_set_style_text_color(device_state.cell[i], lv_color_hex(col), 0);
             } else {
-                set_text_if(s_cell[i], "-");
+                set_text_if(device_state.cell[i], "-");
             }
         }
     }
-    if (s_tab == TAB_CONTROLS && s_ctrl_dev) {
-        display_device_cfg_t *dev = &settings_get()->devices[s_selected];
-        set_fmt_if(s_ctrl_dev, "%s | %s", dev->name, dev->growatt);
-        set_text_if(s_ctrl_last, snap.last_cmd);
-        set_text_if(s_ctrl_pin, dev->pin[0] ? "Commands use the PIN saved for this device." : "No PIN saved. Set one in Settings before sending a command.");
+    if (g_ui.tab == TAB_CONTROLS && device_state.ctrl_dev) {
+        display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
+        set_fmt_if(device_state.ctrl_dev, "%s | %s", dev->name, dev->growatt);
+        set_text_if(device_state.ctrl_last, snap.last_cmd);
+        set_text_if(device_state.ctrl_pin, dev->pin[0] ? "Commands use the PIN saved for this device." : "No PIN saved. Set one in Settings before sending a command.");
     }
-    if (s_toast_lbl) {
-        if (s_toast[0] && now <= s_toast_until) {
-            set_text_if(s_toast_lbl, s_toast);
-            lv_obj_remove_flag(s_toast_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (device_state.toast_lbl) {
+        if (g_ui.toast[0] && now <= g_ui.toast_until) {
+            set_text_if(device_state.toast_lbl, g_ui.toast);
+            lv_obj_remove_flag(device_state.toast_lbl, LV_OBJ_FLAG_HIDDEN);
         } else {
-            lv_obj_add_flag(s_toast_lbl, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(device_state.toast_lbl, LV_OBJ_FLAG_HIDDEN);
         }
     }
 }

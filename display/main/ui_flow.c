@@ -121,8 +121,8 @@ lv_obj_t *icon_ring(lv_obj_t *box, int x, int y, int size)
 
 void add_flow_icon(int idx)
 {
-    lv_obj_t *box = icon_box(s_orb[idx]);
-    s_icon[idx] = box;
+    lv_obj_t *box = icon_box(flow_state.orb[idx]);
+    flow_state.icon[idx] = box;
     if (idx == 0) {
         icon_ring(box, 8, 8, 8);
         for (int i = 0; i < 8; i++) icon_stroke(box, s_sun_ray[i], 2);
@@ -165,14 +165,14 @@ void add_flow_icon(int idx)
 
 void tint_icon(int idx, uint32_t color)
 {
-    if (!s_icon[idx] || s_icon_color[idx] == color) return;
-    uint32_t count = lv_obj_get_child_count(s_icon[idx]);
+    if (!flow_state.icon[idx] || flow_state.icon_color[idx] == color) return;
+    uint32_t count = lv_obj_get_child_count(flow_state.icon[idx]);
     for (uint32_t i = 0; i < count; i++) {
-        lv_obj_t *child = lv_obj_get_child(s_icon[idx], i);
+        lv_obj_t *child = lv_obj_get_child(flow_state.icon[idx], i);
         lv_obj_set_style_line_color(child, lv_color_hex(color), 0);
         lv_obj_set_style_border_color(child, lv_color_hex(color), 0);
     }
-    s_icon_color[idx] = color;
+    flow_state.icon_color[idx] = color;
 }
 
 lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
@@ -188,36 +188,36 @@ lv_obj_t *make_node(lv_obj_t *parent, int idx, const char *name)
     lv_obj_set_style_pad_row(node, 2, 0);
     lv_obj_remove_flag(node, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(node, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    s_orb[idx] = lv_obj_create(node);
-    lv_obj_set_size(s_orb[idx], idx == 2 ? 52 : 42, idx == 2 ? 52 : 42);
-    lv_obj_set_style_radius(s_orb[idx], LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_orb[idx], lv_color_hex(COL_CARD2), 0);
-    lv_obj_set_style_bg_opa(s_orb[idx], LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_orb[idx], 2, 0);
-    lv_obj_set_style_border_color(s_orb[idx], lv_color_hex(COL_BORDER), 0);
-    lv_obj_set_style_pad_all(s_orb[idx], 0, 0);
-    lv_obj_remove_flag(s_orb[idx], LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_orb[idx], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    flow_state.orb[idx] = lv_obj_create(node);
+    lv_obj_set_size(flow_state.orb[idx], idx == 2 ? 52 : 42, idx == 2 ? 52 : 42);
+    lv_obj_set_style_radius(flow_state.orb[idx], LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(flow_state.orb[idx], lv_color_hex(COL_CARD2), 0);
+    lv_obj_set_style_bg_opa(flow_state.orb[idx], LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(flow_state.orb[idx], 2, 0);
+    lv_obj_set_style_border_color(flow_state.orb[idx], lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_pad_all(flow_state.orb[idx], 0, 0);
+    lv_obj_remove_flag(flow_state.orb[idx], LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(flow_state.orb[idx], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     add_flow_icon(idx);
     lv_obj_t *caption = label(node, name, &lv_font_montserrat_12, COL_MUTED);
     fit_label(caption, width - 4);
-    s_watts[idx] = label(node, "-", &lv_font_montserrat_16, COL_TEXT);
-    fit_label(s_watts[idx], width - 4);
-    s_nsub[idx] = label(node, "", &lv_font_montserrat_12, COL_MUTED);
-    fit_label(s_nsub[idx], width - 4);
-    s_node[idx] = node;
+    flow_state.watts[idx] = label(node, "-", &lv_font_montserrat_16, COL_TEXT);
+    fit_label(flow_state.watts[idx], width - 4);
+    flow_state.nsub[idx] = label(node, "", &lv_font_montserrat_12, COL_MUTED);
+    fit_label(flow_state.nsub[idx], width - 4);
+    flow_state.node[idx] = node;
     return node;
 }
 
 void place_flow_nodes(void)
 {
-    if (!s_flow) return;
-    lv_obj_update_layout(s_flow);
-    lv_obj_align(s_node[0], LV_ALIGN_TOP_MID, 0, 2);
-    lv_obj_align(s_node[1], LV_ALIGN_LEFT_MID, 8, 0);
-    lv_obj_align(s_node[2], LV_ALIGN_CENTER, 0, 0);
-    lv_obj_align(s_node[3], LV_ALIGN_RIGHT_MID, -8, 0);
-    lv_obj_align(s_node[4], LV_ALIGN_BOTTOM_MID, 0, -2);
+    if (!flow_state.flow) return;
+    lv_obj_update_layout(flow_state.flow);
+    lv_obj_align(flow_state.node[0], LV_ALIGN_TOP_MID, 0, 2);
+    lv_obj_align(flow_state.node[1], LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_align(flow_state.node[2], LV_ALIGN_CENTER, 0, 0);
+    lv_obj_align(flow_state.node[3], LV_ALIGN_RIGHT_MID, -8, 0);
+    lv_obj_align(flow_state.node[4], LV_ALIGN_BOTTOM_MID, 0, -2);
 }
 
 void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
@@ -233,25 +233,25 @@ void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
 
 void set_line(int i, int x1, int y1, int x2, int y2, bool active, uint32_t color)
 {
-    if (!s_line[i]) return;
-    if (s_pts[i][0].x != x1 || s_pts[i][0].y != y1 || s_pts[i][1].x != x2 || s_pts[i][1].y != y2) {
-        s_pts[i][0].x = x1;
-        s_pts[i][0].y = y1;
-        s_pts[i][1].x = x2;
-        s_pts[i][1].y = y2;
-        lv_line_set_points(s_line[i], s_pts[i], 2);
-        lv_obj_set_pos(s_line[i], 0, 0);
+    if (!flow_state.line[i]) return;
+    if (flow_state.pts[i][0].x != x1 || flow_state.pts[i][0].y != y1 || flow_state.pts[i][1].x != x2 || flow_state.pts[i][1].y != y2) {
+        flow_state.pts[i][0].x = x1;
+        flow_state.pts[i][0].y = y1;
+        flow_state.pts[i][1].x = x2;
+        flow_state.pts[i][1].y = y2;
+        lv_line_set_points(flow_state.line[i], flow_state.pts[i], 2);
+        lv_obj_set_pos(flow_state.line[i], 0, 0);
     }
     uint32_t line_color = active ? color : 0x243140;
     int line_width = active ? 4 : 2;
-    if (s_line_color[i] != line_color) {
-        lv_obj_set_style_line_color(s_line[i], lv_color_hex(line_color), 0);
-        s_line_color[i] = line_color;
+    if (flow_state.line_color[i] != line_color) {
+        lv_obj_set_style_line_color(flow_state.line[i], lv_color_hex(line_color), 0);
+        flow_state.line_color[i] = line_color;
     }
-    if (s_line_width[i] != line_width) {
-        lv_obj_set_style_line_width(s_line[i], line_width, 0);
-        lv_obj_set_style_line_rounded(s_line[i], true, 0);
-        s_line_width[i] = line_width;
+    if (flow_state.line_width[i] != line_width) {
+        lv_obj_set_style_line_width(flow_state.line[i], line_width, 0);
+        lv_obj_set_style_line_rounded(flow_state.line[i], true, 0);
+        flow_state.line_width[i] = line_width;
     }
 }
 
@@ -262,10 +262,10 @@ int orb_stop_radius(int idx)
 
 void set_flow_line(int line, int from, int to, bool active, uint32_t color)
 {
-    int x1 = s_flow_cx[from];
-    int y1 = s_flow_cy[from];
-    int x2 = s_flow_cx[to];
-    int y2 = s_flow_cy[to];
+    int x1 = flow_state.cx[from];
+    int y1 = flow_state.cy[from];
+    int x2 = flow_state.cx[to];
+    int y2 = flow_state.cy[to];
     float dx = (float)(x2 - x1);
     float dy = (float)(y2 - y1);
     float len = sqrtf(dx * dx + dy * dy);
@@ -284,60 +284,60 @@ void set_flow_line(int line, int from, int to, bool active, uint32_t color)
 
 void update_flow(void)
 {
-    if (!s_flow || s_screen != SCR_DEVICE || s_tab != TAB_OVERVIEW) return;
+    if (!flow_state.flow || g_ui.screen != SCR_DEVICE || g_ui.tab != TAB_OVERVIEW) return;
     uint32_t now = now_ms();
     model_lock();
-    device_live_t *live = model_device(s_selected);
+    device_live_t *live = model_device(g_ui.selected);
     if (!live) {
         model_unlock();
         return;
     }
     device_live_t snap = *live;
     model_unlock();
-    device_view_state_t st = model_view_state(s_selected, now);
-    flow_info_t f = flows_for(s_selected, st, &snap, now);
+    device_view_state_t st = model_view_state(g_ui.selected, now);
+    flow_info_t f = flows_for(g_ui.selected, st, &snap, now);
 
-    set_text_if(s_story, f.story);
+    set_text_if(flow_state.story, f.story);
     uint32_t banner = st == DEV_VIEW_LIVE ? COL_OK : st == DEV_VIEW_STALE ? COL_WARN : COL_BAD;
-    set_border_if(s_banner, &s_banner_color, banner);
+    set_border_if(flow_state.banner, &flow_state.banner_color, banner);
 
     char buf[48];
     bool live_metrics = snap.metrics_valid;
     fmt_watts(buf, sizeof(buf), live_metrics, snap.pv_w);
-    set_fmt_if(s_watts[0], "%s W", buf);
-    set_fmt_if(s_nsub[0], live_metrics ? "%.1f V" : "-", snap.pv_v);
+    set_fmt_if(flow_state.watts[0], "%s W", buf);
+    set_fmt_if(flow_state.nsub[0], live_metrics ? "%.1f V" : "-", snap.pv_v);
     fmt_watts(buf, sizeof(buf), live_metrics, snap.ac_in);
-    set_fmt_if(s_watts[1], "%s W", buf);
-    set_fmt_if(s_nsub[1], live_metrics ? "%.1f V" : "-", snap.grid_v);
-    set_text_if(s_hub_status, st == DEV_VIEW_OFFLINE ? "Waiting" : model_status_text(snap.status_code));
-    set_fmt_if(s_nsub[2], live_metrics ? "Out %.1f V" : "Out -", snap.out_v);
+    set_fmt_if(flow_state.watts[1], "%s W", buf);
+    set_fmt_if(flow_state.nsub[1], live_metrics ? "%.1f V" : "-", snap.grid_v);
+    set_text_if(flow_state.hub_status, st == DEV_VIEW_OFFLINE ? "Waiting" : model_status_text(snap.status_code));
+    set_fmt_if(flow_state.nsub[2], live_metrics ? "Out %.1f V" : "Out -", snap.out_v);
     fmt_watts(buf, sizeof(buf), live_metrics, snap.load_w);
-    set_fmt_if(s_watts[3], "%s W", buf);
-    set_fmt_if(s_nsub[3], live_metrics ? "%.0f%%" : "-", snap.load_pct);
-    bool bms = settings_get()->devices[s_selected].jk[0] && jk_fresh(&snap, now);
+    set_fmt_if(flow_state.watts[3], "%s W", buf);
+    set_fmt_if(flow_state.nsub[3], live_metrics ? "%.0f%%" : "-", snap.load_pct);
+    bool bms = settings_get()->devices[g_ui.selected].jk[0] && jk_fresh(&snap, now);
     if (bms) {
-        set_fmt_if(s_watts[4], "%d%%", (int)lroundf(snap.soc));
-        set_fmt_if(s_nsub[4], "%d W", (int)lroundf(fabsf(snap.batt_w)));
-        lv_arc_set_value(s_soc_arc, (int)lroundf(snap.soc));
+        set_fmt_if(flow_state.watts[4], "%d%%", (int)lroundf(snap.soc));
+        set_fmt_if(flow_state.nsub[4], "%d W", (int)lroundf(fabsf(snap.batt_w)));
+        lv_arc_set_value(flow_state.soc_arc, (int)lroundf(snap.soc));
     } else {
-        set_text_if(s_watts[4], "-");
-        set_text_if(s_nsub[4], f.batt);
-        lv_arc_set_value(s_soc_arc, 0);
+        set_text_if(flow_state.watts[4], "-");
+        set_text_if(flow_state.nsub[4], f.batt);
+        lv_arc_set_value(flow_state.soc_arc, 0);
     }
-    if (s_bypass) {
+    if (flow_state.bypass) {
         bool hide_bypass = !(f.bypass && st != DEV_VIEW_OFFLINE);
-        if (hide_bypass != lv_obj_has_flag(s_bypass, LV_OBJ_FLAG_HIDDEN)) {
-            if (hide_bypass) lv_obj_add_flag(s_bypass, LV_OBJ_FLAG_HIDDEN);
-            else lv_obj_remove_flag(s_bypass, LV_OBJ_FLAG_HIDDEN);
+        if (hide_bypass != lv_obj_has_flag(flow_state.bypass, LV_OBJ_FLAG_HIDDEN)) {
+            if (hide_bypass) lv_obj_add_flag(flow_state.bypass, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(flow_state.bypass, LV_OBJ_FLAG_HIDDEN);
         }
     }
 
     uint32_t hub = st == DEV_VIEW_FAULT ? COL_BAD : st == DEV_VIEW_STALE ? COL_WARN : st == DEV_VIEW_OFFLINE ? COL_BORDER : COL_ACCENT;
-    set_border_if(s_orb[2], &s_orb_color[2], hub);
-    set_border_if(s_orb[0], &s_orb_color[0], f.pv ? COL_PV : COL_BORDER);
-    set_border_if(s_orb[1], &s_orb_color[1], f.grid ? COL_GRID : COL_BORDER);
-    set_border_if(s_orb[3], &s_orb_color[3], f.load ? COL_OK : COL_BORDER);
-    set_border_if(s_orb[4], &s_orb_color[4], (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_BORDER);
+    set_border_if(flow_state.orb[2], &flow_state.orb_color[2], hub);
+    set_border_if(flow_state.orb[0], &flow_state.orb_color[0], f.pv ? COL_PV : COL_BORDER);
+    set_border_if(flow_state.orb[1], &flow_state.orb_color[1], f.grid ? COL_GRID : COL_BORDER);
+    set_border_if(flow_state.orb[3], &flow_state.orb_color[3], f.load ? COL_OK : COL_BORDER);
+    set_border_if(flow_state.orb[4], &flow_state.orb_color[4], (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_BORDER);
     tint_icon(0, f.pv ? COL_PV : COL_MUTED);
     tint_icon(1, f.grid ? COL_GRID : COL_MUTED);
     tint_icon(2, hub);
@@ -350,15 +350,15 @@ void update_flow(void)
      * centres once at the first layout and never recompute them; lines
      * are redrawn only when the cached endpoints change via set_line().
      * Place only on the first layout, then cache the orb centres. */
-    if (!s_flow_geom) {
+    if (!flow_state.geom) {
         place_flow_nodes();
-        if (s_soc_arc && s_orb[4]) lv_obj_align_to(s_soc_arc, s_orb[4], LV_ALIGN_CENTER, 0, 0);
-        if (s_bypass && s_orb[2]) lv_obj_align_to(s_bypass, s_orb[2], LV_ALIGN_TOP_RIGHT, 16, -6);
-        if (s_banner) lv_obj_align(s_banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+        if (flow_state.soc_arc && flow_state.orb[4]) lv_obj_align_to(flow_state.soc_arc, flow_state.orb[4], LV_ALIGN_CENTER, 0, 0);
+        if (flow_state.bypass && flow_state.orb[2]) lv_obj_align_to(flow_state.bypass, flow_state.orb[2], LV_ALIGN_TOP_RIGHT, 16, -6);
+        if (flow_state.banner) lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
         for (int i = 0; i < 5; i++) {
-            orb_center(s_orb[i], s_flow, &s_flow_cx[i], &s_flow_cy[i]);
+            orb_center(flow_state.orb[i], flow_state.flow, &flow_state.cx[i], &flow_state.cy[i]);
         }
-        s_flow_geom = true;
+        flow_state.geom = true;
     }
     bool moving = st == DEV_VIEW_LIVE;
     set_flow_line(0, 0, 2, f.pv, COL_PV);
@@ -370,98 +370,98 @@ void update_flow(void)
     bool active[4] = {f.pv, f.grid, f.inv_to_batt || f.batt_to_inv, f.load};
     uint32_t colors[4] = {COL_PV, COL_GRID, COL_BATT, f.bypass ? COL_GRID : COL_OK};
     for (int i = 0; i < 4; i++) {
-        if (!s_dot[i]) continue;
+        if (!flow_state.dot[i]) continue;
         bool show = active[i] && moving;
-        bool hidden = lv_obj_has_flag(s_dot[i], LV_OBJ_FLAG_HIDDEN);
+        bool hidden = lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         if (show) {
-            if (hidden) lv_obj_remove_flag(s_dot[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_style_bg_color(s_dot[i], lv_color_hex(colors[i]), 0);
+            if (hidden) lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_bg_color(flow_state.dot[i], lv_color_hex(colors[i]), 0);
         } else if (!hidden) {
-            lv_obj_add_flag(s_dot[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
 }
 
 void build_overview(void)
 {
-    s_flow = lv_obj_create(s_body);
-    lv_obj_set_size(s_flow, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_flow, lv_color_hex(COL_CARD), 0);
-    lv_obj_set_style_border_width(s_flow, 1, 0);
-    lv_obj_set_style_border_color(s_flow, lv_color_hex(COL_BORDER), 0);
-    lv_obj_set_style_radius(s_flow, 12, 0);
-    lv_obj_set_style_pad_all(s_flow, 4, 0);
-    lv_obj_remove_flag(s_flow, LV_OBJ_FLAG_SCROLLABLE);
+    flow_state.flow = lv_obj_create(device_state.body);
+    lv_obj_set_size(flow_state.flow, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(flow_state.flow, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_border_width(flow_state.flow, 1, 0);
+    lv_obj_set_style_border_color(flow_state.flow, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_radius(flow_state.flow, 12, 0);
+    lv_obj_set_style_pad_all(flow_state.flow, 4, 0);
+    lv_obj_remove_flag(flow_state.flow, LV_OBJ_FLAG_SCROLLABLE);
 
     for (int i = 0; i < 4; i++) {
-        s_line[i] = lv_line_create(s_flow);
-        lv_obj_set_style_pad_all(s_line[i], 0, 0);
-        lv_obj_set_style_bg_opa(s_line[i], LV_OPA_TRANSP, 0);
-        lv_obj_set_pos(s_line[i], 0, 0);
-        lv_obj_remove_flag(s_line[i], LV_OBJ_FLAG_CLICKABLE);
+        flow_state.line[i] = lv_line_create(flow_state.flow);
+        lv_obj_set_style_pad_all(flow_state.line[i], 0, 0);
+        lv_obj_set_style_bg_opa(flow_state.line[i], LV_OPA_TRANSP, 0);
+        lv_obj_set_pos(flow_state.line[i], 0, 0);
+        lv_obj_remove_flag(flow_state.line[i], LV_OBJ_FLAG_CLICKABLE);
     }
-    make_node(s_flow, 0, "SOLAR");
-    make_node(s_flow, 1, "GRID");
-    make_node(s_flow, 2, "INVERTER");
-    s_hub_status = s_watts[2];
-    lv_obj_set_style_text_font(s_hub_status, &lv_font_montserrat_12, 0);
-    make_node(s_flow, 3, "LOAD");
-    make_node(s_flow, 4, "BATTERY");
-    s_soc_arc = lv_arc_create(s_flow);
-    lv_obj_set_size(s_soc_arc, 56, 56);
-    lv_obj_set_style_pad_all(s_soc_arc, 0, 0);
-    lv_obj_set_style_bg_opa(s_soc_arc, LV_OPA_TRANSP, 0);
-    lv_arc_set_rotation(s_soc_arc, 270);
-    lv_arc_set_bg_angles(s_soc_arc, 0, 360);
-    lv_arc_set_range(s_soc_arc, 0, 100);
-    lv_obj_remove_style(s_soc_arc, NULL, LV_PART_KNOB);
-    lv_obj_remove_flag(s_soc_arc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_arc_color(s_soc_arc, lv_color_hex(0x2a3644), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(s_soc_arc, lv_color_hex(COL_BATT), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(s_soc_arc, 4, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(s_soc_arc, 4, LV_PART_INDICATOR);
-    s_bypass = label(s_flow, "BYPASS", &lv_font_montserrat_12, COL_GRID);
-    lv_obj_add_flag(s_bypass, LV_OBJ_FLAG_HIDDEN);
+    make_node(flow_state.flow, 0, "SOLAR");
+    make_node(flow_state.flow, 1, "GRID");
+    make_node(flow_state.flow, 2, "INVERTER");
+    flow_state.hub_status = flow_state.watts[2];
+    lv_obj_set_style_text_font(flow_state.hub_status, &lv_font_montserrat_12, 0);
+    make_node(flow_state.flow, 3, "LOAD");
+    make_node(flow_state.flow, 4, "BATTERY");
+    flow_state.soc_arc = lv_arc_create(flow_state.flow);
+    lv_obj_set_size(flow_state.soc_arc, 56, 56);
+    lv_obj_set_style_pad_all(flow_state.soc_arc, 0, 0);
+    lv_obj_set_style_bg_opa(flow_state.soc_arc, LV_OPA_TRANSP, 0);
+    lv_arc_set_rotation(flow_state.soc_arc, 270);
+    lv_arc_set_bg_angles(flow_state.soc_arc, 0, 360);
+    lv_arc_set_range(flow_state.soc_arc, 0, 100);
+    lv_obj_remove_style(flow_state.soc_arc, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(flow_state.soc_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_arc_color(flow_state.soc_arc, lv_color_hex(0x2a3644), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(flow_state.soc_arc, lv_color_hex(COL_BATT), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(flow_state.soc_arc, 4, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(flow_state.soc_arc, 4, LV_PART_INDICATOR);
+    flow_state.bypass = label(flow_state.flow, "BYPASS", &lv_font_montserrat_12, COL_GRID);
+    lv_obj_add_flag(flow_state.bypass, LV_OBJ_FLAG_HIDDEN);
     for (int i = 0; i < 4; i++) {
-        s_dot[i] = lv_obj_create(s_flow);
-        lv_obj_set_size(s_dot[i], 8, 8);
-        lv_obj_set_style_radius(s_dot[i], LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_border_width(s_dot[i], 0, 0);
-        lv_obj_set_style_pad_all(s_dot[i], 0, 0);
-        lv_obj_set_style_bg_opa(s_dot[i], LV_OPA_COVER, 0);
-        lv_obj_remove_flag(s_dot[i], LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(s_dot[i], LV_OBJ_FLAG_HIDDEN);
-        s_dot_t[i] = 0;
+        flow_state.dot[i] = lv_obj_create(flow_state.flow);
+        lv_obj_set_size(flow_state.dot[i], 8, 8);
+        lv_obj_set_style_radius(flow_state.dot[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(flow_state.dot[i], 0, 0);
+        lv_obj_set_style_pad_all(flow_state.dot[i], 0, 0);
+        lv_obj_set_style_bg_opa(flow_state.dot[i], LV_OPA_COVER, 0);
+        lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
+        flow_state.dot_t[i] = 0;
     }
-    s_banner = lv_obj_create(s_flow);
-    lv_obj_set_width(s_banner, 220);
-    lv_obj_set_height(s_banner, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_banner, lv_color_hex(COL_CARD2), 0);
-    lv_obj_set_style_bg_opa(s_banner, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_banner, 1, 0);
-    lv_obj_set_style_radius(s_banner, 10, 0);
-    lv_obj_set_style_pad_ver(s_banner, 6, 0);
-    lv_obj_set_style_pad_hor(s_banner, 8, 0);
-    lv_obj_remove_flag(s_banner, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_banner, LV_OBJ_FLAG_CLICKABLE);
-    s_story = label(s_banner, "", &lv_font_montserrat_14, COL_TEXT);
-    lv_obj_set_width(s_story, LV_PCT(100));
-    lv_label_set_long_mode(s_story, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(s_story, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(s_banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+    flow_state.banner = lv_obj_create(flow_state.flow);
+    lv_obj_set_width(flow_state.banner, 220);
+    lv_obj_set_height(flow_state.banner, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(flow_state.banner, lv_color_hex(COL_CARD2), 0);
+    lv_obj_set_style_bg_opa(flow_state.banner, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(flow_state.banner, 1, 0);
+    lv_obj_set_style_radius(flow_state.banner, 10, 0);
+    lv_obj_set_style_pad_ver(flow_state.banner, 6, 0);
+    lv_obj_set_style_pad_hor(flow_state.banner, 8, 0);
+    lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(flow_state.banner, LV_OBJ_FLAG_CLICKABLE);
+    flow_state.story = label(flow_state.banner, "", &lv_font_montserrat_14, COL_TEXT);
+    lv_obj_set_width(flow_state.story, LV_PCT(100));
+    lv_label_set_long_mode(flow_state.story, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(flow_state.story, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(flow_state.banner, LV_ALIGN_BOTTOM_RIGHT, -6, -6);
     update_flow();
 }
 
 void on_flow(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
-    if (s_screen != SCR_DEVICE || s_tab != TAB_OVERVIEW || !s_flow) return;
+    if (g_ui.screen != SCR_DEVICE || g_ui.tab != TAB_OVERVIEW || !flow_state.flow) return;
     for (int i = 0; i < 4; i++) {
-        if (!s_dot[i] || lv_obj_has_flag(s_dot[i], LV_OBJ_FLAG_HIDDEN)) continue;
-        s_dot_t[i] += 0.04f;
-        if (s_dot_t[i] > 1.0f) s_dot_t[i] = 0;
-        float x = s_pts[i][0].x + (s_pts[i][1].x - s_pts[i][0].x) * s_dot_t[i];
-        float y = s_pts[i][0].y + (s_pts[i][1].y - s_pts[i][0].y) * s_dot_t[i];
-        lv_obj_set_pos(s_dot[i], (int)x - 4, (int)y - 4);
+        if (!flow_state.dot[i] || lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN)) continue;
+        flow_state.dot_t[i] += 0.04f;
+        if (flow_state.dot_t[i] > 1.0f) flow_state.dot_t[i] = 0;
+        float x = flow_state.pts[i][0].x + (flow_state.pts[i][1].x - flow_state.pts[i][0].x) * flow_state.dot_t[i];
+        float y = flow_state.pts[i][0].y + (flow_state.pts[i][1].y - flow_state.pts[i][0].y) * flow_state.dot_t[i];
+        lv_obj_set_pos(flow_state.dot[i], (int)x - 4, (int)y - 4);
     }
 }
