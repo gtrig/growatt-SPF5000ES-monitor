@@ -56,14 +56,13 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
             if (s_mqtt) s_mqtt->connected = true;
             if (client && s_mqtt) {
                 char topic[128];
-                snprintf(topic, sizeof(topic), "%s/command/#", s_mqtt->topic_base);
+                snprintf(topic, sizeof(topic), "%s/command/polling", s_mqtt->topic_base);
                 esp_mqtt_client_subscribe_single(client, topic, 1);
-                snprintf(topic, sizeof(topic), "%s/command/#", s_mqtt->jk_topic_base);
+                snprintf(topic, sizeof(topic), "%s/command/poll", s_mqtt->topic_base);
                 esp_mqtt_client_subscribe_single(client, topic, 1);
-                snprintf(topic, sizeof(topic), "%s/#", s_mqtt->jk_topic_base);
-                /* JK-BMS command topics use the HA pattern
-                 * <prefix>/<type>/<name>/command — subscribing to the
-                 * wildcard above captures those too. */
+                snprintf(topic, sizeof(topic), "%s/command/toggle", s_mqtt->topic_base);
+                esp_mqtt_client_subscribe_single(client, topic, 1);
+                snprintf(topic, sizeof(topic), "%s/command/reset", s_mqtt->topic_base);
                 esp_mqtt_client_subscribe_single(client, topic, 1);
             }
             break;
@@ -452,25 +451,60 @@ void mqtt_client_publish_holding(mqtt_client_t *client)
     mqtt_publish_json(topic, buf);
 }
 
+static bool mqtt_payload_has_pin(const char *payload, char *command, size_t command_size)
+{
+    if (!payload || !command || command_size == 0) return false;
+    command[0] = '\0';
+    if (!device_pin_is_set()) return false;
+    const char *space = strchr(payload, ' ');
+    if (!space) return false;
+    size_t pin_len = (size_t)(space - payload);
+    char pin[32];
+    if (pin_len == 0 || pin_len >= sizeof(pin)) return false;
+    memcpy(pin, payload, pin_len);
+    pin[pin_len] = '\0';
+    if (!device_pin_matches(pin)) return false;
+    while (*space == ' ') space++;
+    snprintf(command, command_size, "%s", space);
+    return command[0] != '\0';
+}
+
 void mqtt_client_handle_command(const char *topic, const char *payload)
 {
-    if (!topic || !payload) return;
-    ESP_LOGI(TAG, "MQTT command: %s = %s", topic, payload);
-    if (strstr(topic, "/polling") && strcmp(payload, "start") == 0) {
-        polling_start();
-    } else if (strstr(topic, "/polling") && strcmp(payload, "stop") == 0) {
-        polling_stop();
-    } else if (strstr(topic, "/poll") && strcmp(payload, "now") == 0) {
+    if (!topic || !payload || !s_mqtt) return;
+    char expect[96];
+    char command[64];
+    ESP_LOGI(TAG, "MQTT command: %s", topic);
+    if (!mqtt_payload_has_pin(payload, command, sizeof(command))) {
+        ESP_LOGW(TAG, "MQTT command ignored, PIN required");
+        return;
+    }
+    snprintf(expect, sizeof(expect), "%s/command/polling", s_mqtt->topic_base);
+    if (strcmp(topic, expect) == 0) {
+        if (strcmp(command, "start") == 0) polling_start();
+        else if (strcmp(command, "stop") == 0) polling_stop();
+        return;
+    }
+    snprintf(expect, sizeof(expect), "%s/command/poll", s_mqtt->topic_base);
+    if (strcmp(topic, expect) == 0 && strcmp(command, "now") == 0) {
         polling_request_once();
-    } else if (strstr(topic, "/toggle") && strcmp(payload, "on") == 0) {
-        if (!inverter_write_holding_async(0, 0x0000)) {
-            ESP_LOGW(TAG, "Toggle on ignored, inverter write busy");
+        return;
+    }
+    snprintf(expect, sizeof(expect), "%s/command/toggle", s_mqtt->topic_base);
+    if (strcmp(topic, expect) == 0) {
+        if (strcmp(command, "on") == 0) {
+            if (!inverter_write_holding_async(0, 0x0000)) {
+                ESP_LOGW(TAG, "Toggle on ignored, inverter write busy");
+            }
+        } else if (strcmp(command, "off") == 0) {
+            if (!inverter_write_holding_async(0, 0x0100)) {
+                ESP_LOGW(TAG, "Toggle off ignored, inverter write busy");
+            }
         }
-    } else if (strstr(topic, "/toggle") && strcmp(payload, "off") == 0) {
-        if (!inverter_write_holding_async(0, 0x0100)) {
-            ESP_LOGW(TAG, "Toggle off ignored, inverter write busy");
-        }
-    } else if (strstr(topic, "/reset")) {
+        return;
+    }
+    snprintf(expect, sizeof(expect), "%s/command/reset", s_mqtt->topic_base);
+    if (strcmp(topic, expect) == 0 && strcmp(command, "reset") == 0) {
         esp_restart();
     }
 }
