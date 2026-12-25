@@ -46,8 +46,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/">Dashboard</a>
 <a href="/registers">Registers</a>
 <a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
+<a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
 </nav></header>
@@ -117,7 +116,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -139,8 +138,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/">Dashboard</a>
 <a href="/registers">Registers</a>
 <a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
+<a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
 </nav></header>
@@ -172,7 +170,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -194,8 +192,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/">Dashboard</a>
 <a href="/registers">Registers</a>
 <a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
+<a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
 </nav></header>
@@ -294,18 +291,18 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
 )HTML";
 
-static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
+static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt MQTT</title>
+<title>ESPGrowatt Settings</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -316,8 +313,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/">Dashboard</a>
 <a href="/registers">Registers</a>
 <a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
+<a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
 </nav></header>
@@ -331,8 +327,30 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container">
-<h1>MQTT</h1>
-<div class="card">
+<h1>Settings</h1>
+<div class="card" style="margin-bottom:16px">
+<h2>Device identifier</h2>
+<p class="muted">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
+<form class="device-form" id="device-id-form">
+<label>Device identifier <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House"></label>
+<button type="submit" class="btn primary">Save identifier</button>
+</form>
+<p id="device-id-status" class="muted"></p>
+</div>
+<div class="card" style="margin-bottom:16px">
+<h2>Device PIN</h2>
+<p class="muted">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
+<p>Status: <strong id="pin-status">—</strong></p>
+<form class="device-form" id="pin-form">
+<label id="pin-current-wrap" hidden>Current PIN <input id="pin-current" type="password" maxlength="31" autocomplete="current-password"></label>
+<label>New PIN <input id="pin-new" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+<label>Confirm PIN <input id="pin-confirm" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+<button type="submit" class="btn primary" id="pin-save">Set PIN</button>
+</form>
+<p id="pin-save-status" class="muted"></p>
+</div>
+<div class="card" style="margin-bottom:16px">
+<h2>MQTT</h2>
 <p id="mqtt-card-status">MQTT: <b>—</b></p>
 <div class="btn-row">
 <button class="btn primary" id="btn-mqtt-save">Save settings</button>
@@ -349,55 +367,9 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 <label class="check span-all">Use TLS <input type="checkbox" id="mqtt-tls"></label>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
-</div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
-<script src="/app.js"></script>
-</body>
-</html>
-)HTML";
-
-static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt Wi-Fi</title>
-<link rel="stylesheet" href="/app.css">
-</head>
-<body>
-<header class="header"><a class="logo" href="/">ESPGrowatt</a>
-<span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
-<nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav></header>
-<div class="container"><div class="banner offline" id="banner">
-<span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
-<span class="error" id="banner-error"></span>
-</div></div>
-<section class="container">
-<h1>Wi-Fi</h1>
-<div class="card" style="margin-bottom:16px">
-<h2>Device identifier</h2>
-<p class="muted">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
-<form class="device-form" id="device-id-form">
-<label>Device identifier <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House"></label>
-<button type="submit" class="btn primary">Save identifier</button>
-</form>
-<p id="device-id-status" class="muted"></p>
 </div>
 <div class="card">
+<h2>Wi-Fi</h2>
 <p>Current: <strong id="wifi-current">—</strong></p>
 <p class="small muted">Home Wi-Fi <span id="wifi-sta">—</span></p>
 <p class="note">Saving reboots the device. If the home network join fails, reconnect to <strong>ESPGrowatt-Test</strong> and open <strong>http://192.168.4.1</strong>.</p>
@@ -420,7 +392,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -442,8 +414,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/">Dashboard</a>
 <a href="/registers">Registers</a>
 <a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
+<a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
 </nav></header>
@@ -612,7 +583,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -634,8 +605,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/">Dashboard</a>
 <a href="/registers">Registers</a>
 <a href="/controls">Controls</a>
-<a href="/mqtt">MQTT</a>
-<a href="/wifi">Wi-Fi</a>
+<a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
 </nav></header>
@@ -686,7 +656,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.41</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -736,14 +706,26 @@ static esp_err_t controls_page_handler(httpd_req_t *req)
     return send_html(req, PAGE_CONTROLS_HTML);
 }
 
-static esp_err_t mqtt_page_handler(httpd_req_t *req)
-{
-    return send_html(req, PAGE_MQTT_HTML);
-}
-
 static esp_err_t wifi_page_handler(httpd_req_t *req)
 {
     return send_html(req, PAGE_WIFI_HTML);
+}
+
+static esp_err_t wifi_redirect_handler(httpd_req_t *req)
+{
+    char host[64] = {0};
+    char location[96];
+    if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK || !host[0]) {
+        if (g_state && g_state->wifi_sta_ip[0]) {
+            snprintf(host, sizeof(host), "%s", g_state->wifi_sta_ip);
+        } else {
+            snprintf(host, sizeof(host), "192.168.4.1");
+        }
+    }
+    snprintf(location, sizeof(location), "http://%s/settings", host);
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", location);
+    return httpd_resp_send(req, NULL, 0);
 }
 
 static esp_err_t jk_bms_page_handler(httpd_req_t *req)
@@ -2147,10 +2129,12 @@ void web_ui_register_handlers(void)
     httpd_uri_t controls_page = { .uri = "/controls", .method = HTTP_GET, .handler = controls_page_handler };
     httpd_register_uri_handler(s_server, &controls_page);
 
-    httpd_uri_t mqtt_page = { .uri = "/mqtt", .method = HTTP_GET, .handler = mqtt_page_handler };
+    httpd_uri_t mqtt_page = { .uri = "/mqtt", .method = HTTP_GET, .handler = wifi_redirect_handler };
     httpd_register_uri_handler(s_server, &mqtt_page);
 
-    httpd_uri_t wifi_page = { .uri = "/wifi", .method = HTTP_GET, .handler = wifi_page_handler };
+    httpd_uri_t settings_page = { .uri = "/settings", .method = HTTP_GET, .handler = wifi_page_handler };
+    httpd_register_uri_handler(s_server, &settings_page);
+    httpd_uri_t wifi_page = { .uri = "/wifi", .method = HTTP_GET, .handler = wifi_redirect_handler };
     httpd_register_uri_handler(s_server, &wifi_page);
 
     httpd_uri_t jk_bms_page = { .uri = "/jk-bms", .method = HTTP_GET, .handler = jk_bms_page_handler };
@@ -2283,7 +2267,7 @@ void web_ui_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
     config.stack_size = 32768;
-    config.max_uri_handlers = 56; /* pages, JSON, assets, diagnostics, JK config, device id, PIN */
+    config.max_uri_handlers = 57; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
     config.uri_match_fn = httpd_uri_match_wildcard;

@@ -13,8 +13,8 @@ Every device must be addressable by a different prefix. There are
 | `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset` |
 | `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | none |
 
-Configure via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
-`topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`.
+Configure on the Settings page, or via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
+`topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`. `/mqtt` redirects to `/settings`.
 Persisted in NVS `settings` (`mqtt_topic`, `jk_bms_topic`, `mqtt_host`,
 `mqtt_user`, `mqtt_password`, `mqtt_port`, `mqtt_enabled`, `mqtt_use_tls`).
 

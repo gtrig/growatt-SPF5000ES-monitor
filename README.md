@@ -17,8 +17,9 @@ readings on the LAN, MQTT, and the JK-BMS over BLE.
 * State-changing HTTP, MQTT, and TCP commands require the device PIN.
   The first PIN is set with `POST /pin`. Later mutations send
   `X-ESPGrowatt-Pin`. Until a PIN is set, other mutations return 401.
-  The UI prompts for the PIN and keeps it in `sessionStorage`. The
-  Controls page writes holding registers while polling is enabled.
+  Set or change the PIN on the Settings page. The UI keeps it in
+  `sessionStorage` for later mutations. The Controls page writes
+  holding registers while polling is enabled.
 
 ## Wiring (HW-027)
 

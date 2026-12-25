@@ -18,7 +18,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/growatt_decode.c/.h` | `growatt_state_t`, status text, output/charge config, battery type text |
 | `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`) |
 | `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands) — renamed from `mqtt_client.h` to avoid collision with IDF's `mqtt_client.h` |
-| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Wi-Fi, JK-BMS, OTA) |
+| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA) |
 | `main/tcp_debug.c/.h` | TCP debug server on port 1234 |
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
 | `sdkconfig.defaults` | Custom dual-OTA partition table, NimBLE BLE-only |

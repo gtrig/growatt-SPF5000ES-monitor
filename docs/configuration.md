@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.0.41` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.0.42` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -50,7 +50,7 @@ and browse to `http://192.168.4.1`.
 ## Runtime config (persisted)
 
 See [persistence.md](persistence.md) and [web-ui.md](web-ui.md):
-`POST /wifi_scan_start` and `GET /wifi_scan` list nearby networks for the Wi-Fi page,
+`POST /wifi_scan_start` and `GET /wifi_scan` list nearby networks for the Settings page,
 `POST /wifi_config` (SSID/password/channel/max_sta/enabled -> reboot; empty password joins an open network),
 `POST /device_id` (header name, persisted, no reboot),
 `POST /mqtt_config` (host/port/user/password/growatt_topic/jk_topic/use_tls),

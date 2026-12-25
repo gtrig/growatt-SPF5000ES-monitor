@@ -9,7 +9,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 5 s, skips polling while the page is hidden, and fetches `/version` once. Shows an inverter power-flow diagram, inverter metrics including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. JK data is treated as stale after 15 s without an update. |
 | `/registers` | GET | Input 0-97 and holding 0-112 tables. The last input block is labeled 90-97. Energy high words are shown as kWh. Input 40, 41, and 42 are decoded as the fault code and warning bits. Input 42 is named Warning bit high and input 44 is named DTC. |
 | `/controls` | GET | Controls page. Groups the SPF 5000 ES settings and uses the manual names, including Solar battery utility (SBU) and Solar utility battery (SUB). Loads holding values from `/controls.json`. |
-| `/mqtt` `/wifi` `/jk-bms` `/diagnostics` `/metrics` | GET | MQTT, Wi-Fi, JK-BMS, Diagnostics, and Metrics pages |
+| `/settings` `/jk-bms` `/diagnostics` `/metrics` | GET | Settings, JK-BMS, Diagnostics, and Metrics pages. Settings holds the device identifier, device PIN, MQTT, and Wi-Fi forms. `/wifi` and `/mqtt` redirect to `/settings`. |
 | `/app.css` `/app.js` | GET | Shared UI assets |
 | `/ping` | GET | `pong` |
 | `/status.json` | GET | Polling state, input 0-97, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log, `device_time`, and `error_log` with the last 5 inverter and JK-BMS errors. Returns 500 if the JSON would truncate. |
@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`) |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.0.41", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.42", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -45,7 +45,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_interval` | POST | `?interval=` milliseconds, clamped to 2000-60000 |
 | `/*` | GET | 302 redirect to `http://<current Host>/` |
 
-GET stays open. Until a PIN is set, other POST handlers return 401 `Set a device PIN first`. After that, state-changing POST handlers require header `X-ESPGrowatt-Pin` and return 401 `PIN required` when it is missing or wrong. The UI prompts for the PIN, stores it in `sessionStorage`, and sends it on mutations. `max_uri_handlers` is 56.
+GET stays open. Until a PIN is set, other POST handlers return 401 `Set a device PIN first`. After that, state-changing POST handlers require header `X-ESPGrowatt-Pin` and return 401 `PIN required` when it is missing or wrong. The Settings page sets or changes the PIN. Later mutations prompt for the PIN if this browser tab does not already have it, store it in `sessionStorage`, and send it on mutations. `max_uri_handlers` is 57.
 
 ## Dashboard mockup
 

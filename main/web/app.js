@@ -167,19 +167,37 @@ function pinHeaders(extra){
 async function ensurePin(){
   try {
     const status = await fetchJson('/pin_status');
-    if (!status) return;
+    if (!status) return false;
     if (!status.set) {
-      const created = prompt('Set a device PIN of 4-31 characters. Writes, OTA, and reboot will require it.');
-      if (!created) return;
-      const r = await fetch('/pin?pin=' + encodeURIComponent(created), {method:'POST'});
-      if (r.ok) sessionStorage.setItem('espgrowatt-pin', created);
-      return;
+      if ($('pin-form')) {
+        setText('pin-save-status', 'Set the device PIN here first.');
+        $('pin-new') && $('pin-new').focus();
+      } else {
+        alert('Set the device PIN on the Settings page first.');
+      }
+      return false;
     }
     if (!pinValue()) {
       const entered = prompt('Enter the device PIN');
       if (entered) sessionStorage.setItem('espgrowatt-pin', entered);
     }
-  } catch (e) {}
+    return !!pinValue();
+  } catch (e) {
+    return false;
+  }
+}
+async function renderPin(){
+  if (!$('pin-form')) return;
+  const status = await fetchJson('/pin_status');
+  if (!status) return;
+  state.pinSet = !!status.set;
+  setText('pin-status', status.set ? 'Set' : 'Not set');
+  const wrap = $('pin-current-wrap');
+  if (wrap) wrap.hidden = !status.set;
+  const current = $('pin-current');
+  if (current) current.required = !!status.set;
+  const btn = $('pin-save');
+  if (btn) btn.textContent = status.set ? 'Change PIN' : 'Set PIN';
 }
 async function post(url){
   try {
@@ -207,7 +225,7 @@ async function postFetch(url, options){
 }
 
 function markNav(){
-  const path = location.pathname === '/metrics' ? '/' : location.pathname;
+  const path = location.pathname === '/metrics' ? '/' : ((location.pathname === '/wifi' || location.pathname === '/mqtt') ? '/settings' : location.pathname);
   document.querySelectorAll('nav a').forEach(a => {
     const href = a.getAttribute('href');
     if (href === path) a.setAttribute('aria-current', 'page');
@@ -1226,6 +1244,7 @@ async function pollAll(){
       const wifi = await fetchJson('/wifi_status');
       if (wifi) state.wifi = wifi;
     }
+    if ($('pin-form')) await renderPin();
     if ($('wifi-scan-results')) await renderWifiScan();
     if (!versionLoaded) {
       const ver = await fetchJson('/version');
@@ -1395,6 +1414,44 @@ if ($('btn-mqtt-disconnect')) $('btn-mqtt-disconnect').addEventListener('click',
   setTimeout(() => { mqttLogHold = false; }, 4000);
 });
 
+if ($('pin-form')) $('pin-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const next = ($('pin-new').value || '').trim();
+  const confirmPin = ($('pin-confirm').value || '').trim();
+  const current = ($('pin-current') && $('pin-current').value) || '';
+  if (next.length < 4 || next.length > 31) {
+    setText('pin-save-status', 'PIN must be 4-31 characters.');
+    return;
+  }
+  if (next !== confirmPin) {
+    setText('pin-save-status', 'The new PIN and confirmation do not match.');
+    return;
+  }
+  const status = await fetchJson('/pin_status');
+  if (!status) {
+    setText('pin-save-status', 'Could not read the PIN status.');
+    return;
+  }
+  if (status.set && !current) {
+    setText('pin-save-status', 'Enter the current PIN to change it.');
+    return;
+  }
+  setText('pin-save-status', 'Saving…');
+  const headers = {};
+  if (status.set) headers['X-ESPGrowatt-Pin'] = current;
+  const r = await fetch('/pin?pin=' + encodeURIComponent(next), {method:'POST', headers});
+  if (!r.ok) {
+    setText('pin-save-status', status.set ? 'Could not change the PIN. Check the current PIN.' : 'Could not save the PIN.');
+    return;
+  }
+  sessionStorage.setItem('espgrowatt-pin', next);
+  $('pin-new').value = '';
+  $('pin-confirm').value = '';
+  if ($('pin-current')) $('pin-current').value = '';
+  await renderPin();
+  setText('pin-save-status', status.set ? 'PIN changed.' : 'PIN saved.');
+});
+
 if ($('device-id-form')) $('device-id-form').addEventListener('submit', async e => {
   e.preventDefault();
   const id = ($('device-id-input').value || '').trim();
@@ -1464,7 +1521,6 @@ if ($('jk-config-form')) {
 }
 
 markNav();
-ensurePin();
 pollAll();
 setInterval(pollAll, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAll(); });

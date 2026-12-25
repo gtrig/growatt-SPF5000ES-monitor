@@ -27,6 +27,7 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 - Persistence: `settings_load()` in `app_state_init()`, saved on
   polling/MQTT/Wi-Fi/JK-BMS/PIN changes. See [persistence.md](persistence.md).
 - Device PIN: GET stays open. Until a PIN is set, mutations return 401.
-  After that, mutations require `X-ESPGrowatt-Pin`. See [web-ui.md](web-ui.md).
+  After that, mutations require `X-ESPGrowatt-Pin`. Set or change the PIN
+  on the Settings page. See [web-ui.md](web-ui.md).
 - UI mockup: `ui/dashboard_design.html` is an approval-gate mockup, not
   live firmware. The live pages are served from `main/web_ui.c`.
