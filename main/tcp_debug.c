@@ -238,11 +238,9 @@ static void tcp_debug_handle_command(int sock, const char *line)
         return;
     }
     if (strncmp(line, "RAW", 3) == 0) {
-        if (!polling_is_enabled()) {
-            tcp_debug_send_line(sock, "Polling is stopped; enable with START\n");
-            return;
-        }
+        polling_pause();
         int count = modbus_raw_capture(&g_state->modbus, 1500);
+        polling_resume();
         char buf[512];
         snprintf(buf, sizeof(buf), "RAW: %d bytes: %s\n", count, g_state->modbus.last_raw_hex);
         tcp_debug_send_line(sock, buf);

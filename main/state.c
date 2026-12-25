@@ -17,6 +17,7 @@ volatile bool s_polling_enabled = true;
 volatile bool s_poll_requested = false;
 static volatile bool s_polling_paused = false;
 static volatile bool s_polling_before_pause = true;
+static volatile bool s_uart_busy = false;
 
 uint64_t app_now_ms(void)
 {
@@ -35,7 +36,10 @@ static modbus_result_t s_write_result = MB_ERR_TIMEOUT;
 
 void polling_start(void)
 {
-    s_polling_paused = false;
+    if (s_polling_paused) {
+        app_state_log("Polling start ignored while UART is paused");
+        return;
+    }
     s_polling_enabled = true;
     settings_save_polling();
     app_state_log("Polling started");
@@ -43,10 +47,23 @@ void polling_start(void)
 
 void polling_stop(void)
 {
-    s_polling_paused = false;
+    if (s_polling_paused) {
+        app_state_log("Polling stop ignored while UART is paused");
+        return;
+    }
     s_polling_enabled = false;
     settings_save_polling();
     app_state_log("Polling stopped");
+}
+
+void polling_uart_begin(void)
+{
+    s_uart_busy = true;
+}
+
+void polling_uart_end(void)
+{
+    s_uart_busy = false;
 }
 
 void polling_pause(void)
@@ -57,6 +74,11 @@ void polling_pause(void)
     s_polling_before_pause = s_polling_enabled;
     s_polling_enabled = false;
     s_polling_paused = true;
+    uint32_t waited = 0;
+    while (s_uart_busy && waited < 30000) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        waited += 20;
+    }
 }
 
 void polling_resume(void)
@@ -83,6 +105,9 @@ bool polling_is_enabled(void)
 
 void inverter_write_service(void)
 {
+    if (s_polling_paused) {
+        return;
+    }
     if (s_write_pending && s_write_done && s_write_async) {
         s_write_pending = false;
         s_write_done = false;

@@ -249,13 +249,21 @@ static void polling_task(void *arg)
 {
     app_state_log("Polling task started");
     while (true) {
-        inverter_write_service();
         if (!s_polling_enabled) {
             vTaskDelay(100 / portTICK_PERIOD_MS);
             continue;
         }
-        poll_once();
+        polling_uart_begin();
+        if (!s_polling_enabled) {
+            polling_uart_end();
+            continue;
+        }
         inverter_write_service();
+        if (s_polling_enabled) {
+            poll_once();
+            inverter_write_service();
+        }
+        polling_uart_end();
         if (s_poll_requested) {
             s_poll_requested = false;
             continue;

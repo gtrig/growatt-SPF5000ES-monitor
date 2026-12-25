@@ -55,6 +55,8 @@ void polling_stop(void);
 /* Temporary UART pause for OTA and raw diagnostics. Does not write NVS. */
 void polling_pause(void);
 void polling_resume(void);
+void polling_uart_begin(void);
+void polling_uart_end(void);
 void polling_request_once(void);
 bool polling_is_enabled(void);
 uint64_t app_now_ms(void);
