@@ -339,22 +339,10 @@ void update_flow(void)
     else set_flow_line(2, 4, 2, f.batt_to_inv, COL_BATT);
     set_flow_line(3, 2, 3, f.load, f.bypass ? COL_GRID : COL_OK);
 
-    bool active[4] = {f.pv, f.grid, f.inv_to_batt || f.batt_to_inv, f.load};
-    uint32_t colors[4] = {COL_PV, COL_GRID, COL_BATT, f.bypass ? COL_GRID : COL_OK};
+    /* Dots disabled: keep them hidden regardless of flow state. */
     for (int i = 0; i < 4; i++) {
         if (!flow_state.dot[i]) continue;
-        bool show = active[i] && moving;
-        bool hidden = lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
-        if (show) {
-            if (hidden) {
-                lv_obj_remove_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
-                flow_state.dot_t[i] = 0;
-            }
-            if (flow_state.dot_color[i] != colors[i]) {
-                flow_state.dot_color[i] = colors[i];
-                lv_obj_set_style_bg_color(flow_state.dot[i], lv_color_hex(colors[i]), 0);
-            }
-        } else if (!hidden) {
+        if (!lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -436,14 +424,7 @@ void build_overview(void)
 
 void on_flow(lv_timer_t *timer)
 {
+    /* Dots disabled: the 40 ms animation was the only continuous motion and
+     * jumped visibly whenever a line endpoint changed on an MQTT poll. */
     LV_UNUSED(timer);
-    if (g_ui.screen != SCR_DEVICE || g_ui.tab != TAB_OVERVIEW || !flow_state.flow) return;
-    for (int i = 0; i < 4; i++) {
-        if (!flow_state.dot[i] || lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN)) continue;
-        flow_state.dot_t[i] += 0.04f;
-        if (flow_state.dot_t[i] > 1.0f) flow_state.dot_t[i] = 0;
-        float x = flow_state.pts[i][0].x + (flow_state.pts[i][1].x - flow_state.pts[i][0].x) * flow_state.dot_t[i];
-        float y = flow_state.pts[i][0].y + (flow_state.pts[i][1].y - flow_state.pts[i][0].y) * flow_state.dot_t[i];
-        lv_obj_set_pos(flow_state.dot[i], (int)x - 4, (int)y - 4);
-    }
 }
