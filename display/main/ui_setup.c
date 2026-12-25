@@ -98,7 +98,8 @@ void build_entry(void)
 {
     make_header(s_root, field_label(s_field), false, false);
     label(s_root, field_label(s_field), &lv_font_montserrat_14, COL_MUTED);
-    lv_obj_align(lv_obj_get_child(s_root, -1), LV_ALIGN_TOP_LEFT, 16, 62);
+    /* Child 0 is the header; the label just created is child 1. */
+    lv_obj_align(lv_obj_get_child(s_root, 1), LV_ALIGN_TOP_LEFT, 16, 62);
     s_kb_ta = lv_textarea_create(s_root);
     lv_obj_set_size(s_kb_ta, 768, 48);
     lv_obj_align(s_kb_ta, LV_ALIGN_TOP_MID, 0, 84);

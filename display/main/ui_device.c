@@ -437,34 +437,34 @@ void refresh_device(void)
     }
     if (s_tab == TAB_OVERVIEW) update_flow();
     if (s_tab == TAB_INVERTER && s_inv_out) {
-        lv_label_set_text_fmt(s_inv_out, "%.1f V | %.2f Hz", snap.out_v, snap.out_hz);
-        lv_label_set_text_fmt(s_inv_load, "%d W | %.1f%%", (int)lroundf(snap.load_w), snap.load_pct);
-        lv_label_set_text(s_inv_prio, model_output_cfg(snap.output_config));
+        set_fmt_if(s_inv_out, "%.1f V | %.2f Hz", snap.out_v, snap.out_hz);
+        set_fmt_if(s_inv_load, "%d W | %.1f%%", (int)lroundf(snap.load_w), snap.load_pct);
+        set_text_if(s_inv_prio, model_output_cfg(snap.output_config));
         for (int i = 0; i < 4; i++) {
             if (!s_prio_btn[i]) continue;
             bool on = snap.output_config == i;
             lv_obj_set_style_bg_color(s_prio_btn[i], lv_color_hex(on ? COL_ACCENT : COL_CARD2), 0);
             lv_obj_set_style_text_color(lv_obj_get_child(s_prio_btn[i], 0), lv_color_hex(on ? 0x111111 : COL_TEXT), 0);
         }
-        lv_label_set_text(s_inv_chg, model_charge_cfg(snap.charge_config));
-        lv_label_set_text_fmt(s_inv_energy, "%.1f / %.0f kWh", snap.today_kwh, snap.total_kwh);
-        lv_label_set_text_fmt(s_inv_temp, "%.1f °C", snap.inv_temp);
-        lv_label_set_text_fmt(s_inv_heat, "%.1f / %.1f °C", snap.dcdc, snap.buck);
-        lv_label_set_text(s_inv_mqtt, st == DEV_VIEW_STALE ? "Stale" : (snap.mqtt_status[0] ? snap.mqtt_status : "-"));
-        lv_label_set_text(s_inv_err, snap.errors[0] ? snap.errors : "None");
+        set_text_if(s_inv_chg, model_charge_cfg(snap.charge_config));
+        set_fmt_if(s_inv_energy, "%.1f / %.0f kWh", snap.today_kwh, snap.total_kwh);
+        set_fmt_if(s_inv_temp, "%.1f °C", snap.inv_temp);
+        set_fmt_if(s_inv_heat, "%.1f / %.1f °C", snap.dcdc, snap.buck);
+        set_text_if(s_inv_mqtt, st == DEV_VIEW_STALE ? "Stale" : (snap.mqtt_status[0] ? snap.mqtt_status : "-"));
+        set_text_if(s_inv_err, snap.errors[0] ? snap.errors : "None");
     }
     if (s_tab == TAB_BATTERY && s_bat_soc) {
-        lv_label_set_text_fmt(s_bat_soc, "%d%%", (int)lroundf(snap.soc));
-        lv_label_set_text(s_bat_sub,
+        set_fmt_if(s_bat_soc, "%d%%", (int)lroundf(snap.soc));
+        set_text_if(s_bat_sub,
             battery_is_charging(&snap) ? "Charging" : battery_is_discharging(&snap) ? "Discharging" : "Idle");
-        lv_label_set_text_fmt(s_bat_pack, "%.2f V", snap.batt_v);
-        lv_label_set_text_fmt(s_bat_delta, "%.1f A | %d W", snap.batt_a, (int)lroundf(snap.batt_w));
-        lv_label_set_text_fmt(s_bat_cells, "%.3f V", snap.avg_cell);
-        lv_label_set_text_fmt(s_bat_cell_sub, "d %.3f V", snap.delta);
-        lv_label_set_text_fmt(s_bat_minmax, "%.3f / %.3f V", snap.min_cell, snap.max_cell);
-        lv_label_set_text_fmt(s_bat_mos, "%.1f °C", snap.mos_temp);
-        lv_label_set_text_fmt(s_bat_age, "%lus ago", (unsigned long)((now - snap.jk_ms) / 1000));
-        lv_label_set_text_fmt(s_bat_flags, "%s | %s | %s", snap.charging ? "ON" : "OFF", snap.discharging ? "ON" : "OFF", snap.balancing ? "ON" : "OFF");
+        set_fmt_if(s_bat_pack, "%.2f V", snap.batt_v);
+        set_fmt_if(s_bat_delta, "%.1f A | %d W", snap.batt_a, (int)lroundf(snap.batt_w));
+        set_fmt_if(s_bat_cells, "%.3f V", snap.avg_cell);
+        set_fmt_if(s_bat_cell_sub, "d %.3f V", snap.delta);
+        set_fmt_if(s_bat_minmax, "%.3f / %.3f V", snap.min_cell, snap.max_cell);
+        set_fmt_if(s_bat_mos, "%.1f °C", snap.mos_temp);
+        set_fmt_if(s_bat_age, "%lus ago", (unsigned long)((now - snap.jk_ms) / 1000));
+        set_fmt_if(s_bat_flags, "%s | %s | %s", snap.charging ? "ON" : "OFF", snap.discharging ? "ON" : "OFF", snap.balancing ? "ON" : "OFF");
         const bool bms_seen[] = {snap.charge_sw_seen, snap.discharge_sw_seen, snap.emergency_sw_seen};
         const bool bms_on[] = {snap.charge_sw, snap.discharge_sw, snap.emergency_sw};
         const char *bms_names[] = {"Charge", "Discharge", "Emergency"};
@@ -473,34 +473,34 @@ void refresh_device(void)
             char text[24];
             if (!bms_seen[i]) snprintf(text, sizeof(text), "%s ?", bms_names[i]);
             else snprintf(text, sizeof(text), "%s %s", bms_names[i], bms_on[i] ? "ON" : "OFF");
-            lv_label_set_text(lv_obj_get_child(s_bms_btn[i], 0), text);
+            set_text_if(lv_obj_get_child(s_bms_btn[i], 0), text);
             lv_obj_set_style_bg_color(s_bms_btn[i], lv_color_hex(bms_seen[i] && bms_on[i] ? 0x1b3a24 : COL_CARD2), 0);
         }
-        lv_label_set_text(s_bat_err, snap.bms_errors[0] ? snap.bms_errors : "None");
+        set_text_if(s_bat_err, snap.bms_errors[0] ? snap.bms_errors : "None");
         int count = snap.cell_count > 0 ? snap.cell_count : 16;
         if (count > 16) count = 16;
         for (int i = 0; i < 16; i++) {
             if (!s_cell[i]) continue;
             if (i < count && snap.cell_v[i] > 0) {
-                lv_label_set_text_fmt(s_cell[i], "%.3f", snap.cell_v[i]);
+                set_fmt_if(s_cell[i], "%.3f", snap.cell_v[i]);
                 uint32_t col = COL_TEXT;
                 if (fabsf(snap.cell_v[i] - snap.min_cell) < 0.0005f) col = COL_GRID;
                 if (fabsf(snap.cell_v[i] - snap.max_cell) < 0.0005f) col = COL_WARN;
                 lv_obj_set_style_text_color(s_cell[i], lv_color_hex(col), 0);
             } else {
-                lv_label_set_text(s_cell[i], "-");
+                set_text_if(s_cell[i], "-");
             }
         }
     }
     if (s_tab == TAB_CONTROLS && s_ctrl_dev) {
         display_device_cfg_t *dev = &settings_get()->devices[s_selected];
-        lv_label_set_text_fmt(s_ctrl_dev, "%s | %s", dev->name, dev->growatt);
-        lv_label_set_text(s_ctrl_last, snap.last_cmd);
-        lv_label_set_text(s_ctrl_pin, dev->pin[0] ? "Commands use the PIN saved for this device." : "No PIN saved. Set one in Settings before sending a command.");
+        set_fmt_if(s_ctrl_dev, "%s | %s", dev->name, dev->growatt);
+        set_text_if(s_ctrl_last, snap.last_cmd);
+        set_text_if(s_ctrl_pin, dev->pin[0] ? "Commands use the PIN saved for this device." : "No PIN saved. Set one in Settings before sending a command.");
     }
     if (s_toast_lbl) {
         if (s_toast[0] && now <= s_toast_until) {
-            lv_label_set_text(s_toast_lbl, s_toast);
+            set_text_if(s_toast_lbl, s_toast);
             lv_obj_remove_flag(s_toast_lbl, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_add_flag(s_toast_lbl, LV_OBJ_FLAG_HIDDEN);

@@ -213,15 +213,11 @@ void place_flow_nodes(void)
 {
     if (!s_flow) return;
     lv_obj_update_layout(s_flow);
-    int w = lv_obj_get_width(s_flow);
-    int h = lv_obj_get_height(s_flow);
     lv_obj_align(s_node[0], LV_ALIGN_TOP_MID, 0, 2);
     lv_obj_align(s_node[1], LV_ALIGN_LEFT_MID, 8, 0);
     lv_obj_align(s_node[2], LV_ALIGN_CENTER, 0, 0);
     lv_obj_align(s_node[3], LV_ALIGN_RIGHT_MID, -8, 0);
     lv_obj_align(s_node[4], LV_ALIGN_BOTTOM_MID, 0, -2);
-    LV_UNUSED(w);
-    LV_UNUSED(h);
 }
 
 void orb_center(lv_obj_t *orb, lv_obj_t *map, int *x, int *y)
@@ -370,8 +366,6 @@ void update_flow(void)
     if (f.inv_to_batt) set_flow_line(2, 2, 4, true, COL_BATT);
     else set_flow_line(2, 4, 2, f.batt_to_inv, COL_BATT);
     set_flow_line(3, 2, 3, f.load, f.bypass ? COL_GRID : COL_OK);
-    set_line(4, 0, 0, 0, 0, false, COL_BORDER);
-    if (s_line[4] && !lv_obj_has_flag(s_line[4], LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(s_line[4], LV_OBJ_FLAG_HIDDEN);
 
     bool active[4] = {f.pv, f.grid, f.inv_to_batt || f.batt_to_inv, f.load};
     uint32_t colors[4] = {COL_PV, COL_GRID, COL_BATT, f.bypass ? COL_GRID : COL_OK};
@@ -399,7 +393,7 @@ void build_overview(void)
     lv_obj_set_style_pad_all(s_flow, 4, 0);
     lv_obj_remove_flag(s_flow, LV_OBJ_FLAG_SCROLLABLE);
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 4; i++) {
         s_line[i] = lv_line_create(s_flow);
         lv_obj_set_style_pad_all(s_line[i], 0, 0);
         lv_obj_set_style_bg_opa(s_line[i], LV_OPA_TRANSP, 0);

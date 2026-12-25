@@ -354,11 +354,11 @@ const char *home_short_charge_cfg(int code)
 void refresh_home(void)
 {
     if (s_wifi_pill) {
-        lv_label_set_text(s_wifi_pill, wifi_app_connected() ? "Wi-Fi" : "Wi-Fi down");
+        set_text_if(s_wifi_pill, wifi_app_connected() ? "Wi-Fi" : "Wi-Fi down");
         lv_obj_set_style_text_color(s_wifi_pill, lv_color_hex(wifi_app_connected() ? COL_OK : COL_BAD), 0);
     }
     if (s_mqtt_pill) {
-        lv_label_set_text(s_mqtt_pill, mqtt_mon_connected() ? "MQTT" : "MQTT down");
+        set_text_if(s_mqtt_pill, mqtt_mon_connected() ? "MQTT" : "MQTT down");
         lv_obj_set_style_text_color(s_mqtt_pill, lv_color_hex(mqtt_mon_connected() ? COL_OK : COL_BAD), 0);
     }
     uint32_t now = now_ms();
@@ -374,16 +374,16 @@ void refresh_home(void)
         device_live_t snap = *live;
         model_unlock();
         device_view_state_t st = model_view_state(i, now);
-        lv_label_set_text(s_home_name[i], cfg->devices[i].name);
-        lv_label_set_text(s_home_badge[i], state_label(st));
+        set_text_if(s_home_name[i], cfg->devices[i].name);
+        set_text_if(s_home_badge[i], state_label(st));
         lv_obj_set_style_text_color(s_home_badge[i], lv_color_hex(state_color(st)), 0);
         lv_obj_set_style_border_color(s_home_cards[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_BORDER : state_color(st)), 0);
         if (snap.metrics_valid) {
-            lv_label_set_text_fmt(s_home_pv[i], "%d W", (int)lroundf(snap.pv_w));
-            lv_label_set_text_fmt(s_home_load[i], "%d W", (int)lroundf(snap.load_w));
+            set_fmt_if(s_home_pv[i], "%d W", (int)lroundf(snap.pv_w));
+            set_fmt_if(s_home_load[i], "%d W", (int)lroundf(snap.load_w));
         } else {
-            lv_label_set_text(s_home_pv[i], "-");
-            lv_label_set_text(s_home_load[i], "-");
+            set_text_if(s_home_pv[i], "-");
+            set_text_if(s_home_load[i], "-");
         }
         bool bms = cfg->devices[i].jk[0] && jk_fresh(&snap, now);
         if (bms) {
@@ -392,7 +392,7 @@ void refresh_home(void)
             if (soc_pct > 100) soc_pct = 100;
             s_last_soc[i] = soc_pct;
             s_last_soc_valid[i] = true;
-            lv_label_set_text_fmt(s_home_soc[i], "%d%%", soc_pct);
+            set_fmt_if(s_home_soc[i], "%d%%", soc_pct);
             /* Dark text only when the fill covers the glyphs (>=80%); light
              * text reads over the transparent icon at low SOC. */
             lv_obj_set_style_text_color(s_home_soc[i],
@@ -416,7 +416,7 @@ void refresh_home(void)
         } else if (cfg->devices[i].jk[0] && s_last_soc_valid[i]) {
             /* Stale BMS: retain the last good SOC, greyed, instead of
              * masquerading as 0% / "-". */
-            lv_label_set_text_fmt(s_home_soc[i], "%d%%", s_last_soc[i]);
+            set_fmt_if(s_home_soc[i], "%d%%", s_last_soc[i]);
             /* Muted text on muted fill is invisible at high SOC: reuse the
              * live rule — dark text when the fill covers the glyphs. */
             lv_obj_set_style_text_color(s_home_soc[i],
@@ -436,7 +436,7 @@ void refresh_home(void)
                     lv_color_hex(COL_MUTED), 0);
             }
         } else {
-            lv_label_set_text(s_home_soc[i], "-");
+            set_text_if(s_home_soc[i], "-");
             lv_obj_set_style_text_color(s_home_soc[i],
                 lv_color_hex(COL_TEXT), 0);
             if (s_home_batt_icon[i]) {
@@ -454,89 +454,89 @@ void refresh_home(void)
             }
         }
         if (s_home_pv_sub[i]) {
-            if (snap.metrics_valid) lv_label_set_text_fmt(s_home_pv_sub[i], "%.0f V   %.1f A", snap.pv_v, snap.pv_a);
-            else lv_label_set_text(s_home_pv_sub[i], "-");
+            if (snap.metrics_valid) set_fmt_if(s_home_pv_sub[i], "%.0f V   %.1f A", snap.pv_v, snap.pv_a);
+            else set_text_if(s_home_pv_sub[i], "-");
         }
         if (s_home_load_sub[i]) {
-            if (snap.metrics_valid) lv_label_set_text_fmt(s_home_load_sub[i], "%.0f%%   %.0f V", snap.load_pct, snap.out_v);
-            else lv_label_set_text(s_home_load_sub[i], "-");
+            if (snap.metrics_valid) set_fmt_if(s_home_load_sub[i], "%.0f%%   %.0f V", snap.load_pct, snap.out_v);
+            else set_text_if(s_home_load_sub[i], "-");
         }
         if (s_home_soc_sub[i]) {
-            if (bms) lv_label_set_text_fmt(s_home_soc_sub[i], "%.2f V %+.1f A", snap.batt_v, snap.batt_a);
-            else lv_label_set_text(s_home_soc_sub[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            if (bms) set_fmt_if(s_home_soc_sub[i], "%.2f V %+.1f A", snap.batt_v, snap.batt_a);
+            else set_text_if(s_home_soc_sub[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
         }
         if (s_home_today[i]) {
-            if (snap.metrics_valid) lv_label_set_text_fmt(s_home_today[i], "%.1f kWh", snap.today_kwh);
-            else lv_label_set_text(s_home_today[i], "-");
+            if (snap.metrics_valid) set_fmt_if(s_home_today[i], "%.1f kWh", snap.today_kwh);
+            else set_text_if(s_home_today[i], "-");
         }
         if (s_home_load_today[i]) {
-            if (snap.metrics_valid) lv_label_set_text_fmt(s_home_load_today[i], "%.1f kWh", snap.load_today_kwh);
-            else lv_label_set_text(s_home_load_today[i], "-");
+            if (snap.metrics_valid) set_fmt_if(s_home_load_today[i], "%.1f kWh", snap.load_today_kwh);
+            else set_text_if(s_home_load_today[i], "-");
         }
         if (s_home_batt_pwr[i]) {
-            if (!bms) lv_label_set_text(s_home_batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            if (!bms) set_text_if(s_home_batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else {
                 /* Short codes fit the narrow BATTERY column: "2738 W charging" clipped to "2738 W ch:".
                  * Derive from current sign when the flags conflict. */
                 const char *mode = battery_is_charging(&snap) ? "CHG" :
                                    battery_is_discharging(&snap) ? "DIS" : "IDLE";
-                lv_label_set_text_fmt(s_home_batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
+                set_fmt_if(s_home_batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
             }
         }
         if (s_home_flow[i]) {
             flow_info_t f = flows_for(i, st, &snap, now);
-            lv_label_set_text(s_home_flow[i], f.story);
+            set_text_if(s_home_flow[i], f.story);
             lv_obj_set_style_text_color(s_home_flow[i], lv_color_hex(state_color(st)), 0);
         }
         if (s_home_avg_cell[i]) {
-            if (bms && snap.avg_cell > 0) lv_label_set_text_fmt(s_home_avg_cell[i], "%.3f V", snap.avg_cell);
-            else if (!bms) lv_label_set_text(s_home_avg_cell[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else lv_label_set_text(s_home_avg_cell[i], "-");
+            if (bms && snap.avg_cell > 0) set_fmt_if(s_home_avg_cell[i], "%.3f V", snap.avg_cell);
+            else if (!bms) set_text_if(s_home_avg_cell[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else set_text_if(s_home_avg_cell[i], "-");
         }
         if (s_home_delta[i]) {
-            if (bms && snap.delta > 0) lv_label_set_text_fmt(s_home_delta[i], "%.3f V", snap.delta);
-            else if (!bms) lv_label_set_text(s_home_delta[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else lv_label_set_text(s_home_delta[i], "-");
+            if (bms && snap.delta > 0) set_fmt_if(s_home_delta[i], "%.3f V", snap.delta);
+            else if (!bms) set_text_if(s_home_delta[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else set_text_if(s_home_delta[i], "-");
         }
         if (s_home_minmax[i]) {
             if (bms && snap.min_cell > 0 && snap.max_cell > 0)
-                lv_label_set_text_fmt(s_home_minmax[i], "%.3f / %.3f V", snap.min_cell, snap.max_cell);
-            else if (!bms) lv_label_set_text(s_home_minmax[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else lv_label_set_text(s_home_minmax[i], "-");
+                set_fmt_if(s_home_minmax[i], "%.3f / %.3f V", snap.min_cell, snap.max_cell);
+            else if (!bms) set_text_if(s_home_minmax[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+            else set_text_if(s_home_minmax[i], "-");
         }
         if (s_home_info[i]) {
             if (s_home_flow[i]) {
-                if (!snap.metrics_valid) lv_label_set_text(s_home_info[i], "Waiting for inverter data");
-                else lv_label_set_text_fmt(s_home_info[i], "Inverter %.1f °C", snap.inv_temp);
-            } else if (!snap.metrics_valid) lv_label_set_text(s_home_info[i], "Waiting for inverter data");
+                if (!snap.metrics_valid) set_text_if(s_home_info[i], "Waiting for inverter data");
+                else set_fmt_if(s_home_info[i], "Inverter %.1f °C", snap.inv_temp);
+            } else if (!snap.metrics_valid) set_text_if(s_home_info[i], "Waiting for inverter data");
             else if (s_home_today[i] && bms) {
-                lv_label_set_text_fmt(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A",
+                set_fmt_if(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A",
                                       snap.grid_v, snap.batt_v, snap.batt_a);
             } else if (s_home_today[i]) {
-                lv_label_set_text_fmt(s_home_info[i], "Grid %.0f V    Output %.0f V",
+                set_fmt_if(s_home_info[i], "Grid %.0f V    Output %.0f V",
                                       snap.grid_v, snap.out_v);
             } else if (bms) {
-                lv_label_set_text_fmt(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A    Today %.1f kWh",
+                set_fmt_if(s_home_info[i], "Grid %.0f V    Battery %.2f V  %+.1f A    Today %.1f kWh",
                                       snap.grid_v, snap.batt_v, snap.batt_a, snap.today_kwh);
             } else {
-                lv_label_set_text_fmt(s_home_info[i], "Grid %.0f V    Output %.0f V  %.1f Hz    Today %.1f kWh",
+                set_fmt_if(s_home_info[i], "Grid %.0f V    Output %.0f V  %.1f Hz    Today %.1f kWh",
                                       snap.grid_v, snap.out_v, snap.out_hz, snap.today_kwh);
             }
         }
         if (s_home_more[i]) {
             if (s_home_flow[i]) {
-                if (!snap.metrics_valid) lv_label_set_text(s_home_more[i], "");
+                if (!snap.metrics_valid) set_text_if(s_home_more[i], "");
                 else if (cfg->devices[i].jk[0] && snap.jk_seen) {
-                    lv_label_set_text_fmt(s_home_more[i], "Output %s | Charge %s | BMS %lus ago",
+                    set_fmt_if(s_home_more[i], "Output %s | Charge %s | BMS %lus ago",
                                           home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config),
                                           (unsigned long)((now - snap.jk_ms) / 1000));
                 } else {
-                    lv_label_set_text_fmt(s_home_more[i], "Output %s | Charge %s",
+                    set_fmt_if(s_home_more[i], "Output %s | Charge %s",
                                           home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config));
                 }
-            } else if (!snap.metrics_valid) lv_label_set_text(s_home_more[i], "");
+            } else if (!snap.metrics_valid) set_text_if(s_home_more[i], "");
             else {
-                lv_label_set_text_fmt(s_home_more[i], "Inverter %.1f °C    %s    Charge %s%s",
+                set_fmt_if(s_home_more[i], "Inverter %.1f °C    %s    Charge %s%s",
                                       snap.inv_temp, model_output_cfg(snap.output_config),
                                       model_charge_cfg(snap.charge_config),
                                       snap.errors[0] && strcmp(snap.errors, "None") != 0 ? "    Fault" : "");
@@ -544,13 +544,13 @@ void refresh_home(void)
         }
         if (s_home_flow[i] && st == DEV_VIEW_LIVE) {
             if (snap.errors[0] && strcmp(snap.errors, "None") != 0 && strcmp(snap.errors, "No MQTT data") != 0) {
-                lv_label_set_text(s_home_note[i], snap.errors);
+                set_text_if(s_home_note[i], snap.errors);
             } else if (snap.bms_errors[0] && strcmp(snap.bms_errors, "None") != 0) {
-                lv_label_set_text(s_home_note[i], snap.bms_errors);
-            } else lv_label_set_text(s_home_note[i], model_status_text(snap.status_code));
-        } else if (st == DEV_VIEW_LIVE) lv_label_set_text(s_home_note[i], model_status_text(snap.status_code));
-        else if (st == DEV_VIEW_STALE) lv_label_set_text(s_home_note[i], "Last update is stale");
-        else lv_label_set_text(s_home_note[i], snap.errors[0] ? snap.errors : "No MQTT data");
+                set_text_if(s_home_note[i], snap.bms_errors);
+            } else set_text_if(s_home_note[i], model_status_text(snap.status_code));
+        } else if (st == DEV_VIEW_LIVE) set_text_if(s_home_note[i], model_status_text(snap.status_code));
+        else if (st == DEV_VIEW_STALE) set_text_if(s_home_note[i], "Last update is stale");
+        else set_text_if(s_home_note[i], snap.errors[0] ? snap.errors : "No MQTT data");
         lv_obj_set_style_text_color(s_home_note[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_OK : state_color(st)), 0);
     }
 }
