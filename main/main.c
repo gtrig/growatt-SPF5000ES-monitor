@@ -40,13 +40,23 @@ static void wifi_monitor_task(void *arg)
     while (true) {
         if (s_wifi_sta_disconnected) {
             s_wifi_sta_disconnected = false;
-            /* Single attempt per boot: one disconnect after a STA attempt
-             * (and no IP) means "unable to connect" -> AP. The recovery AP
-             * then reboots on AP_STA_RETRY_REBOOT_MS so the next boot can
-             * try the configured home Wi-Fi again. */
+            /* Retry the first join a few times before the recovery AP.
+             * The AP then reboots on AP_STA_RETRY_REBOOT_MS so the next boot
+             * can try the configured home Wi-Fi again. */
             if (s_wifi_sta_attempted && !s_wifi_sta_got_ip && !s_wifi_fallback_done) {
-                ESP_LOGW(TAG, "STA single attempt failed, switching to AP");
-                wifi_fallback_to_ap();
+                uint64_t now_ms = app_now_ms();
+                if (now_ms < s_sta_reconnect_at_ms) {
+                    s_wifi_sta_disconnected = true;
+                } else if (s_sta_reconnects < STA_RECONNECT_MAX) {
+                    s_sta_reconnects++;
+                    s_sta_reconnect_at_ms = now_ms + STA_RECONNECT_GAP_MS;
+                    ESP_LOGW(TAG, "STA join failed, retry %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
+                    app_state_log("Wi-Fi join failed, retrying (%d/%d)", s_sta_reconnects, STA_RECONNECT_MAX);
+                    esp_wifi_connect();
+                } else {
+                    ESP_LOGW(TAG, "STA join failed, switching to AP");
+                    wifi_fallback_to_ap();
+                }
             } else if (s_wifi_sta_attempted && s_wifi_sta_got_ip && !s_wifi_fallback_done) {
                 uint64_t now_ms = app_now_ms();
                 if (now_ms < s_sta_reconnect_at_ms) {
@@ -92,17 +102,23 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             s_sta_reconnect_at_ms = 0;
             error_clock_start();
             if (g_state) {
+                app_state_take_lock();
                 snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
                 g_state->wifi_sta_connected = true;
                 snprintf(g_state->wifi_sta_ip, sizeof(g_state->wifi_sta_ip), "%d.%d.%d.%d",
                           esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
                           esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
+                app_state_give_lock();
             }
         }
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         ESP_LOGI(TAG, "STA disconnected (got_ip=%d attempted=%d)", s_wifi_sta_got_ip, s_wifi_sta_attempted);
-        if (g_state) g_state->wifi_sta_connected = false;
+        if (g_state) {
+            app_state_take_lock();
+            g_state->wifi_sta_connected = false;
+            app_state_give_lock();
+        }
         /* Do not call esp_wifi_connect() or delay here: the event handler runs
          * in the Wi-Fi task and blocking it causes profile thrash
          * (wifi:new:<1,0> / <1,1> flapping). Defer to the monitor task. */
@@ -309,10 +325,12 @@ static void wifi_fallback_to_ap(void)
 {
     if (s_wifi_fallback_done) return;
     s_wifi_fallback_done = true;
-    if (g_state) {
-        snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
-        g_state->wifi_sta_connected = false;
-    }
+        if (g_state) {
+            app_state_take_lock();
+            snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
+            g_state->wifi_sta_connected = false;
+            app_state_give_lock();
+        }
     esp_wifi_disconnect();
     ESP_ERROR_CHECK(esp_wifi_stop());
     esp_wifi_set_mode(WIFI_MODE_AP);
@@ -364,7 +382,11 @@ static void init_wifi(void)
     if (g_state && g_state->wifi_enabled && g_state->wifi_ssid[0]) {
         /* Client mode: join the configured network. */
         ESP_LOGI(TAG, "Wi-Fi STA mode: trying to join '%s'", g_state->wifi_ssid);
-        if (g_state) snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
+        if (g_state) {
+            app_state_take_lock();
+            snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
+            app_state_give_lock();
+        }
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
         esp_netif_create_default_wifi_sta();
         wifi_config_t sta_config = {
@@ -387,8 +409,7 @@ static void init_wifi(void)
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_config));
         ESP_ERROR_CHECK(esp_wifi_start());
         esp_wifi_set_ps(WIFI_PS_NONE);
-        /* One attempt only: if this connect fails, DISCONNECTED fires once
-         * and wifi_monitor_task switches to AP. No retry loop. */
+        /* First join is retried by wifi_monitor_task before the recovery AP. */
         s_wifi_sta_attempted = true;
         s_wifi_sta_got_ip = false;
         s_wifi_fallback_done = false;
@@ -398,7 +419,11 @@ static void init_wifi(void)
         s_wifi_sta_attempted = false;
         s_wifi_sta_got_ip = false;
         s_wifi_fallback_done = true;
-        if (g_state) snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
+        if (g_state) {
+            app_state_take_lock();
+            snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "AP");
+            app_state_give_lock();
+        }
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
         esp_netif_create_default_wifi_ap();
         wifi_config_t wifi_ap_config = {
