@@ -41,7 +41,13 @@ typedef struct {
     uint32_t poll_interval_ms;
     /* Short name shown in the page header. Empty keeps the header as ESPGrowatt. */
     char device_id[32];
+    /* Device PIN for state-changing HTTP, MQTT, and TCP commands. Empty until set. */
+    char device_pin[32];
 } app_state_t;
+
+bool device_pin_is_set(void);
+bool device_pin_matches(const char *pin);
+bool device_pin_store(const char *pin);
 
 extern app_state_t *g_state;
 

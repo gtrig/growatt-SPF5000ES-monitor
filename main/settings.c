@@ -94,6 +94,7 @@ void settings_load(void)
     settings_get_u32(handle, "poll_interval_ms", &interval, POLL_INTERVAL_MS);
     g_state->poll_interval_ms = interval;
     settings_get_str(handle, "device_id", g_state->device_id, sizeof(g_state->device_id));
+    settings_get_str(handle, "device_pin", g_state->device_pin, sizeof(g_state->device_pin));
 
     nvs_close(handle);
     ESP_LOGI(TAG, "Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u device=%s",
@@ -135,6 +136,7 @@ static void settings_save_internal(void)
     nvs_set_u8(handle, "polling_enabled", s_polling_enabled ? 1 : 0);
     nvs_set_u32(handle, "poll_interval_ms", g_state->poll_interval_ms);
     settings_set_str(handle, "device_id", g_state->device_id);
+    settings_set_str(handle, "device_pin", g_state->device_pin);
 
     nvs_commit(handle);
     nvs_close(handle);
@@ -147,3 +149,4 @@ void settings_save_polling(void) { settings_save_internal(); }
 void settings_save_jk_bms(void) { settings_save_internal(); }
 void settings_save_wifi(void) { settings_save_internal(); }
 void settings_save_device_id(void) { settings_save_internal(); }
+void settings_save_pin(void) { settings_save_internal(); }

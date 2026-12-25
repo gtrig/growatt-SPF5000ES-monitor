@@ -27,6 +27,9 @@ extern const uint8_t app_js_end[] asm("_binary_app_js_end");
 
 static const char *TAG = "web";
 
+static bool httpd_get_query_str(httpd_req_t *req, const char *key, char *out, size_t out_size);
+static void url_decode_inplace(char *s);
+
 static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -114,7 +117,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -169,7 +172,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -291,7 +294,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -347,7 +350,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -417,7 +420,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -609,7 +612,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -683,7 +686,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.23</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.24</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -877,8 +880,64 @@ static esp_err_t status_json_handler(httpd_req_t *req)
     return err;
 }
 
+static bool request_pin_matches(httpd_req_t *req)
+{
+    size_t len = httpd_req_get_hdr_value_len(req, "X-ESPGrowatt-Pin");
+    if (len == 0 || len >= sizeof(g_state->device_pin)) {
+        return false;
+    }
+    char pin[32];
+    if (httpd_req_get_hdr_value_str(req, "X-ESPGrowatt-Pin", pin, sizeof(pin)) != ESP_OK) {
+        return false;
+    }
+    return device_pin_matches(pin);
+}
+
+static bool require_pin(httpd_req_t *req)
+{
+    if (device_pin_is_set() && request_pin_matches(req)) {
+        return true;
+    }
+    httpd_resp_set_status(req, "401 Unauthorized");
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_send(req, device_pin_is_set() ? "PIN required" : "Set a device PIN first", HTTPD_RESP_USE_STRLEN);
+    return false;
+}
+
+static esp_err_t pin_status_handler(httpd_req_t *req)
+{
+    char buf[32];
+    snprintf(buf, sizeof(buf), "{\"set\":%s}", device_pin_is_set() ? "true" : "false");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, strlen(buf));
+}
+
+static esp_err_t pin_handler(httpd_req_t *req)
+{
+    char pin[32] = {0};
+    if (!httpd_get_query_str(req, "pin", pin, sizeof(pin))) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "Missing pin", 11);
+    }
+    url_decode_inplace(pin);
+    if (device_pin_is_set() && !request_pin_matches(req)) {
+        httpd_resp_set_status(req, "401 Unauthorized");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "PIN required", 12);
+    }
+    if (!device_pin_store(pin)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "PIN must be 4-31 characters", 27);
+    }
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "PIN saved", 9);
+}
+
 static esp_err_t poll_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     /* Set a flag; the polling task performs the poll. This keeps the
      * HTTP handler from blocking the Wi-Fi task. */
     polling_request_once();
@@ -888,6 +947,7 @@ static esp_err_t poll_handler(httpd_req_t *req)
 
 static esp_err_t raw_baud_all_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     polling_pause();
     char buf[4096];
     size_t off = 0;
@@ -919,6 +979,7 @@ static esp_err_t raw_baud_all_handler(httpd_req_t *req)
 
 static esp_err_t raw_all_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     polling_pause();
     bool was_enabled = false; /* raw_all is diagnostic only; polling is stopped above */
     (void)was_enabled;
@@ -951,6 +1012,7 @@ static esp_err_t raw_all_handler(httpd_req_t *req)
 
 static esp_err_t raw_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     /* Diagnostic: one small read, capture all RX bytes for 1500 ms.
      * Use this to distinguish "no bytes at all" from echo/noise/bad header. */
     polling_pause();
@@ -965,6 +1027,7 @@ static esp_err_t raw_handler(httpd_req_t *req)
 
 static esp_err_t poll_start_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     polling_start();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "Polling started", 15);
@@ -972,6 +1035,7 @@ static esp_err_t poll_start_handler(httpd_req_t *req)
 
 static esp_err_t poll_stop_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     polling_stop();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "Polling stopped", 15);
@@ -1133,6 +1197,7 @@ static esp_err_t write_holding_setting(httpd_req_t *req, int addr, int value)
 
 static esp_err_t toggle_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     uint16_t value = (g_state->growatt.holding[0] == 0x0000) ? 0x0100 : 0x0000;
     return write_holding_setting(req, 0, value);
 }
@@ -1216,6 +1281,7 @@ static void device_id_sanitize(char *dst, size_t dst_size, const char *src)
 
 static esp_err_t write_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     int addr = -1, value = -1;
     if (!httpd_get_query_int(req, "addr", &addr) || !httpd_get_query_int(req, "value", &value)) {
         return send_write_json(req, 400, "{\"ok\":false,\"error\":\"Missing addr or value\"}");
@@ -1225,6 +1291,7 @@ static esp_err_t write_handler(httpd_req_t *req)
 
 static esp_err_t jk_bms_connect_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     char mac[18] = {0};
     if (httpd_get_query_str(req, "mac", mac, sizeof(mac))) {
         jk_bms_ble_connect_by_mac(mac);
@@ -1239,6 +1306,7 @@ static esp_err_t jk_bms_connect_handler(httpd_req_t *req)
 
 static esp_err_t jk_bms_disconnect_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     jk_bms_ble_disconnect();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "JK-BMS disconnected", 19);
@@ -1405,6 +1473,7 @@ static esp_err_t jk_bms_scan_handler(httpd_req_t *req)
 
 static esp_err_t jk_bms_scan_start_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     jk_bms_ble_clear_scan();
     jk_bms_ble_start_scan();
     httpd_resp_set_type(req, "text/plain");
@@ -1413,6 +1482,7 @@ static esp_err_t jk_bms_scan_start_handler(httpd_req_t *req)
 
 static esp_err_t jk_bms_scan_stop_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     jk_bms_ble_stop_scan();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "JK-BMS scan stopped", 17);
@@ -1420,6 +1490,7 @@ static esp_err_t jk_bms_scan_stop_handler(httpd_req_t *req)
 
 static esp_err_t jk_bms_scan_connect_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     int index = -1;
     if (httpd_get_query_int(req, "index", &index) && index >= 0) {
         if (jk_bms_ble_connect_scan_index(index) == ESP_OK) {
@@ -1435,6 +1506,7 @@ static esp_err_t jk_bms_scan_connect_handler(httpd_req_t *req)
 
 static esp_err_t jk_settings_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     jk_bms_ble_request_settings();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "JK settings requested", 19);
@@ -1442,6 +1514,7 @@ static esp_err_t jk_settings_handler(httpd_req_t *req)
 
 static esp_err_t jk_info_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     jk_bms_ble_request_device_info();
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "JK device info requested", 22);
@@ -1522,6 +1595,7 @@ static const jk_config_field_t JK_CONFIG_FIELDS[] = {
 
 static esp_err_t jk_config_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     char key[32] = {0};
     char value_text[32] = {0};
     httpd_resp_set_type(req, "application/json");
@@ -1614,6 +1688,7 @@ static void json_escape(char *dst, size_t dst_len, const char *src)
 
 static esp_err_t wifi_scan_start_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     esp_err_t err = wifi_scan_start();
     char buf[96];
     if (err != ESP_OK) {
@@ -1691,6 +1766,7 @@ static esp_err_t wifi_status_handler(httpd_req_t *req)
 
 static esp_err_t poll_interval_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     int value = -1;
     if (httpd_get_query_int(req, "interval", &value)) {
         if (value > 0) {
@@ -1705,6 +1781,7 @@ static esp_err_t poll_interval_handler(httpd_req_t *req)
 
 static esp_err_t mqtt_config_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     // POST /mqtt_config?host=...&port=1883&user=...&password=...
     //   &topic=growatt&growatt_topic=growatt&jk_topic=jk-bms
     // "topic" is the legacy alias for the Growatt topic prefix.
@@ -1737,6 +1814,7 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
 
 static esp_err_t device_id_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     char raw[96] = {0};
     if (!httpd_get_query_str(req, "id", raw, sizeof(raw))) {
         httpd_resp_set_type(req, "text/plain");
@@ -1753,6 +1831,7 @@ static esp_err_t device_id_handler(httpd_req_t *req)
 
 static esp_err_t wifi_config_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     // POST /wifi_config?ssid=...&password=...&enabled=1
     // Sets STA client credentials (ssid/password) and enables STA mode.
     // If enabled=0 or ssid/password empty, the device falls back to AP
@@ -1799,6 +1878,7 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
 
 static esp_err_t mqtt_connect_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     mqtt_client_init(&g_state->mqtt_client);
     mqtt_client_start(&g_state->mqtt_client);
     httpd_resp_set_type(req, "text/plain");
@@ -1807,6 +1887,7 @@ static esp_err_t mqtt_connect_handler(httpd_req_t *req)
 
 static esp_err_t mqtt_disconnect_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     mqtt_client_stop(&g_state->mqtt_client);
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "MQTT stopped", 11);
@@ -1832,6 +1913,7 @@ static esp_err_t controls_handler(httpd_req_t *req)
 
 static esp_err_t reset_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_send(req, "Resetting...", 11);
     esp_restart();
@@ -1856,6 +1938,7 @@ static esp_err_t version_handler(httpd_req_t *req)
 
 static esp_err_t ota_handler(httpd_req_t *req)
 {
+    if (!require_pin(req)) return ESP_OK;
     esp_ota_handle_t handle = 0;
     const esp_partition_t *update_partition = esp_ota_get_next_update_partition(NULL);
     if (!update_partition) {
@@ -2053,6 +2136,10 @@ void web_ui_register_handlers(void)
     if (start_err != ESP_OK) ESP_LOGE(TAG, "/poll_start register failed: %d (%s)", (int)start_err, esp_err_to_name(start_err));
 
     httpd_uri_t poll_stop = { .uri = "/poll_stop", .method = HTTP_POST, .handler = poll_stop_handler };
+    httpd_uri_t pin_status = { .uri = "/pin_status", .method = HTTP_GET, .handler = pin_status_handler };
+    httpd_register_uri_handler(s_server, &pin_status);
+    httpd_uri_t pin = { .uri = "/pin", .method = HTTP_POST, .handler = pin_handler };
+    httpd_register_uri_handler(s_server, &pin);
     esp_err_t stop_err = httpd_register_uri_handler(s_server, &poll_stop);
     if (stop_err != ESP_OK) ESP_LOGE(TAG, "/poll_stop register failed: %d (%s)", (int)stop_err, esp_err_to_name(stop_err));
 
@@ -2072,7 +2159,7 @@ void web_ui_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
     config.stack_size = 32768;
-    config.max_uri_handlers = 54; /* pages, JSON, assets, diagnostics, JK config, device id */
+    config.max_uri_handlers = 56; /* pages, JSON, assets, diagnostics, JK config, device id, PIN */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
     config.uri_match_fn = httpd_uri_match_wildcard;

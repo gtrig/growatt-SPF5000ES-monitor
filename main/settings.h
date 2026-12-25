@@ -36,3 +36,4 @@ void settings_save_polling(void);
 void settings_save_jk_bms(void);
 void settings_save_wifi(void);
 void settings_save_device_id(void);
+void settings_save_pin(void);

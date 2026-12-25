@@ -234,11 +234,40 @@ void app_state_init(void)
     mqtt_client_init(&s_state.mqtt_client);
     /* Load persisted settings (NVS) over defaults; this restores Wi-Fi,
      * MQTT, JK-BMS MAC and polling state after reboot / power loss. */
+    memset(s_state.device_pin, 0, sizeof(s_state.device_pin));
     settings_load();
     s_state.mutex = xSemaphoreCreateMutex();
     s_write_mutex = xSemaphoreCreateMutex();
     s_state.log_head = 0;
     s_state.log_count = 0;
+}
+
+bool device_pin_is_set(void)
+{
+    return g_state && g_state->device_pin[0] != '\0';
+}
+
+bool device_pin_matches(const char *pin)
+{
+    if (!device_pin_is_set() || !pin) {
+        return false;
+    }
+    return strcmp(g_state->device_pin, pin) == 0;
+}
+
+bool device_pin_store(const char *pin)
+{
+    if (!g_state || !pin) {
+        return false;
+    }
+    size_t len = strlen(pin);
+    if (len < 4 || len >= sizeof(g_state->device_pin)) {
+        return false;
+    }
+    memset(g_state->device_pin, 0, sizeof(g_state->device_pin));
+    memcpy(g_state->device_pin, pin, len);
+    settings_save_pin();
+    return true;
 }
 
 void app_state_take_lock(void)

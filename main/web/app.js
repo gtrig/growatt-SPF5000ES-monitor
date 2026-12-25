@@ -151,13 +151,53 @@ async function fetchJson(url){
   }
 }
 
+function pinValue(){ return sessionStorage.getItem('espgrowatt-pin') || ''; }
+function pinHeaders(extra){
+  const headers = Object.assign({}, extra || {});
+  const pin = pinValue();
+  if (pin) headers['X-ESPGrowatt-Pin'] = pin;
+  return headers;
+}
+async function ensurePin(){
+  try {
+    const status = await fetchJson('/pin_status');
+    if (!status) return;
+    if (!status.set) {
+      const created = prompt('Set a device PIN of 4-31 characters. Writes, OTA, and reboot will require it.');
+      if (!created) return;
+      const r = await fetch('/pin?pin=' + encodeURIComponent(created), {method:'POST'});
+      if (r.ok) sessionStorage.setItem('espgrowatt-pin', created);
+      return;
+    }
+    if (!pinValue()) {
+      const entered = prompt('Enter the device PIN');
+      if (entered) sessionStorage.setItem('espgrowatt-pin', entered);
+    }
+  } catch (e) {}
+}
 async function post(url){
   try {
-    const r = await fetch(url, {method:'POST'});
+    await ensurePin();
+    const r = await fetch(url, {method:'POST', headers: pinHeaders()});
+    if (r.status === 401) {
+      sessionStorage.removeItem('espgrowatt-pin');
+      await ensurePin();
+    }
     return r.ok;
   } catch (e) {
     return false;
   }
+}
+async function postFetch(url, options){
+  await ensurePin();
+  const opts = Object.assign({method:'POST'}, options || {});
+  opts.headers = pinHeaders(opts.headers);
+  const r = await fetch(url, opts);
+  if (r.status === 401) {
+    sessionStorage.removeItem('espgrowatt-pin');
+    await ensurePin();
+  }
+  return r;
 }
 
 function markNav(){
@@ -772,7 +812,7 @@ async function saveSettings(){
   for (const item of changes) {
     setText('settings-status', 'Writing ' + item.label + '…');
     try {
-      const r = await fetch('/write?addr=' + item.addr + '&value=' + item.value, {method:'POST'});
+      const r = await postFetch('/write?addr=' + item.addr + '&value=' + item.value);
       const body = await r.json().catch(() => null);
       if (!r.ok || !body || !body.ok) {
         failed.push(item.label + ': ' + ((body && body.error) || 'write failed'));
@@ -1060,7 +1100,7 @@ async function saveJkConfig(event){
   let error = '';
   try {
     for (const [key, next] of changes) {
-      const response = await fetch('/jk_bms_config?key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(next), {method:'POST'});
+      const response = await postFetch('/jk_bms_config?key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(next));
       const body = await response.json().catch(() => null);
       if (!response.ok || !body || !body.ok) {
         error = (body && body.error) || 'The BMS did not accept that setting.';
@@ -1225,7 +1265,7 @@ async function renderScan(){
   if (!tb) return;
   tb.innerHTML = (j.devices || []).sort((a, b) => b.rssi - a.rssi).map(d => `<tr><td>${d.mac}</td><td>${d.name || '—'}</td><td>${d.rssi} dBm</td><td>${d.has_ffe0 ? 'yes' : 'no'}</td><td><button class="btn" data-connect="${d.index}">Connect</button></td></tr>`).join('') || '<tr><td colspan="5">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr>';
   tb.querySelectorAll('[data-connect]').forEach(b => b.addEventListener('click', async () => {
-    await fetch('/jk_bms_scan_connect?index=' + b.dataset.connect, {method:'POST'});
+    await postFetch('/jk_bms_scan_connect?index=' + b.dataset.connect);
     const match = (j.devices || []).find(d => d.index === +b.dataset.connect);
     if (match && $('jk-mac')) $('jk-mac').value = match.mac;
     await renderScan();
@@ -1281,7 +1321,7 @@ if ($('ota-form')) $('ota-form').addEventListener('submit', async e => {
   setText('ota-status', 'Uploading… keep this page open.');
   const buf = await f.arrayBuffer();
   try {
-    const r = await fetch('/ota', {method:'POST', body:buf});
+    const r = await postFetch('/ota', {body:buf});
     setText('ota-status', r.ok ? 'Upload finished. The device is rebooting.' : 'Upload failed.');
   } catch (err) {
     setText('ota-status', 'Upload failed. Reconnect to the device and check Diagnostics.');
@@ -1314,7 +1354,7 @@ async function saveMqtt(){
     use_tls: $('mqtt-tls').checked ? '1' : '0'
   };
   if ($('mqtt-pass').value) params.password = $('mqtt-pass').value;
-  await fetch('/mqtt_config?' + new URLSearchParams(params), {method:'POST'});
+  await postFetch('/mqtt_config?' + new URLSearchParams(params));
   mqttLogHold = true;
   setText('mqtt-log', 'MQTT settings saved.');
   pollAll();
@@ -1368,7 +1408,7 @@ if ($('wifi-form')) $('wifi-form').addEventListener('submit', async e => {
   if (wifiOpenNetwork) params.open = '1';
   else if ($('wifi-password').value) params.password = $('wifi-password').value;
   setText('wifi-save-status', 'Saving and rebooting…');
-  await fetch('/wifi_config?' + new URLSearchParams(params), {method:'POST'});
+  await postFetch('/wifi_config?' + new URLSearchParams(params));
 });
 
 if ($('btn-wifi-scan')) $('btn-wifi-scan').addEventListener('click', async () => {
@@ -1376,7 +1416,7 @@ if ($('btn-wifi-scan')) $('btn-wifi-scan').addEventListener('click', async () =>
   const btn = $('btn-wifi-scan');
   if (btn) btn.disabled = true;
   try {
-    await fetch('/wifi_scan_start', {method:'POST'});
+    await postFetch('/wifi_scan_start');
   } catch (err) {
     /* The SoftAP can drop briefly while the radio scans. */
   }
@@ -1388,7 +1428,7 @@ if ($('btn-jk-scan')) $('btn-jk-scan').addEventListener('click', async () => { a
 if ($('btn-jk-scan-stop')) $('btn-jk-scan-stop').addEventListener('click', async () => { await post('/jk_bms_scan_stop'); renderScan(); });
 if ($('jk-form')) $('jk-form').addEventListener('submit', async e => {
   e.preventDefault();
-  await fetch('/jk_bms_connect?mac=' + encodeURIComponent($('jk-mac').value), {method:'POST'});
+  await postFetch('/jk_bms_connect?mac=' + encodeURIComponent($('jk-mac').value));
   pollAll();
 });
 if ($('btn-jk-disconnect')) $('btn-jk-disconnect').addEventListener('click', async () => {
@@ -1406,6 +1446,7 @@ if ($('jk-config-form')) {
 }
 
 markNav();
+ensurePin();
 pollAll();
 setInterval(pollAll, 2000);
 window.addEventListener('resize', () => { if ($('flow-card')) renderFlow(); });
