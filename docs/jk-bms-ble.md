@@ -20,8 +20,9 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
   `nimble_port_freertos_init`).
 - `jk_bms_ble_task()` — scan / re-request every 5 s if connected but stale.
 - Scan: `ble_gap_disc` with `BLE_HS_FOREVER`, passive, filter duplicates;
-  on `BLE_GAP_EVENT_DISC`, if advertised UUID16 `0xFFE0` matches,
-  cancel scan and `ble_gap_connect`.
+  on `BLE_GAP_EVENT_DISC`, connect only when the advertised MAC matches
+  the configured MAC. The first `0xFFE0` advertiser is not auto-bound,
+  and the GAP callback does not write NVS.
 - On connect: `ble_gattc_disc_svc_by_uuid(0xFFE0)` ->
   `ble_gattc_disc_all_chrs` -> `ble_gattc_disc_all_dscs` (CCCD `0x2902`)
   -> enable notify, then request `0x96` + `0x97` once.
@@ -30,10 +31,13 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
   - `0x01` settings: charge/discharge/balancer/heating switches, cell
     count, capacity, current limits, and the JK02_32S voltage limits
   - `0x02` cell info: cell voltages (0.001 V, offsets 6-69), avg/delta,
-    cell resistances, mos temp, battery voltage/current, errors,
+    0-based min/max cell numbers, cell resistances, mos temp, battery
+    voltage/current, temperature sensors, errors, balance current,
     balancing, SOC, remaining/nominal capacity, cycle count, SOH,
-    charge/discharge MOSFETs
-  - `0x03` device info: name, HW, SW version
+    total runtime, charge/discharge MOSFETs
+  - `0x03` device info: 16-byte name, HW, SW version
+  Settings and device-info frames are kept in an 8-frame queue even when
+  cell frames arrive faster than the parser task.
 
 JK02_32S settings offsets follow the syssi protocol notes: UVP at byte
 10, charge switch at 118, capacity at 130, balance start at 138,
@@ -57,7 +61,8 @@ accepted for software 11 and newer.
   min/max cell numbers, avg/delta, mos_temp, errors, charge/discharge
   MOSFETs, cell voltages, grouped settings and controls, supported
   command mask, voltage/current/temperature limits, nominal capacity,
-  last_update_ms. The dashboard reads this JSON for the BMS section.
+  last_update_ms. `online` is true only while the last update is under
+  15 seconds. The dashboard reads this JSON for the BMS section.
   The dashboard and JK-BMS page decode the `errors` mask into JK02 names
   and still show the hex value. MQTT publishes the same names on
   `<jk>/sensor/jk-bms_errors/state`, or `None` when the mask is 0.

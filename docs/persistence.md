@@ -2,7 +2,7 @@
 
 Settings survive reboot / power loss via NVS.
 
-The error log is stored separately in NVS namespace `errlog`, key `log`. It keeps the last 5 Growatt and JK-BMS errors with timestamps, and the last observed error text so a reboot does not record the same active error again. A new entry is written only when the active error set changes to a non-empty value. The clock is set from `pool.ntp.org` and shown in Greece local time.
+The error log is stored separately in NVS namespace `errlog`, key `log`. It keeps the last 5 Growatt and JK-BMS errors with timestamps, and the last observed error text so a reboot does not record the same active error again. A new entry is written only when the active error set changes to a non-empty value. SNTP starts after STA gets an IP, using `pool.ntp.org` and `time.google.com`. Timestamps stored before the clock synced are filled when the log is read. The clock is shown in Greece local time. JK bit 4, battery fully charged, is not recorded as a fault. The error log is written to NVS only when a new error entry is added.
 
 ## Namespace
 
@@ -14,14 +14,14 @@ The error log is stored separately in NVS namespace `errlog`, key `log`. It keep
 ```c
 typedef struct {
     char wifi_ssid[64];
-    char wifi_password[32];
+    char wifi_password[64];
     int wifi_channel;
     int wifi_max_sta;
     bool wifi_enabled;
 
     char mqtt_host[64];
     char mqtt_user[32];
-    char mqtt_password[32];
+    char mqtt_password[64];
     char mqtt_topic[64];       // growatt prefix
     int mqtt_port;
     bool mqtt_enabled;
@@ -37,6 +37,8 @@ typedef struct {
 } persisted_settings_t;
 ```
 
+The control PIN is stored separately in NVS key `device_pin` and loaded into `g_state->device_pin`. It is not part of `persisted_settings_t`, and it is never returned by HTTP JSON.
+
 ## Load
 
 `settings_load()` runs in `app_state_init()` after defaults are set from
@@ -44,7 +46,7 @@ typedef struct {
 Fallbacks: `wifi_channel` -> `AP_CHANNEL`, `wifi_max_sta` -> `AP_MAX_STA`,
 `mqtt_port` -> 1883, `mqtt_topic` -> `growatt`, `jk_bms_topic` -> `jk-bms`,
 `poll_interval_ms` -> `POLL_INTERVAL_MS`, `polling_enabled` -> true,
-`jk_bms_enabled` -> true, `mqtt_enabled` -> false. Missing `device_id` stays empty.
+`jk_bms_enabled` -> true, `mqtt_enabled` -> false. Missing `device_id` and `device_pin` stay empty. A missing string key leaves the current default in place.
 
 ## Save points
 
@@ -56,12 +58,12 @@ Fallbacks: `wifi_channel` -> `AP_CHANNEL`, `wifi_max_sta` -> `AP_MAX_STA`,
   `POST /jk_bms_disconnect` which stores `jk_bms_enabled=0`.
 - `settings_save_wifi()` — on `POST /wifi_config` (followed by `esp_restart()`).
 - `settings_save_device_id()` — on `POST /device_id`. Does not reboot.
+- `settings_save_pin()` — on `POST /pin`. Does not reboot.
 
 All `settings_save_*()` delegate to `settings_save_internal()` (opens,
 writes, commits, closes). `settings_load()` is the only reader.
 
 ## Caveats
 
-- `settings_get_str()` clears the destination if the key is missing, so
-  defaults are re-applied by the fallback checks in `settings_load()`.
+- `settings_get_str()` leaves the destination unchanged when the key is missing.
 - `nvs_handle_t` is `uint32_t` in ESP-IDF 5.5 — initialize to `0`, not `NULL`.

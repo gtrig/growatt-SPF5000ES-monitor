@@ -6,37 +6,46 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows an inverter power-flow diagram, inverter metrics including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. |
-| `/registers` | GET | Input and holding register tables. Input 40, 41, and 42 are decoded as the fault code and warning bits. Input 42 is named Warning bit high and input 44 is named DTC. |
+| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 5 s, skips polling while the page is hidden, and fetches `/version` once. Shows an inverter power-flow diagram, inverter metrics including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. JK data is treated as stale after 15 s without an update. |
+| `/registers` | GET | Input 0-97 and holding 0-112 tables. The last input block is labeled 90-97. Energy high words are shown as kWh. Input 40, 41, and 42 are decoded as the fault code and warning bits. Input 42 is named Warning bit high and input 44 is named DTC. |
+| `/controls` | GET | Controls page. Groups the SPF 5000 ES settings and uses the manual names, including Solar battery utility (SBU) and Solar utility battery (SUB). Loads holding values from `/controls.json`. |
+| `/mqtt` `/wifi` `/jk-bms` `/diagnostics` `/metrics` | GET | MQTT, Wi-Fi, JK-BMS, Diagnostics, and Metrics pages |
+| `/app.css` `/app.js` | GET | Shared UI assets |
 | `/ping` | GET | `pong` |
-| `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log, `device_time`, and `error_log` with the last 5 inverter and JK-BMS errors |
+| `/status.json` | GET | Polling state, input 0-97, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log, `device_time`, and `error_log` with the last 5 inverter and JK-BMS errors. Returns 500 if the JSON would truncate. |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
-| `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
+| `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`) |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.0.19", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.41", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
-| `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
+| `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
 | `/raw_all` / `/raw_baud_all` | POST | Exhaustive raw capture |
-| `/write` | POST | `?addr=&value=` holding register write (polling enabled) |
-| `/jk-bms` | GET | JK-BMS page with live cell data, named errors, the last 5 device errors, and a configuration form grouped into controls, battery, voltages, charge requests, currents, balancing, temperatures, heating, sleep, and emergency. The form loads after settings and device info arrive and writes one changed value at a time through `/jk_bms_config`. |
-| `/jk_bms` | GET | JK-BMS JSON state, including settings used by the configuration form |
+| `/write` | POST | `?addr=&value=` holding register write (polling enabled). Standby-only and lithium rules are enforced. |
+| `/jk_bms` | GET | JK-BMS JSON state, including settings used by the configuration form. `online` is true only if the last update is under 15 s. |
 | `/jk_bms_connect` | POST | `?mac=AA:BB:CC:DD:EE:FF` — connect, enable, persist MAC |
 | `/jk_bms_disconnect` | POST | Disconnect JK-BMS, persist disabled, stop auto-reconnect |
 | `/jk_bms_config` | POST | `?key=&value=` write one JK-BMS setting. Keys cover the grouped controls and numeric settings on `/jk-bms`, including charge/discharge/balancer/heating switches, protection limits, and the device-info times. |
-| `/controls` | GET | Holding 0-112 JSON. The Controls page groups the SPF 5000 ES settings and uses the manual names, including Solar battery utility (SBU) and Solar utility battery (SUB). |
+| `/jk_settings` / `/jk_info` | POST | Request the settings or device-info frame again |
+| `/jk_bms_scan_start` / `/jk_bms_scan_stop` | POST | Start or stop a BLE discovery scan |
+| `/jk_bms_scan` | GET | Scan results. Device names and the connected MAC are JSON-escaped. Returns 500 if the JSON would truncate. |
+| `/jk_bms_scan_connect` | POST | `?index=` connect to a scan result and persist that MAC |
+| `/controls.json` | GET | Holding 0-112 JSON, plus output/charge config, charge currents, battery type, and Modbus address |
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
-| `/mqtt_status` | GET | MQTT config + connected state, JK MAC/enabled |
-| `/wifi` | GET | Wi-Fi page. The Device identifier card saves a header name with `POST /device_id` and does not reboot. |
+| `/mqtt_status` | GET | MQTT config, connected state, `use_tls`, JK MAC/enabled |
+| `/wifi_status` | GET | STA/AP mode, SSID, and IP. Strings are JSON-escaped. |
 | `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=&open=` — persist, `esp_restart()`. Blank password keeps the saved one. `open=1` stores an empty password for an open network. |
 | `/device_id` | POST | `?id=` — persist the header name. Empty clears it. Does not reboot. |
 | `/wifi_scan_start` | POST | Start an async nearby-network scan. SoftAP switches to AP+STA for the scan. |
 | `/wifi_scan` | GET | `{"scanning":...,"count":...,"error":"...","networks":[{"ssid","rssi","channel","auth","bssid","open"}]}` |
-| `/*` | GET | 302 redirect to `http://192.168.4.1/` |
+| `/pin_status` | GET | `{"set": true/false}`. The PIN itself is not returned. |
+| `/pin` | POST | `?pin=` sets the first PIN without a PIN. Later changes require `X-ESPGrowatt-Pin`. Length 4-31. |
+| `/poll_interval` | POST | `?interval=` milliseconds, clamped to 2000-60000 |
+| `/*` | GET | 302 redirect to `http://<current Host>/` |
 
-`max_uri_handlers` is 54.
+GET stays open. Until a PIN is set, other POST handlers return 401 `Set a device PIN first`. After that, state-changing POST handlers require header `X-ESPGrowatt-Pin` and return 401 `PIN required` when it is missing or wrong. The UI prompts for the PIN, stores it in `sessionStorage`, and sends it on mutations. `max_uri_handlers` is 56.
 
 ## Dashboard mockup
 

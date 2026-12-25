@@ -19,29 +19,30 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`) |
 | `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands) — renamed from `mqtt_client.h` to avoid collision with IDF's `mqtt_client.h` |
 | `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Wi-Fi, JK-BMS, OTA) |
-| `main/tcp_debug.c/.h` | TCP debug server 192.168.4.1:1234 |
+| `main/tcp_debug.c/.h` | TCP debug server on port 1234 |
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
 | `sdkconfig.defaults` | Custom dual-OTA partition table, NimBLE BLE-only |
 
 ## Boot sequence
 
-1. `esp_ota_mark_app_valid_cancel_rollback()`
-2. `esp_netif_init()`, `esp_event_loop_create_default()`, `nvs_flash_init()`
-3. `app_state_init()` — defaults, then `settings_load()` (NVS over defaults)
-4. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
-5. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, try that network once. On the first join failure, start the recovery AP and reboot after `AP_STA_RETRY_REBOOT_MS` (30 minutes) so the next boot can retry. After a successful join, a later disconnect is retried `STA_RECONNECT_MAX` times before the recovery AP. With no STA config, stay on the AP.
-6. `web_ui_init()`, `tcp_debug_start()`
-7. `polling_task` (reads input 0-97 and holding 0-112 in Modbus chunks)
-8. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`
-9. MQTT auto-start if persisted `mqtt_enabled` and host set
+1. `esp_netif_init()`, `esp_event_loop_create_default()`, `nvs_flash_init()`
+2. `app_state_init()` — defaults, then `settings_load()` (NVS over defaults)
+3. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
+4. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, retry that join `STA_RECONNECT_MAX` times before the recovery AP. After a successful join, a later disconnect is retried the same way. The recovery AP reboots after `AP_STA_RETRY_REBOOT_MS` (30 minutes). With no STA config, stay on the AP. SNTP starts after STA gets an IP.
+5. `web_ui_init()`, `tcp_debug_start()`
+6. `polling_task` (reads input 0-97 and holding 0-112 in Modbus chunks)
+7. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`
+8. MQTT auto-start if persisted `mqtt_enabled` and host set
+9. `esp_ota_mark_app_valid_cancel_rollback()` after startup finishes
 
 ## Polling control
 
 Centralized in `state.c`: `s_polling_enabled` / `s_poll_requested`.
 `polling_start()` / `polling_stop()` persist via `settings_save_polling()`.
 `polling_pause()` / `polling_resume()` halt UART for OTA and raw diagnostics without writing NVS.
-HTTP: `POST /poll_start`, `POST /poll_stop`, `POST /poll` (request once).
-TCP: `START`, `STOP`, `POLLING`. OTA pauses polling before `esp_ota_begin()`.
+HTTP: `POST /poll_start`, `POST /poll_stop`, `POST /poll` (request once),
+all PIN-protected. TCP: `START`, `STOP`, `POLL` after `PIN`, and `POLLING`
+without a PIN. OTA pauses polling before `esp_ota_begin()`.
 `poll_once()` refuses to run when polling is stopped.
 
 ## State
@@ -54,6 +55,7 @@ TCP: `START`, `STOP`, `POLLING`. OTA pauses polling before `esp_ota_begin()`.
 - `wifi_ssid/password/channel/max_sta/enabled`
 - `poll_interval_ms` (persisted, default `POLL_INTERVAL_MS` = 5000)
 - `device_id` (persisted header name, empty by default)
+- `device_pin` (persisted control PIN, empty until set)
 - Log ring `log_lines[32]`, mutex.
 
 ## Include-path note

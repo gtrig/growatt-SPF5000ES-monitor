@@ -1,19 +1,24 @@
 # ESPGrowatt — ESP32-S3 Modbus Test for Growatt SPF5000ES
 
-ESP-IDF test firmware that opens a Wi-Fi AP and verifies Modbus RTU
-communication with a Growatt SPF3500/5000 ES via the HW-027
-(MAX3232) RS-232 <-> TTL module.
+ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
+via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
+readings on the LAN, MQTT, and the JK-BMS over BLE.
 
 ## What it does
 
-* Starts a SoftAP: `ESPGrowatt-Test` / `test1234` at **192.168.4.1**
-* Polls input registers 0-44 and holding registers 0-44 every 5 seconds
-  (45 words each, the protocol maximum). Polling can be started/stopped
-  via HTTP `POST /poll_start` / `POST /poll_stop` (or buttons on the
-  dashboard); stopping halts UART/Modbus activity, e.g. during OTA.
+* Joins the configured home Wi-Fi as a station. If that join fails after
+  retries, starts the recovery SoftAP `ESPGrowatt-Test` / `test1234` at
+  **192.168.4.1**
+* Polls input registers 0-97 and holding registers 0-112 in 45-word
+  chunks. Polling can be started/stopped via HTTP `POST /poll_start` /
+  `POST /poll_stop` (or buttons on the dashboard); stopping halts
+  UART/Modbus activity, e.g. during OTA.
 * Shows raw request/response hex, decoded values, and a log in the browser
-* Read-only by default. Set `ENABLE_WRITE_TEST` in `main/config.h` to 1
-  to allow a web toggle of holding register 0 (0x0000 enable / 0x0100 disable)
+* State-changing HTTP, MQTT, and TCP commands require the device PIN.
+  The first PIN is set with `POST /pin`. Later mutations send
+  `X-ESPGrowatt-Pin`. Until a PIN is set, other mutations return 401.
+  The UI prompts for the PIN and keeps it in `sessionStorage`. The
+  Controls page writes holding registers while polling is enabled.
 
 ## Wiring (HW-027)
 
@@ -48,8 +53,9 @@ idf.py build
 idf.py flash -p /dev/ttyACM0
 ```
 
-After flashing, disconnect the USB cable and join the AP from any
-phone/tablet/laptop, then browse to http://192.168.4.1
+After flashing, disconnect the USB cable. If home Wi-Fi is configured,
+open the device on that network. If the recovery AP is up, join
+`ESPGrowatt-Test` and browse to http://192.168.4.1
 
 ## Verify
 
@@ -61,7 +67,8 @@ phone/tablet/laptop, then browse to http://192.168.4.1
 
 ## Debug over TCP (no serial cable, no browser)
 
-Join the AP, then connect to the debug server on **192.168.4.1:1234**.
+Connect to the debug server on the device's current IP, port **1234**.
+On the recovery AP that address is **192.168.4.1:1234**.
 This bypasses the HTTP server entirely — if the web page crashes, you can
 still see live poll logs, state, and register dumps here.
 
@@ -76,15 +83,17 @@ Commands (one per line):
 
 * `PING` — `PONG`
 * `STATUS` — online / polls / failures / last_poll / free_heap / last_error
-* `REGISTERS` — dump input 0-44 and holding 0-44
+* `REGISTERS` — dump input 0-44 and holding 0-112
 * `LOG` — dump the log ring (newest first)
 * `HEAP` — free heap size
 * `UPTIME` — uptime in ms
-* `POLL` — request one poll cycle
-* `START` — enable Modbus polling
-* `STOP` — disable Modbus polling (UART idle)
 * `POLLING` — report polling enabled state
-* `RESET` — restart the ESP32
+* `PIN <pin>` — unlock `START`, `STOP`, `POLL`, `RAW`, and `RESET`
+* `POLL` — request one poll cycle (PIN required)
+* `START` — enable Modbus polling (PIN required)
+* `STOP` — disable Modbus polling, UART idle (PIN required)
+* `RAW` — capture RX bytes (PIN required)
+* `RESET` — restart the ESP32 (PIN required)
 * `HELP` — list all commands
 
 Live log lines (`Input poll ...`, `Holding poll ...`, `TX: ...`, `RX: ...`)

@@ -26,14 +26,18 @@
 6. Holding 90-112 (23 words)
 
 `polling_task` runs every `g_state->poll_interval_ms` (persisted, default
-5000 ms) and only while `s_polling_enabled`.
+5000 ms, clamped to 2000-60000) and only while `s_polling_enabled`.
 
 Holding 0-44 stays valid if the later holding reads fail. `holding_ext_valid`
 is true only after holding 45-112 succeeds.
 
 The Controls page writes the SPF 5000 ES settings listed below through
-`POST /write?addr=&value=` while polling is enabled. `ENABLE_WRITE_TEST`
-still gates only the `/toggle` helper.
+`POST /write?addr=&value=` while polling is enabled. Writes require the
+device PIN. Battery type, output voltage, and output frequency can be
+changed only in standby. Maximum charging current cannot be changed
+while the battery type is Lithium. Communication protocol 0 is allowed
+as not set. `POST /toggle` also requires the PIN. `ENABLE_WRITE_TEST`
+is unused.
 
 ## Register map (verified / inferred)
 
@@ -82,7 +86,10 @@ still gates only the `/toggle` helper.
 | 44 | DTC | 1 |
 | 47 | Constant power OK flag | 1 |
 
-### Input 45-97 (energy counters, polled but H/L unverified)
+### Input 45-97 (energy counters)
+
+The Registers page decodes the energy high words as kWh with
+`((high << 8) | low) * 0.1`.
 
 | Index | Meaning |
 |---|---|
@@ -102,7 +109,7 @@ still gates only the `/toggle` helper.
 | 85-88 | Op discharge energy (H/L) |
 | 92-95 | Generator discharge energy (H/L) |
 
-### Holding (0-44)
+### Holding (0-112)
 
 | Index | Meaning |
 |---|---|
@@ -138,7 +145,7 @@ Names follow the SPF 3500/5000 ES user manual. Register numbers follow the OffGr
 | 96 | Overload bypass (1 enable, 0 disable) |
 | 97 | Power saving mode (1 enable, 0 disable) |
 | 104 | Backlight control (1 on, 0 off) |
-| 106 | Communication protocol (1-50 RS485 L01-L50, 51-99 CAN L51-L99) |
+| 106 | Communication protocol (0 not set, 1-50 RS485 L01-L50, 51-99 CAN L51-L99) |
 | 107 | Beeps while primary source is interrupted (1 on, 0 off) |
 | 108-112 | Battery equalization enable, voltage, equalized time, timeout, interval |
 
@@ -149,5 +156,5 @@ previous `((high << 8) | low)` combine.
 ## Diagnostics
 
 - `POST /raw`, `POST /raw_all`, `POST /raw_baud_all` — raw RX capture.
-- `GET /status.json` — input/holding arrays, status text, log.
+- `GET /status.json` — input 0-97 and holding 0-112 arrays, status text, log. Returns 500 if the JSON would truncate.
 - TCP `REGISTERS`, `LOG`, `HEAP`, `UPTIME` — see [tcp-debug.md](tcp-debug.md).

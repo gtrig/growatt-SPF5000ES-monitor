@@ -10,8 +10,8 @@ Every device must be addressable by a different prefix. There are
 
 | Setting | Default | Published | Subscribed |
 |---|---|---|---|
-| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/#` |
-| `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/#`, `<prefix>/#` |
+| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset` |
+| `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | none |
 
 Configure via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
 `topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`.
@@ -119,15 +119,16 @@ device, including the legacy placement of the DTC in `WarningValue`.
 
 ### `<growatt>/holding` and `<growatt>/controls`
 
-JSON of holding 0-44, plus `output_config`, `charge_config`,
+JSON with `holding_0`, `output_config`, `charge_config`,
 `max_charge_current`, `bulk_charge_volt`, `float_charge_volt`,
-`bat_low_to_uti`, `ac_charge_current`, `battery_type`, `com_address`.
-Published on every poll cycle.
+`battery_type`, and `com_address`. Published on every poll cycle.
+The HTTP Controls page uses `/controls.json`, which returns holding 0-112.
 
 ## JK-BMS topics (HA-style, retained)
 
 Published from `mqtt_client_publish_jk_bms()` on every poll cycle
-when the BMS is online. Prefix is the configurable `jk_bms_topic`
+when the BMS is online. Online means the last BLE update is newer than
+15 seconds. Prefix is the configurable `jk_bms_topic`
 (default `jk-bms`):
 
 | Topic | Payload | Retained |
@@ -177,22 +178,27 @@ the state topics above.
 
 ## Commands (subscribe)
 
-`MQTT_EVENT_CONNECTED` subscribes:
+`MQTT_EVENT_CONNECTED` subscribes only to the exact Growatt command topics:
 
-- `<growatt>/command/#`
-- `<jk_bms>/command/#`
-- `<jk_bms>/#` (captures HA `.../command` topics)
+- `<growatt>/command/polling`
+- `<growatt>/command/poll`
+- `<growatt>/command/toggle`
+- `<growatt>/command/reset`
 
-`mqtt_client_handle_command()` routes by topic substring:
+JK-BMS topics are published only. The firmware does not subscribe to `<jk>/#`.
 
-- `.../polling` with `start` / `stop`
-- `.../poll` with `now`
-- `.../toggle` with `on` / `off` (holding 0, `0x0000` / `0x0100`)
-- `.../reset` (any payload) — `esp_restart()`
+The payload must be `"<pin> <command>"`. `mqtt_client_handle_command()` matches the topic exactly:
+
+- `polling` with `start` / `stop`
+- `poll` with `now`
+- `toggle` with `on` / `off` (holding 0, `0x0000` / `0x0100`)
+- `reset` with command `reset` — `esp_restart()`
 
 ## Implementation
 
 `main/mqtt_client_app.c/.h`: `esp_mqtt_client_init`, `register_event`,
 `publish`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT 3.1.1.
+When `use_tls` is on, the client verifies the broker with the ESP certificate bundle.
+`GET /mqtt_status` returns `use_tls` so the settings checkbox can be restored.
 Auto-start on boot if persisted `mqtt_enabled` (see
 [architecture.md](architecture.md) and [persistence.md](persistence.md)).

@@ -11,23 +11,22 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [mqtt.md](mqtt.md) | MQTT replication of 192.168.8.200:1883, topics, configurable prefixes, payloads |
 | [persistence.md](persistence.md) | NVS `settings` namespace, defaults, save/load points |
 | [web-ui.md](web-ui.md) | HTTP handlers, dashboard, config endpoints |
-| [tcp-debug.md](tcp-debug.md) | TCP debug server 192.168.4.1:1234 |
+| [tcp-debug.md](tcp-debug.md) | TCP debug server on port 1234, PIN-locked commands |
 | [ota.md](ota.md) | Dual `ota_0`/`ota_1`, POST `/ota`, GET `/version` |
 | [configuration.md](configuration.md) | `config.h`, `sdkconfig.defaults`, partitions, build/flash |
 
-## Current status (2026-12-24)
+## Current status (2026-12-25)
 
-- Build: `idf.py build` — clean on 8 MB flash (`ota_0`/`ota_1` `0x180000`,
-  binary `0x12fe80`, 21% free). Fixed `nvs_open` arity, Wi-Fi SSID/password
-  array types, MQTT `snprintf` format/arg mismatches, and the H/L pair
-  argument count (BatOverCharge).
-- Live-verified baseline: `modbus_online: true`, polling input 0-44,
-  `status_text: "PV & Grid Charging + Bypass"`. Input poll extended to
-  0-97 in 45-word chunks (see [modbus.md](modbus.md)).
+- Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
+- Polling reads input 0-97 and holding 0-112. Live writes go through
+  `POST /write` behind the device PIN. See [modbus.md](modbus.md) and
+  [web-ui.md](web-ui.md).
 - MQTT: publishes `growatt/status` + `growatt/metrics` (replicating legacy
   octal-ip payload) and JK-BMS HA-style state topics under configurable
   `growatt` / `jk-bms` prefixes. See [mqtt.md](mqtt.md).
 - Persistence: `settings_load()` in `app_state_init()`, saved on
-  polling/MQTT/Wi-Fi/JK-BMS changes. See [persistence.md](persistence.md).
-- UI mockup: `ui/dashboard_design.html` (recreation in progress by UI/UX
-  subagent, approval gate, not live firmware).
+  polling/MQTT/Wi-Fi/JK-BMS/PIN changes. See [persistence.md](persistence.md).
+- Device PIN: GET stays open. Until a PIN is set, mutations return 401.
+  After that, mutations require `X-ESPGrowatt-Pin`. See [web-ui.md](web-ui.md).
+- UI mockup: `ui/dashboard_design.html` is an approval-gate mockup, not
+  live firmware. The live pages are served from `main/web_ui.c`.
