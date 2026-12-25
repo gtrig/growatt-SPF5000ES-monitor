@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h>
 
 static const char *TAG = "modbus";
 
@@ -61,12 +62,33 @@ static void format_hex(const uint8_t *data, size_t len, char *out, size_t out_si
     }
 }
 
+typedef struct {
+    TickType_t start;
+    TickType_t timeout_ticks;
+} modbus_deadline_t;
+
+static modbus_deadline_t deadline_from_ms(uint32_t ms)
+{
+    modbus_deadline_t deadline;
+    deadline.start = xTaskGetTickCount();
+    deadline.timeout_ticks = pdMS_TO_TICKS(ms);
+    if (deadline.timeout_ticks == 0) {
+        deadline.timeout_ticks = 1;
+    }
+    return deadline;
+}
+
+static bool deadline_expired(modbus_deadline_t deadline)
+{
+    return (TickType_t)(xTaskGetTickCount() - deadline.start) >= deadline.timeout_ticks;
+}
+
 /* Read exactly len bytes into buf, accumulating across partial reads.
  * Returns len on success, or the number of bytes read before timeout. */
-static int read_exact(uart_port_t port, uint8_t *buf, size_t len, TickType_t deadline)
+static int read_exact(uart_port_t port, uint8_t *buf, size_t len, modbus_deadline_t deadline)
 {
     size_t offset = 0;
-    while (offset < len && xTaskGetTickCount() < deadline) {
+    while (offset < len && !deadline_expired(deadline)) {
         int n = uart_read_bytes(port, buf + offset, len - offset, 100 / portTICK_PERIOD_MS);
         if (n > 0) {
             offset += (size_t)n;
@@ -81,10 +103,10 @@ static int read_exact(uart_port_t port, uint8_t *buf, size_t len, TickType_t dea
  * Echo detection: header[2] == 0x00 (request address high byte) -> discard
  * remaining 5 bytes of the 8-byte echo frame. Real header: header[2] == count*2. */
 static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *header, uint8_t slave_id,
-                            uint8_t function, uint16_t count, TickType_t deadline)
+                            uint8_t function, uint16_t count, modbus_deadline_t deadline)
 {
     int idx = 0;
-    while (xTaskGetTickCount() < deadline) {
+    while (!deadline_expired(deadline)) {
         uint8_t b;
         if (uart_read_bytes(port, &b, 1, 100 / portTICK_PERIOD_MS) != 1) {
             continue;
@@ -103,19 +125,20 @@ static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *
                 ESP_LOGI(TAG, "Discarding noise byte 0x%02x", b);
             }
         } else if (idx == 2) {
-            if (b == count * 2) {
+            if (header[1] == (function | 0x80)) {
+                /* Exception reply: slave, function|0x80, exception code. */
                 header[idx++] = b;
                 return 3;
-            } else if (b == 0x00) {
+            } else if (b == count * 2) {
+                header[idx++] = b;
+                return 3;
+            } else if (header[1] == function && b == 0x00) {
                 /* TX echo: discard remaining 5 bytes of 8-byte echo frame */
                 ESP_LOGI(TAG, "Discarding TX echo header: %02x %02x %02x", header[0], header[1], b);
                 uint8_t discard[5];
                 if (read_exact(port, discard, 5, deadline) != 5) {
                     return -1;
                 }
-                idx = 0;
-            } else if (b == (function | 0x80) && idx == 1) {
-                /* exception handled below */
                 idx = 0;
             } else {
                 /* Bad byte count / noise */
@@ -166,7 +189,7 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
     /* Wait for response header - byte-by-byte scan, discarding noise/echo.
      * Header is 3 bytes: slave, function, byte_count. */
     uint8_t header[3];
-    TickType_t deadline = xTaskGetTickCount() + (MODBUS_RESPONSE_TIMEOUT_MS / portTICK_PERIOD_MS);
+    modbus_deadline_t deadline = deadline_from_ms(MODBUS_RESPONSE_TIMEOUT_MS);
     int header_read = read_header_scan(client, client->port, header, client->slave_id, function, count, deadline);
     if (header_read != 3) {
         snprintf(client->last_error, sizeof(client->last_error),
@@ -200,7 +223,7 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
 
     uint8_t data[96];
     uint8_t crc_bytes[2];
-    TickType_t data_deadline = xTaskGetTickCount() + (MODBUS_RESPONSE_TIMEOUT_MS / portTICK_PERIOD_MS);
+    modbus_deadline_t data_deadline = deadline_from_ms(MODBUS_RESPONSE_TIMEOUT_MS);
     if (read_exact(client->port, data, byte_count, data_deadline) != (int)byte_count) {
         snprintf(client->last_error, sizeof(client->last_error), "Short data");
         return MB_ERR_BAD_RESPONSE;
@@ -265,7 +288,7 @@ modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t a
     }
 
     uint8_t response[8];
-    TickType_t deadline = xTaskGetTickCount() + (MODBUS_RESPONSE_TIMEOUT_MS / portTICK_PERIOD_MS);
+    modbus_deadline_t deadline = deadline_from_ms(MODBUS_RESPONSE_TIMEOUT_MS);
     if (read_exact(client->port, response, 8, deadline) != 8) {
         snprintf(client->last_error, sizeof(client->last_error), "Response timeout");
         return MB_ERR_TIMEOUT;
@@ -306,8 +329,8 @@ int modbus_raw_capture_ex(modbus_client_t *client, uint8_t slave_id, uint8_t fun
     reset_raw(client);
     uart_write_bytes(client->port, request, 8);
 
-    TickType_t deadline = xTaskGetTickCount() + (capture_ms / portTICK_PERIOD_MS);
-    while (xTaskGetTickCount() < deadline) {
+    modbus_deadline_t deadline = deadline_from_ms(capture_ms);
+    while (!deadline_expired(deadline)) {
         uint8_t b;
         if (uart_read_bytes(client->port, &b, 1, 100 / portTICK_PERIOD_MS) == 1) {
             append_raw(client, b);
