@@ -1,3 +1,5 @@
+/* Orchestration: screen switching, header, navigation, and the 400 ms refresh tick. */
+
 #include "ui.h"
 
 #include "ui_common.h"
@@ -33,6 +35,7 @@
 void show_screen(screen_id_t id);
 static void refresh_clock(void);
 
+/* Event handler: return to the home screen (clears first-boot flag). */
 void go_home(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -40,6 +43,7 @@ void go_home(lv_event_t *e)
     show_screen(SCR_HOME);
 }
 
+/* Event handler: start Wi-Fi setup scan and show the setup screen. */
 void go_setup(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -49,6 +53,7 @@ void go_setup(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: switch the setup screen to the device list. */
 void go_devices(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -56,6 +61,7 @@ void go_devices(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: back navigation — entry->setup, first-boot Wi-Fi->welcome, edit->devices, else home. */
 void go_back(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -76,6 +82,7 @@ void go_back(lv_event_t *e)
     show_screen(SCR_HOME);
 }
 
+/* Builds the shared header (back/brand, title, clock, Wi-Fi/MQTT pills, badge, settings button). */
 lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool device)
 {
     lv_obj_t *hdr = lv_obj_create(parent);
@@ -129,6 +136,7 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
     return hdr;
 }
 
+/* Event handler: select a device card and open its Overview tab. */
 void open_device(lv_event_t *e)
 {
     g_ui.selected = (int)(intptr_t)lv_event_get_user_data(e);
@@ -138,6 +146,7 @@ void open_device(lv_event_t *e)
 }
 
 
+/* Refreshes the header clock label (or shows a placeholder before 2024). */
 static void refresh_clock(void)
 {
     if (!g_ui.clock) return;
@@ -155,6 +164,7 @@ static void refresh_clock(void)
 
 /* Short codes for the view==2 home "more" line: the full model names
  * ("Solar battery utility (SBU)") wrap to 2-3 lines in the narrow card. */
+/* Rebuilds the root for the given screen and refreshes it (home/device). */
 void show_screen(screen_id_t id)
 {
     g_ui.screen = id;
@@ -169,6 +179,7 @@ void show_screen(screen_id_t id)
     if (id == SCR_DEVICE) refresh_device();
 }
 
+/* 400 ms LVGL timer: refresh clock, home/device, and Wi-Fi scan state. */
 static void on_tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
@@ -185,6 +196,7 @@ static void on_tick(lv_timer_t *timer)
 }
 
 
+/* Initialises LVGL theme, root screen, first-boot routing and refresh timers. */
 void ui_start(void)
 {
     lv_display_t *disp = lv_display_get_default();

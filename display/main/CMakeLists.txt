@@ -1,3 +1,4 @@
+# Build list: every display/main source file and its ESP-IDF dependencies.
 idf_component_register(
     SRCS
         "main.c"

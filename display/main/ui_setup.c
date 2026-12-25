@@ -1,3 +1,5 @@
+/* Setup and entry screens: welcome, Wi-Fi, broker, device list and keyboard entry. */
+
 #include "ui_setup.h"
 
 #include "ui_common.h"
@@ -16,6 +18,7 @@
 #include <time.h>
 #include "lvgl.h"
 
+/* Builds the first-boot welcome screen with a Start setup button. */
 void build_welcome(void)
 {
     make_header(g_ui.root, "ESPGrowatt", false, false);
@@ -38,6 +41,7 @@ void build_welcome(void)
 /* battery_is_charging() / battery_is_discharging() live in ui_common.c. */
 
 
+/* Maps a field_id to its human-readable label. */
 const char *field_label(field_id_t field)
 {
     switch (field) {
@@ -54,12 +58,14 @@ const char *field_label(field_id_t field)
     }
 }
 
+/* Event handler: open the entry/keyboard screen for the given field. */
 void open_field(lv_event_t *e)
 {
     g_ui.field = (field_id_t)(intptr_t)lv_event_get_user_data(e);
     show_screen(SCR_ENTRY);
 }
 
+/* Returns the storage buffer (and length) for a field's value. */
 char *field_buf(field_id_t field, size_t *len)
 {
     display_settings_t *cfg = settings_get();
@@ -76,6 +82,7 @@ char *field_buf(field_id_t field, size_t *len)
     }
 }
 
+/* Event handler: commit the keyboard entry (port as int, others as string) and return to setup. */
 void entry_done(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -94,6 +101,7 @@ void entry_done(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Builds the entry/keyboard screen for the currently selected field. */
 void build_entry(void)
 {
     make_header(g_ui.root, field_label(g_ui.field), false, false);
@@ -125,6 +133,7 @@ void build_entry(void)
     lv_obj_add_event_cb(kb, go_back, LV_EVENT_CANCEL, NULL);
 }
 
+/* Event handler: select a scanned Wi-Fi network for joining. */
 void choose_ssid(lv_event_t *e)
 {
     int index = (int)(intptr_t)lv_event_get_user_data(e);
@@ -137,6 +146,7 @@ void choose_ssid(lv_event_t *e)
     else show_screen(SCR_SETUP);
 }
 
+/* Event handler: join the selected Wi-Fi network with the entered password. */
 void join_wifi(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -155,6 +165,7 @@ void join_wifi(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: navigate between setup pages (Wi-Fi/MQTT/devices). */
 void setup_nav(lv_event_t *e)
 {
     g_ui.setup = (setup_id_t)(intptr_t)lv_event_get_user_data(e);
@@ -164,6 +175,7 @@ void setup_nav(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: re-scan for Wi-Fi networks. */
 void rescan_wifi(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -171,6 +183,7 @@ void rescan_wifi(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: save MQTT broker settings. */
 void save_broker(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -186,6 +199,7 @@ void save_broker(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: toggle TLS for the MQTT broker. */
 void toggle_tls(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -193,6 +207,7 @@ void toggle_tls(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: edit a device slot's fields. */
 void edit_slot(lv_event_t *e)
 {
     g_ui.edit_slot = (int)(intptr_t)lv_event_get_user_data(e);
@@ -204,6 +219,7 @@ void edit_slot(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Returns the first free device slot (name and growatt empty), or -1. */
 int free_slot(void)
 {
     display_settings_t *cfg = settings_get();
@@ -213,6 +229,7 @@ int free_slot(void)
     return -1;
 }
 
+/* Event handler: add a new device. */
 void add_device(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -225,6 +242,7 @@ void add_device(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: enable/disable a device. */
 void toggle_enable(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -232,6 +250,7 @@ void toggle_enable(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: save a device's settings. */
 void save_device(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -256,6 +275,7 @@ void save_device(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: delete a device. */
 void delete_device(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -272,6 +292,7 @@ void delete_device(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Creates a labelled field button in the setup list. */
 lv_obj_t *field_btn(lv_obj_t *parent, const char *caption, const char *value, field_id_t field)
 {
     lv_obj_t *wrap = lv_obj_create(parent);
@@ -288,6 +309,7 @@ lv_obj_t *field_btn(lv_obj_t *parent, const char *caption, const char *value, fi
     return btn;
 }
 
+/* Builds the setup screen for the current setup_id (Wi-Fi/MQTT/devices/edit). */
 void build_setup(void)
 {
     const char *title = g_ui.setup == SETUP_EDIT ? "Edit device" : "Settings";

@@ -1,3 +1,5 @@
+/* Pure logic (no LVGL/settings): freshness, battery state, power flow, command table. */
+
 #include "logic.h"
 
 #include <math.h>

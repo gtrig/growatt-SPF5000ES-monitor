@@ -2,10 +2,17 @@
 
 #include <stdbool.h>
 
+/* Initialises MQTT monitor state. */
 void mqtt_mon_init(void);
+/* Releases the client and resets all devices (called on settings save). */
 void mqtt_mon_apply(void);
+/* Starts the MQTT client if not already started, when Wi-Fi/host are configured. */
 void mqtt_mon_poll(void);
+/* Returns whether the MQTT client is currently connected. */
 bool mqtt_mon_connected(void);
+/* Returns the last MQTT error/status string. */
 const char *mqtt_mon_error(void);
+/* Sends a Growatt command via mqtt_mon_publish_cmd. */
 bool mqtt_mon_send(int device_index, const char *leaf, const char *command);
+/* Sends a JK-BMS command via mqtt_mon_publish_cmd. */
 bool mqtt_mon_send_jk(int device_index, const char *leaf, const char *command);

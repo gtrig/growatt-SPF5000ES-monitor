@@ -9,17 +9,28 @@
 
 /* Home screen: device cards (1/2/4 layouts), battery icon, and refresh. */
 
+/* Counts enabled devices with a Growatt prefix (shown on the home screen). */
 int home_device_count(const display_settings_t *cfg);
+/* Creates a clickable device card button (stores it in home_state.cards). */
 lv_obj_t *home_card(lv_obj_t *parent, int index, int pad);
+/* Adds a title row (device name + status badge) to a card. */
 void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font);
+/* Adds SOLAR/LOAD/BATTERY metrics, including the SOC battery icon with fill and nub. */
 void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height);
+/* Fills a home card for the 1/2/4-device layout (view 1/2/3). */
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view);
+/* Builds the home screen: header plus 1/2/4 device cards, or a no-devices placeholder. */
 void build_home(void);
+/* Maps an output_config to a short label (SBU/Solar first/Utility first/SUB). */
 const char *home_short_output_cfg(int code);
+/* Maps a charge_config to a short label (Solar first/Solar+utility/Only solar). */
 const char *home_short_charge_cfg(int code);
+/* Refreshes header pills and every home card from the live model snapshot. */
 void refresh_home(void);
 
 /* Shared header/navigation helpers used by build_home() and ui.c. */
 lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool device);
+/* Event handler: select a device card and open its Overview tab. */
 void open_device(lv_event_t *e);
+/* Event handler: switch the setup screen to the device list. */
 void go_devices(lv_event_t *e);

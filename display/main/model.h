@@ -40,19 +40,29 @@ typedef struct {
     char last_cmd[48];
 } device_live_t;
 
+/* Initialises the model mutexes, the PSRAM message queue, and resets all devices. */
 void model_init(void);
+/* Takes the model mutex (blocks until free). */
 void model_lock(void);
+/* Releases the model mutex. */
 void model_unlock(void);
 /* Returns NULL on invalid index (no silent fallback to device 0). */
 device_live_t *model_device(int index);
+/* Clears one device to its default state (status -1, no data). */
 void model_reset_device(int index);
 /* Non-blocking MQTT ingress: enqueue a raw message (callback returns
  * immediately, no model lock, no JSON parse). A worker task drains the
  * queue and parses into a temporary snapshot, taking the model lock only
  * for the final copy. */
+/* Non-blocking: copies a raw MQTT message into the queue; drops it if full or contended. */
 void model_enqueue_topic(const char *topic, int topic_len, const char *payload, int payload_len);
+/* Drains the message queue, applying each message in order. */
 void model_process_queue(void);
+/* Classifies a device as OFFLINE/STALE/FAULT/LIVE from snapshot age and status. */
 device_view_state_t model_view_state(int index, uint32_t now_ms);
+/* Maps a status code to its human-readable string. */
 const char *model_status_text(int code);
+/* Maps an output_config value to its human-readable string. */
 const char *model_output_cfg(int code);
+/* Maps a charge_config value to its human-readable string. */
 const char *model_charge_cfg(int code);

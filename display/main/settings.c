@@ -1,3 +1,5 @@
+/* NVS-backed settings storage: load, save, validate. */
+
 #include "settings.h"
 
 #include <stdio.h>
@@ -7,12 +9,14 @@
 
 static display_settings_t s_cfg;
 
+/* Loads a string key from NVS into dst (leaves dst untouched on failure). */
 static void load_str(nvs_handle_t h, const char *key, char *dst, size_t dst_len)
 {
     size_t len = dst_len;
     if (nvs_get_str(h, key, dst, &len) != ESP_OK) return;
 }
 
+/* Loads settings from NVS (with defaults) into the global config. */
 void settings_init(void)
 {
     memset(&s_cfg, 0, sizeof(s_cfg));
@@ -51,11 +55,13 @@ void settings_init(void)
     nvs_close(h);
 }
 
+/* Returns a pointer to the global settings. */
 display_settings_t *settings_get(void)
 {
     return &s_cfg;
 }
 
+/* Writes all settings to NVS and commits. */
 void settings_save(void)
 {
     nvs_handle_t h = 0;
@@ -84,6 +90,7 @@ void settings_save(void)
     nvs_close(h);
 }
 
+/* Counts enabled devices with a Growatt prefix. */
 int settings_enabled_count(void)
 {
     int n = 0;
@@ -93,6 +100,7 @@ int settings_enabled_count(void)
     return n;
 }
 
+/* Validates that enabled devices have names and unique Growatt/JK prefixes. */
 bool settings_prefixes_unique(const display_settings_t *cfg, char *err, size_t err_len)
 {
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {

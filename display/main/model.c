@@ -1,3 +1,5 @@
+/* Device model: MQTT ingestion via a non-blocking queue and snapshot state. */
+
 #include "model.h"
 
 #include <math.h>

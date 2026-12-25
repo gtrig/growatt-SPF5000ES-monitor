@@ -1,3 +1,5 @@
+/* Home screen: device cards, battery icon, and refresh. */
+
 #include "ui_home.h"
 
 #include "ui_common.h"
@@ -18,11 +20,13 @@
  * child first, so a tap on a label/container returns that child instead of
  * the button. Make every card descendant non-clickable (labels already
  * are) so taps pass through to the card. */
+/* Marks an object non-clickable so taps reach the parent card button. */
 static void make_non_clickable(lv_obj_t *obj)
 {
     lv_obj_set_clickable(obj, false);
 }
 
+/* Counts enabled devices with a Growatt prefix (shown on the home screen). */
 int home_device_count(const display_settings_t *cfg)
 {
     int shown = 0;
@@ -32,6 +36,7 @@ int home_device_count(const display_settings_t *cfg)
     return shown;
 }
 
+/* Creates a clickable device card button (stores it in home_state.cards). */
 lv_obj_t *home_card(lv_obj_t *parent, int index, int pad)
 {
     lv_obj_t *card = lv_button_create(parent);
@@ -49,6 +54,7 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad)
     return card;
 }
 
+/* Adds a title row (device name + status badge) to a card. */
 void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font)
 {
     lv_obj_t *top = lv_obj_create(card);
@@ -63,6 +69,7 @@ void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *fo
     home_state.badge[index] = label(top, "OFFLINE", &lv_font_montserrat_12, COL_BAD);
 }
 
+/* Adds SOLAR/LOAD/BATTERY metrics, including the SOC battery icon with fill and nub. */
 void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height)
 {
     lv_obj_t *metrics = lv_obj_create(card);
@@ -161,6 +168,7 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
     }
 }
 
+/* Fills a home card for the 1/2/4-device layout (view 1/2/3). */
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
 {
     if (view == 1) {
@@ -303,6 +311,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
     lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
 }
 
+/* Builds the home screen: header plus 1/2/4 device cards, or a no-devices placeholder. */
 void build_home(void)
 {
     make_header(g_ui.root, "", true, false);
@@ -357,6 +366,7 @@ void build_home(void)
     }
 }
 
+/* Maps an output_config to a short label (SBU/Solar first/Utility first/SUB). */
 const char *home_short_output_cfg(int code)
 {
     switch (code) {
@@ -368,6 +378,7 @@ const char *home_short_output_cfg(int code)
     }
 }
 
+/* Maps a charge_config to a short label (Solar first/Solar+utility/Only solar). */
 const char *home_short_charge_cfg(int code)
 {
     switch (code) {
@@ -378,6 +389,7 @@ const char *home_short_charge_cfg(int code)
     }
 }
 
+/* Refreshes header pills and every home card from the live model snapshot. */
 void refresh_home(void)
 {
     if (g_ui.wifi_pill) {

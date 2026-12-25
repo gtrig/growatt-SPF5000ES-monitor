@@ -1,3 +1,5 @@
+/* Shared LVGL helpers: time, styles, labels/buttons, and guarded text updates. */
+
 #include "ui_common.h"
 
 #include <math.h>
@@ -7,11 +9,13 @@
 #include <string.h>
 #include "esp_timer.h"
 
+/* Returns the current time in milliseconds (esp_timer). */
 uint32_t now_ms(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
+/* Applies the standard opaque, borderless, non-scrollable background style to an object. */
 void style_screen(lv_obj_t *obj)
 {
     lv_obj_set_style_bg_color(obj, lv_color_hex(COL_BG), 0);
@@ -23,6 +27,7 @@ void style_screen(lv_obj_t *obj)
     lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
 }
 
+/* Creates a transparent flex-row action bar, width 100% and height ACTION_H, items aligned end. */
 lv_obj_t *action_row(lv_obj_t *parent)
 {
     lv_obj_t *row = lv_obj_create(parent);
@@ -36,6 +41,7 @@ lv_obj_t *action_row(lv_obj_t *parent)
     return row;
 }
 
+/* Creates a label with the given text, font and colour. */
 lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *lbl = lv_label_create(parent);
@@ -45,6 +51,7 @@ lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint3
     return lbl;
 }
 
+/* Creates a button with a centred label, rounded corners and no shadow/border. */
 lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
 {
     lv_obj_t *btn = lv_button_create(parent);
@@ -57,6 +64,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
     return btn;
 }
 
+/* Returns the short display label (LIVE/STALE/FAULT/OFFLINE) for a view state. */
 const char *state_label(device_view_state_t st)
 {
     switch (st) {
@@ -67,6 +75,7 @@ const char *state_label(device_view_state_t st)
     }
 }
 
+/* Returns the colour for a view state (green LIVE, amber STALE, red otherwise). */
 uint32_t state_color(device_view_state_t st)
 {
     switch (st) {
@@ -76,12 +85,14 @@ uint32_t state_color(device_view_state_t st)
     }
 }
 
+/* Formats a wattage into buf, or '-' if the reading is invalid. */
 void fmt_watts(char *buf, size_t n, bool valid, float w)
 {
     if (!valid) snprintf(buf, n, "-");
     else snprintf(buf, n, "%d", (int)lroundf(w));
 }
 
+/* Sizes a label to the given width and font line height, truncates long text with a dot, centres it. */
 void fit_label(lv_obj_t *lbl, int width)
 {
     const lv_font_t *font = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
@@ -91,6 +102,7 @@ void fit_label(lv_obj_t *lbl, int width)
     lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
 }
 
+/* Sets label text only if it differs from the current text (avoids redraw). */
 void set_text_if(lv_obj_t *lbl, const char *text)
 {
     if (!lbl || !text) return;
@@ -99,6 +111,7 @@ void set_text_if(lv_obj_t *lbl, const char *text)
     lv_label_set_text(lbl, text);
 }
 
+/* Formats a variadic string into a label via set_text_if. */
 void set_fmt_if(lv_obj_t *lbl, const char *fmt, ...)
 {
     char buf[64];
@@ -109,6 +122,7 @@ void set_fmt_if(lv_obj_t *lbl, const char *fmt, ...)
     set_text_if(lbl, buf);
 }
 
+/* Sets border colour only when it differs from the cached colour. */
 void set_border_if(lv_obj_t *obj, uint32_t *cached, uint32_t color)
 {
     if (!obj || *cached == color) return;

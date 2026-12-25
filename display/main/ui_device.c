@@ -1,3 +1,5 @@
+/* Device detail screens: Inverter, Battery, Controls tabs, dialog and refresh. */
+
 #include "ui_device.h"
 
 #include "ui_common.h"
@@ -13,6 +15,7 @@
 #include <string.h>
 #include "lvgl.h"
 
+/* Creates a key/value row inside a panel and stores the value label pointer. */
 lv_obj_t *kv_row(lv_obj_t *parent, const char *key, lv_obj_t **value)
 {
     lv_obj_t *row = lv_obj_create(parent);
@@ -27,6 +30,7 @@ lv_obj_t *kv_row(lv_obj_t *parent, const char *key, lv_obj_t **value)
     return row;
 }
 
+/* Creates a bordered, rounded panel (optionally titled) in a parent. */
 lv_obj_t *panel(lv_obj_t *parent, const char *title)
 {
     lv_obj_t *box = lv_obj_create(parent);
@@ -44,6 +48,7 @@ lv_obj_t *panel(lv_obj_t *parent, const char *title)
 void ask_cmd(lv_event_t *e);
 void ask_bms(lv_event_t *e);
 
+/* Builds the Inverter tab (output, energy, heat, priority) or an offline placeholder. */
 void build_inverter(void)
 {
     uint32_t now = now_ms();
@@ -98,6 +103,7 @@ void build_inverter(void)
     device_state.inv_err = label(err, "None", &lv_font_montserrat_14, COL_TEXT);
 }
 
+/* Builds the Battery tab (SOC, pack, cells, MOSFETs) or a no-BMS/offline placeholder. */
 void build_battery(void)
 {
     display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
@@ -181,6 +187,7 @@ void build_battery(void)
 
 /* cmd_* helpers and the cmd_defs table live in logic.c — see logic.h. */
 
+/* Asks before sending a command: requires a PIN, then shows the confirmation dialog. */
 void ask_cmd_id(cmd_id_t cmd)
 {
     if (!settings_get()->devices[g_ui.selected].pin[0]) {
@@ -197,11 +204,13 @@ void ask_cmd_id(cmd_id_t cmd)
     show_screen(SCR_DEVICE);
 }
 
+/* Event handler: ask_cmd_id for a command from the Controls grid. */
 void ask_cmd(lv_event_t *e)
 {
     ask_cmd_id((cmd_id_t)(intptr_t)lv_event_get_user_data(e));
 }
 
+/* Event handler: toggles a BMS switch (charge/discharge/emergency), toasting if state unseen. */
 void ask_bms(lv_event_t *e)
 {
     int which = (int)(intptr_t)lv_event_get_user_data(e);
@@ -222,6 +231,7 @@ void ask_bms(lv_event_t *e)
     ask_cmd_id(cmd);
 }
 
+/* Event handler: dismiss the confirmation dialog. */
 void dialog_cancel(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -229,6 +239,7 @@ void dialog_cancel(lv_event_t *e)
     show_screen(SCR_DEVICE);
 }
 
+/* Event handler: send the pending command via MQTT (JK or Growatt) and toast the result. */
 void dialog_ok(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -241,6 +252,7 @@ void dialog_ok(lv_event_t *e)
     show_screen(SCR_DEVICE);
 }
 
+/* Builds the Controls tab (device info + 6 command buttons). */
 void build_controls(void)
 {
     lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
@@ -270,6 +282,7 @@ void build_controls(void)
     }
 }
 
+/* Event handler: switch the device tab and rebuild the device screen. */
 void select_tab(lv_event_t *e)
 {
     g_ui.tab = (tab_id_t)(intptr_t)lv_event_get_user_data(e);
@@ -277,6 +290,7 @@ void select_tab(lv_event_t *e)
     show_screen(SCR_DEVICE);
 }
 
+/* Builds the device screen: header, tab body, right sidebar tabs, toast and confirmation dialog. */
 void build_device(void)
 {
     display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
@@ -340,6 +354,7 @@ void build_device(void)
 }
 
 
+/* Refreshes the device screen from the live model snapshot (badge, tabs, flow). */
 void refresh_device(void)
 {
     uint32_t now = now_ms();

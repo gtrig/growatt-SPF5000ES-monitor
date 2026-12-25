@@ -79,15 +79,25 @@ typedef enum {
 
 /* cmd_id_t lives in logic.h (pure logic, no LVGL). */
 uint32_t now_ms(void);
+/* Applies the standard opaque, borderless, non-scrollable background style to an object. */
 void style_screen(lv_obj_t *obj);
 /* Transparent flex-row action bar: width 100%, height ACTION_H, aligned end. */
 lv_obj_t *action_row(lv_obj_t *parent);
+/* Creates a label with the given text, font and colour. */
 lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
+/* Creates a button with a centred label, rounded corners and no shadow/border. */
 lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg);
+/* Returns the short display label (LIVE/STALE/FAULT/OFFLINE) for a view state. */
 const char *state_label(device_view_state_t st);
+/* Returns the colour for a view state (green LIVE, amber STALE, red otherwise). */
 uint32_t state_color(device_view_state_t st);
+/* Formats a wattage into buf, or '-' if the reading is invalid. */
 void fmt_watts(char *buf, size_t n, bool valid, float w);
+/* Sizes a label to the given width and font line height, truncates long text with a dot, centres it. */
 void fit_label(lv_obj_t *lbl, int width);
+/* Sets label text only if it differs from the current text (avoids redraw). */
 void set_text_if(lv_obj_t *lbl, const char *text);
+/* Formats a variadic string into a label via set_text_if. */
 void set_fmt_if(lv_obj_t *lbl, const char *fmt, ...);
+/* Sets border colour only when it differs from the cached colour. */
 void set_border_if(lv_obj_t *obj, uint32_t *cached, uint32_t color);

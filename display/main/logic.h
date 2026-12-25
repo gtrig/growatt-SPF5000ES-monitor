@@ -43,16 +43,25 @@ typedef struct {
     char story[128];
 } flow_info_t;
 
+/* Returns true if JK data was seen within JK_FRESH_MS of now. */
 bool jk_fresh(const device_live_t *d, uint32_t now);
+/* Derives charging from the current sign, falling back to the MOSFET flag near zero. */
 bool battery_is_charging(const device_live_t *d);
+/* Derives discharging from the current sign, falling back to the MOSFET flag near zero. */
 bool battery_is_discharging(const device_live_t *d);
 
 /* has_bms is whether the device has a JK prefix configured (settings lookup
  * is done by the caller). jk_fresh() still decides freshness. */
+/* Computes power-flow flags and story from the device snapshot and view state. */
 flow_info_t flows_for(bool has_bms, device_view_state_t st, const device_live_t *d, uint32_t now);
 
+/* Returns whether the command targets a JK-BMS device. */
 bool cmd_uses_jk(cmd_id_t cmd);
+/* Returns whether the command is a strong/irreversible action. */
 bool cmd_is_strong(cmd_id_t cmd);
+/* Returns the MQTT leaf for the command (default "reset"). */
 const char *cmd_leaf(cmd_id_t cmd);
+/* Returns the command word for the payload (default "reset"). */
 const char *cmd_word(cmd_id_t cmd);
+/* Returns the confirmation-dialog title for the command. */
 const char *cmd_title(cmd_id_t cmd);

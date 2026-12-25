@@ -1,3 +1,5 @@
+/* Shared UI state storage; clear_ptrs() resets every pointer before a rebuild. */
+
 #include "ui_state.h"
 
 ui_global_state_t g_ui = { .last_scan = -1 };
@@ -6,6 +8,7 @@ device_state_t device_state;
 flow_state_t flow_state;
 setup_state_t setup_state;
 
+/* Resets every widget pointer and cached value (called before rebuilding a screen). */
 void clear_ptrs(void)
 {
     g_ui.wifi_pill = g_ui.mqtt_pill = g_ui.clock = NULL;

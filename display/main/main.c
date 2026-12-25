@@ -1,3 +1,5 @@
+/* Boot: settings, model, LCD/LVGL, Wi-Fi, and the net task. */
+
 #include "model.h"
 #include "mqtt_mon.h"
 #include "settings.h"

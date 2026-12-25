@@ -1,3 +1,5 @@
+/* Wi-Fi STA: connect/reconnect, scan results, SNTP synchronisation. */
+
 #include "wifi_app.h"
 #include "settings.h"
 
@@ -24,6 +26,7 @@ static wifi_ap_record_t s_records[WIFI_SCAN_MAX];
 static int s_scan_count;
 static bool s_sntp_started;
 
+/* Starts SNTP synchronisation once (sets TZ and fetches pool.ntp.org). */
 static void start_sntp(void)
 {
     if (s_sntp_started) return;
@@ -39,6 +42,7 @@ static void start_sntp(void)
     ESP_LOGI(TAG, "SNTP started");
 }
 
+/* Wi-Fi/IP event handler: connect/reconnect, handle scans, record IP and start SNTP. */
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -87,6 +91,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+/* Initialises netif, event loop, Wi-Fi STA and connects if configured. */
 void wifi_app_start(void)
 {
     s_events = xEventGroupCreate();
@@ -109,10 +114,14 @@ void wifi_app_start(void)
     ESP_ERROR_CHECK(esp_wifi_start());
 }
 
+/* Returns whether Wi-Fi STA is connected. */
 bool wifi_app_connected(void) { return s_connected; }
+/* Returns the STA IP address string. */
 const char *wifi_app_ip(void) { return s_ip; }
+/* Returns the last Wi-Fi error string. */
 const char *wifi_app_error(void) { return s_error; }
 
+/* Disconnects and connects to the given SSID/password. */
 void wifi_app_connect(const char *ssid, const char *password)
 {
     wifi_config_t sta = {0};
@@ -124,6 +133,7 @@ void wifi_app_connect(const char *ssid, const char *password)
     esp_wifi_connect();
 }
 
+/* Starts a Wi-Fi network scan. */
 void wifi_app_scan_start(void)
 {
     if (s_scanning) return;
@@ -140,8 +150,11 @@ void wifi_app_scan_start(void)
     }
 }
 
+/* Returns whether a scan is in progress. */
 bool wifi_app_scanning(void) { return s_scanning; }
+/* Returns the number of networks found in the last scan. */
 int wifi_app_scan_count(void) { return s_scan_count; }
+/* Returns the scan entry at index, or NULL if out of range. */
 const wifi_scan_item_t *wifi_app_scan_item(int index)
 {
     if (index < 0 || index >= s_scan_count) return NULL;

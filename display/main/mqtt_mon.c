@@ -1,3 +1,5 @@
+/* MQTT client: connection, subscriptions, command publishing. */
+
 #include "mqtt_mon.h"
 
 #include "model.h"

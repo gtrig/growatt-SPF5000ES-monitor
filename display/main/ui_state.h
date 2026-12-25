@@ -142,4 +142,5 @@ typedef struct {
 
 extern setup_state_t setup_state;
 
+/* Resets every widget pointer and cached value (called before rebuilding a screen). */
 void clear_ptrs(void);
