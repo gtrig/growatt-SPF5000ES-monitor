@@ -6,14 +6,14 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows inverter metrics, including consumption in watts, plus live JK-BMS pack, current, charge direction, cell, and MOSFET data. |
+| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows an inverter power-flow diagram, inverter metrics including consumption in watts, and live JK-BMS data. Battery voltage, SOC, and charge direction come from the JK-BMS. |
 | `/ping` | GET | `pong` |
 | `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.0.16", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.17", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |

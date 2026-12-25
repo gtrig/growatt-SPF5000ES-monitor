@@ -15,7 +15,10 @@ const CHARGE_CFG = ['Solar first','Solar and utility','Only solar'];
 const BATT_TYPE = ['AGM','Flooded','User-Defined','Lithium','User-Defined 2'];
 const OUTPUT_VOLT = {0:'208 V',1:'230 V',2:'240 V',3:'220 V'};
 const AC_INPUT = ['Appliance','UPS','Generator'];
-const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-batt-v','m-soc','m-batt-type','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
+const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
+const FLOW_W = 15;
+const FLOW_COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3'};
+const SOC_CIRC = 2 * Math.PI * 38;
 
 function statusText(c){ return STATUS_TEXT[c] ?? 'Unknown'; }
 function $(id){ return document.getElementById(id); }
@@ -168,16 +171,54 @@ function renderBanner(){
   }
 }
 
+function bmsOnline(){ return !!(state.jk && state.jk.online); }
+function bmsPower(){
+  const j = state.jk || {};
+  if (j.battery_power && Math.abs(j.battery_power) > 0.05) return Number(j.battery_power);
+  return Number(j.battery_voltage || 0) * Number(j.battery_current || 0);
+}
+function bmsFlowText(){
+  if (!state.jk) return 'Waiting for JK-BMS';
+  if (state.jk.enabled === false) return 'JK-BMS off';
+  if (!state.jk.online) return 'JK-BMS offline';
+  const amps = Number(state.jk.battery_current || 0);
+  if (amps > 0.2) return 'Charging';
+  if (amps < -0.2) return 'Discharging';
+  return 'Idle';
+}
+function renderBatteryCard(){
+  if (!$('m-batt-v')) return;
+  const card = $('m-batt-v').closest('.metric');
+  if (card) card.classList.toggle('is-empty', !bmsOnline());
+  const gauge = $('batt-gauge');
+  if (!bmsOnline()) {
+    setText('m-batt-v', '—');
+    setText('m-soc', '—');
+    setText('m-batt-flow', bmsFlowText());
+    setText('batt-gauge-text', '—');
+    if (gauge) gauge.style.strokeDashoffset = 263.9;
+    return;
+  }
+  const soc = Number(state.jk.soc || 0);
+  setText('m-batt-v', fmt(state.jk.battery_voltage || 0, 2));
+  setText('m-soc', state.jk.soc ?? '—');
+  setText('m-batt-flow', bmsFlowText());
+  if (gauge) gauge.style.strokeDashoffset = 263.9 * (1 - soc / 100);
+  setText('batt-gauge-text', soc + '%');
+}
+
 function renderMetrics(){
   if (!$('m-status') && !$('m-pv-v')) return;
   const mode = dataMode();
-  document.querySelectorAll('.metric').forEach(c => c.classList.toggle('is-empty', mode === 'empty' || mode === 'offline'));
+  document.querySelectorAll('#metrics .metric, .grid.metrics .metric').forEach(c => {
+    if (c.querySelector('#m-batt-v')) return;
+    c.classList.toggle('is-empty', mode === 'empty' || mode === 'offline');
+  });
+  renderBatteryCard();
   if (mode === 'empty' || mode === 'offline') {
     setText('m-status', 'No inverter data');
     if ($('m-status')) $('m-status').className = 'status-badge warn';
     setMetricEmpty();
-    setText('batt-gauge-text', '—');
-    const gauge = $('batt-gauge'); if (gauge) gauge.style.strokeDashoffset = 263.9;
     setText('metrics-note', fetchFailed ? 'The dashboard lost contact with the device.' : 'Values appear after the first successful inverter read.');
     return;
   }
@@ -197,9 +238,6 @@ function renderMetrics(){
   setText('m-cons-w', fmt(watts(9), 0));
   setText('m-cons-pct', fmt((in_[27] || 0) * 0.1, 1));
   setText('m-cons-a', fmt((in_[34] || 0) * 0.1, 1));
-  setText('m-batt-v', fmt((in_[17] || 0) * 0.01, 2));
-  setText('m-soc', in_[18] ?? '—');
-  setText('m-batt-type', BATT_TYPE[hd[39]] ?? 'Unknown');
   setText('m-grid-v', fmt((in_[20] || 0) * 0.1, 1));
   setText('m-grid-f', fmt((in_[21] || 0) * 0.01, 2));
   setText('m-ac-w', fmt(watts(13), 0));
@@ -208,10 +246,219 @@ function renderMetrics(){
   setText('m-temp-buck', fmt((in_[32] || 0) * 0.1, 1));
   setText('m-output-config', OUTPUT_CFG[hd[1]] ?? 'Unknown');
   setText('m-charge-config', CHARGE_CFG[hd[2]] ?? 'Unknown');
-  const soc = in_[18] || 0;
-  const gauge = $('batt-gauge'); if (gauge) gauge.style.strokeDashoffset = 263.9 * (1 - soc / 100);
-  setText('batt-gauge-text', soc + '%');
   setText('metrics-note', mode === 'stale' ? 'These values are from the last successful read and may be out of date.' : '');
+}
+
+function liveFlowScene(){
+  const in_ = state.input || [];
+  const mode = dataMode();
+  return {
+    mode: mode === 'live' ? 'live' : (mode === 'stale' ? 'stale' : 'offline'),
+    status: in_[0],
+    pvV: (in_[1] || 0) * 0.1,
+    pvW: watts(3),
+    gridV: (in_[20] || 0) * 0.1,
+    acChg: watts(13),
+    acIn: watts(36),
+    outV: (in_[22] || 0) * 0.1,
+    loadW: watts(9),
+    loadPct: (in_[27] || 0) * 0.1,
+    fault: in_[42] || 0
+  };
+}
+
+function flowsFor(s){
+  const empty = {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'None', batt:'Idle', doing: statusText(s.status), story:'No inverter data, so power flow is unknown.'};
+  if (s.mode === 'offline' || s.status == null) {
+    empty.doing = 'No inverter data';
+    empty.loadFrom = 'Unknown';
+    empty.batt = bmsFlowText();
+    return empty;
+  }
+  if (s.status === 3) {
+    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:bmsFlowText(), doing:'Fault — power flow stopped', story:'The inverter is in fault. Power flow is stopped.'};
+  }
+  if (s.status === 4) {
+    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:bmsFlowText(), doing:'Flash — firmware update', story:'The inverter is in flash mode. Power flow is paused.'};
+  }
+  const st = s.status;
+  const pvOn = s.pvW >= FLOW_W && [1,5,7,8,9,12].includes(st);
+  const gridCharge = s.acChg >= FLOW_W || [6,7,8,10].includes(st);
+  const bypass = [8,9,10,11].includes(st);
+  const gridSupport = st === 1 && (s.acIn >= FLOW_W || s.gridV > 50);
+  const gridOn = (gridCharge || bypass || gridSupport) && s.gridV > 50;
+  const loadOn = s.loadW >= FLOW_W || (bypass && s.outV > 50);
+  let loadFrom = 'No load';
+  if (st === 0 && !loadOn) loadFrom = 'No load (standby)';
+  else if (bypass) loadFrom = pvOn && st !== 11 ? 'Grid bypass, with solar charging' : 'Grid (bypass)';
+  else if (st === 1) loadFrom = pvOn && gridOn ? 'Solar and grid' : (pvOn ? 'Solar' : 'Grid');
+  else if (st === 2) loadFrom = 'Battery';
+  else if (st === 12) loadFrom = pvOn ? 'Solar and battery' : 'Battery';
+  else if (loadOn) loadFrom = 'Inverter';
+  let story = statusText(st) + '.';
+  if (st === 0) story = 'The inverter is in standby. Nothing is feeding a load.';
+  else if (st === 2) story = 'The battery is feeding the ' + fmt(s.loadW,0) + ' W load.';
+  else if (st === 8) story = 'Solar and grid are charging the battery, and the load is fed through bypass.';
+  else if (st === 9) story = 'Solar is charging the battery, and the grid is feeding the load through bypass.';
+  else if (st === 10) story = 'The grid is charging the battery and feeding the load through bypass.';
+  else if (st === 11) story = 'The grid is feeding the load through bypass. The battery is idle.';
+  else if (st === 1) story = 'Solar and grid are supporting the load together.';
+  else if ([5,6,7].includes(st) && !loadOn) story = 'The inverter is charging the battery. The load is idle.';
+  else if (st === 12) story = 'Solar is charging the battery while the battery helps feed the load.';
+  else if (loadOn) story = loadFrom + ' is feeding the load.';
+  if (s.mode === 'stale') story = 'Last good reading: ' + story;
+  const battFlow = bmsFlowText();
+  return {
+    pv: pvOn, grid: gridOn,
+    battToInv: battFlow === 'Discharging',
+    invToBatt: battFlow === 'Charging',
+    load: loadOn, bypass, loadFrom, batt: battFlow, doing: statusText(st), story
+  };
+}
+
+function nodeState(el, active, kind){
+  if (!el) return;
+  el.classList.toggle('idle', !active);
+  el.classList.toggle('active', !!active);
+  ['pv','gridn','battn','loadn'].forEach(k => el.classList.remove(k));
+  if (active && kind) el.classList.add(kind);
+}
+
+function setSocRing(soc, empty){
+  const ring = $('soc-ring');
+  if (!ring) return;
+  ring.style.strokeDasharray = String(SOC_CIRC);
+  ring.style.strokeDashoffset = empty ? String(SOC_CIRC) : String(SOC_CIRC * (1 - (soc || 0) / 100));
+}
+
+function renderFlow(){
+  if (!$('flow-card')) return;
+  const s = liveFlowScene();
+  const f = flowsFor(s);
+  const empty = s.mode === 'offline';
+  const hub = $('node-inv');
+  hub.classList.remove('fault','stale','offline');
+  if (s.status === 3 && !empty) hub.classList.add('fault');
+  if (s.mode === 'stale') hub.classList.add('stale');
+  if (empty) hub.classList.add('offline');
+
+  setText('flow-title', empty ? 'No inverter data' : statusText(s.status));
+  setText('flow-story', f.story);
+  const badge = $('flow-badge');
+  if (empty) { badge.className = 'status-badge warn'; badge.textContent = 'Offline'; }
+  else if (s.mode === 'stale') { badge.className = 'status-badge warn'; badge.textContent = 'Stale'; }
+  else if (s.status === 3) { badge.className = 'status-badge bad'; badge.textContent = 'Fault code ' + s.fault; }
+  else if (s.status === 4) { badge.className = 'status-badge info'; badge.textContent = 'Flash'; }
+  else { badge.className = 'status-badge ok'; badge.textContent = 'Running'; }
+
+  setText('ans-doing', f.doing);
+  setText('ans-load', f.loadFrom);
+  setText('ans-batt', bmsOnline() ? (f.batt + ' · SOC ' + (state.jk.soc ?? '—') + '%') : f.batt);
+  if ($('bypass-pill')) $('bypass-pill').classList.toggle('on', !!f.bypass && !empty);
+
+  if (empty) {
+    setText('n-pv-w', '—'); setText('n-pv-hint', 'No data');
+    setText('n-grid-w', '—'); setText('n-grid-hint', 'No data');
+    setText('n-inv', 'Waiting'); setText('n-inv-hint', 'No data');
+    setText('n-load-w', '—'); setText('n-load-hint', 'No data');
+  } else {
+    setText('n-pv-w', fmt(s.pvW,0) + ' W');
+    setText('n-pv-hint', fmt(s.pvV,1) + ' V · ' + (f.pv ? 'feeding' : (s.pvV > 20 ? 'not producing' : 'idle')));
+    setText('n-grid-w', fmt(s.acIn,0) + ' W');
+    setText('n-grid-hint', fmt(s.gridV,1) + ' V · charge ' + fmt(s.acChg,0) + ' W');
+    setText('n-inv', statusText(s.status));
+    setText('n-inv-hint', 'Out ' + fmt(s.outV,1) + ' V');
+    setText('n-load-w', fmt(s.loadW,0) + ' W');
+    setText('n-load-hint', fmt(s.loadPct,1) + '% · ' + (f.load ? f.loadFrom : 'idle'));
+  }
+
+  if (!bmsOnline()) {
+    setText('n-batt-w', '—');
+    setText('n-batt-hint', bmsFlowText());
+    setSocRing(0, true);
+  } else {
+    const soc = Number(state.jk.soc || 0);
+    const battW = Math.abs(bmsPower());
+    setText('n-batt-w', soc + '%');
+    setText('n-batt-hint', (battW >= FLOW_W ? fmt(battW,0) + ' W' : 'Idle') + ' · ' + fmt(state.jk.battery_voltage || 0, 2) + ' V · ' + f.batt);
+    setSocRing(soc, false);
+  }
+
+  nodeState($('node-solar'), f.pv, 'pv');
+  nodeState($('node-grid'), f.grid, 'gridn');
+  nodeState($('node-batt'), f.battToInv || f.invToBatt, 'battn');
+  nodeState($('node-load'), f.load, 'loadn');
+  setText('flow-note', s.mode === 'stale'
+    ? 'Last good flows stay visible, without live motion, so they are not read as current.'
+    : (empty ? 'No successful inverter read. Paths stay idle and values stay blank.' : 'Battery voltage, charge, and power come from the JK-BMS.'));
+  requestAnimationFrame(() => requestAnimationFrame(() => drawFlowPaths(f, s)));
+}
+
+function orbBox(id, map){
+  const a = $(id).getBoundingClientRect();
+  const b = map.getBoundingClientRect();
+  const r = Math.min(a.width, a.height) / 2;
+  return { x: a.left - b.left + a.width/2, y: a.top - b.top + a.height/2, r };
+}
+
+function edgeCircle(from, to){
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: from.x + dx / len * (from.r + 2), y: from.y + dy / len * (from.r + 2) };
+}
+
+function drawFlowPaths(f, s){
+  const map = $('flow-map');
+  const svg = $('flow-svg');
+  if (!map || !svg) return;
+  const w = map.clientWidth, h = map.clientHeight;
+  if (!w || !h) return;
+  svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  const solar = orbBox('orb-solar', map);
+  const grid = orbBox('orb-grid', map);
+  const inv = orbBox('orb-inv', map);
+  const batt = orbBox('orb-batt', map);
+  const load = orbBox('orb-load', map);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function path(from, to, active, color, reverse, shift){
+    const a = reverse ? to : from;
+    const b = reverse ? from : to;
+    let p1 = edgeCircle(a, b);
+    let p2 = edgeCircle(b, a);
+    if (shift) {
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      p1 = {x: p1.x + (-dy / len) * shift, y: p1.y + (dx / len) * shift};
+      p2 = {x: p2.x + (-dy / len) * shift, y: p2.y + (dx / len) * shift};
+    }
+    const d = 'M' + p1.x.toFixed(1) + ' ' + p1.y.toFixed(1) + ' L ' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1);
+    const flowing = active && s.mode === 'live';
+    let html = '<path class="track" d="' + d + '"></path>';
+    if (active) {
+      html += '<path class="glow" d="' + d + '" stroke="' + color + '"></path>';
+      html += '<path class="live' + (flowing && !reduce ? ' flowing' : '') + '" d="' + d + '" stroke="' + color + '"></path>';
+      if (flowing && !reduce && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 12) {
+        html += '<circle class="dotflow" r="4.2" fill="' + color + '" color="' + color + '" opacity="0"><animateMotion dur="1.35s" repeatCount="indefinite" path="' + d + '"></animateMotion><set attributeName="opacity" to="1" begin="0.05s"></set></circle>';
+        html += '<circle class="dotflow" r="3.2" fill="' + color + '" color="' + color + '" opacity="0"><animateMotion dur="1.35s" begin="0.45s" repeatCount="indefinite" path="' + d + '"></animateMotion><set attributeName="opacity" to=".7" begin="0.45s"></set></circle>';
+      }
+    }
+    return html;
+  }
+
+  let html = '';
+  html += path(solar, inv, f.pv, FLOW_COLOR.pv, false);
+  html += path(grid, inv, f.grid, FLOW_COLOR.grid, false);
+  if (f.invToBatt && f.battToInv) {
+    html += path(inv, batt, true, FLOW_COLOR.batt, false, -5);
+    html += path(batt, inv, true, FLOW_COLOR.batt, false, -5);
+  } else if (f.invToBatt) html += path(inv, batt, true, FLOW_COLOR.batt, false);
+  else if (f.battToInv) html += path(batt, inv, true, FLOW_COLOR.batt, false);
+  else html += path(inv, batt, false, FLOW_COLOR.batt, false);
+  html += path(inv, load, f.load, f.bypass ? FLOW_COLOR.bypass : FLOW_COLOR.load, false);
+  svg.innerHTML = html;
 }
 
 function renderControls(){
@@ -835,6 +1082,7 @@ function renderAll(){
   renderDeviceId();
   renderBanner();
   renderMetrics();
+  renderFlow();
   renderDashBms();
   renderControls();
   renderTables();
@@ -851,7 +1099,7 @@ async function pollAll(){
     const s = await fetchJson('/status.json');
     if (s) { state = Object.assign(state, s); fetchFailed = false; }
     else fetchFailed = true;
-    if ($('jk-summary-status') || $('dash-bms-status')) {
+    if ($('jk-summary-status') || $('dash-bms-status') || $('flow-card') || $('m-batt-v')) {
       const jk = await fetchJson('/jk_bms');
       if (jk) state.jk = jk;
     }
@@ -1100,3 +1348,4 @@ if ($('jk-config-form')) {
 markNav();
 pollAll();
 setInterval(pollAll, 2000);
+window.addEventListener('resize', () => { if ($('flow-card')) renderFlow(); });
