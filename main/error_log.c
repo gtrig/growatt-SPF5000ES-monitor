@@ -255,25 +255,24 @@ void error_log_note_growatt(uint16_t fault, uint16_t warn_low, uint16_t warn_hig
         snprintf(s_log.last_growatt, sizeof(s_log.last_growatt), "%s", text);
         s_log.last_growatt_seen = 1;
         if (strcmp(text, "None") != 0) append_locked("Growatt", text);
-        else save_locked();
     }
     xSemaphoreGive(s_lock);
 }
 
 void error_log_note_jk(uint32_t mask)
 {
+    /* Bit 4 is "Battery is fully charged", which is a status, not a fault. */
+    uint32_t faults = mask & ~(1u << 4);
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    bool changed = !s_log.last_jk_seen || s_log.last_jk_mask != mask;
+    bool changed = !s_log.last_jk_seen || s_log.last_jk_mask != faults;
     if (changed) {
-        s_log.last_jk_mask = mask;
+        s_log.last_jk_mask = faults;
         s_log.last_jk_seen = 1;
-        if (mask) {
+        if (faults) {
             char text[ERROR_LOG_TEXT];
-            error_format_jk(mask, text, sizeof(text));
+            error_format_jk(faults, text, sizeof(text));
             append_locked("JK-BMS", text);
-        } else {
-            save_locked();
         }
     }
     xSemaphoreGive(s_lock);
