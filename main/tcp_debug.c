@@ -22,6 +22,7 @@
 static const char *TAG = "tcp_debug";
 static int s_tcp_client_sock = -1;
 static bool s_tcp_server_ready = false;
+static bool s_tcp_authed = false;
 
 static void tcp_debug_send_line(int sock, const char *line)
 {
@@ -77,7 +78,17 @@ static void tcp_debug_send_help(int sock)
     tcp_debug_send_line(sock, "  POLLING        -> report polling enabled state\n");
     tcp_debug_send_line(sock, "  RAW            -> capture all RX bytes after one small read\n");
     tcp_debug_send_line(sock, "  RESET          -> restart ESP32\n");
+    tcp_debug_send_line(sock, "  PIN <pin>      -> unlock START/STOP/POLL/RAW/RESET\n");
     tcp_debug_send_line(sock, "  HELP           -> this list\n");
+}
+
+static bool tcp_debug_require_pin(int sock)
+{
+    if (s_tcp_authed) {
+        return true;
+    }
+    tcp_debug_send_line(sock, "PIN required\n");
+    return false;
 }
 
 static void tcp_debug_handle_command(int sock, const char *line)
@@ -88,6 +99,16 @@ static void tcp_debug_handle_command(int sock, const char *line)
 
     if (strncmp(line, "PING", 4) == 0) {
         tcp_debug_send_line(sock, "PONG\n");
+        return;
+    }
+    if (strncmp(line, "PIN ", 4) == 0) {
+        if (device_pin_matches(line + 4)) {
+            s_tcp_authed = true;
+            tcp_debug_send_line(sock, "PIN accepted\n");
+        } else {
+            s_tcp_authed = false;
+            tcp_debug_send_line(sock, "PIN rejected\n");
+        }
         return;
     }
     if (strncmp(line, "HELP", 4) == 0) {
@@ -214,7 +235,8 @@ static void tcp_debug_handle_command(int sock, const char *line)
         }
         return;
     }
-    if (strncmp(line, "POLL", 4) == 0) {
+    if (strncmp(line, "POLL", 4) == 0 && strncmp(line, "POLLING", 7) != 0) {
+        if (!tcp_debug_require_pin(sock)) return;
         polling_request_once();
         if (polling_is_enabled()) {
             tcp_debug_send_line(sock, "Poll requested\n");
@@ -224,11 +246,13 @@ static void tcp_debug_handle_command(int sock, const char *line)
         return;
     }
     if (strncmp(line, "START", 5) == 0) {
+        if (!tcp_debug_require_pin(sock)) return;
         polling_start();
         tcp_debug_send_line(sock, "Polling started\n");
         return;
     }
     if (strncmp(line, "STOP", 4) == 0) {
+        if (!tcp_debug_require_pin(sock)) return;
         polling_stop();
         tcp_debug_send_line(sock, "Polling stopped (UART idle)\n");
         return;
@@ -238,6 +262,7 @@ static void tcp_debug_handle_command(int sock, const char *line)
         return;
     }
     if (strncmp(line, "RAW", 3) == 0) {
+        if (!tcp_debug_require_pin(sock)) return;
         polling_pause();
         int count = modbus_raw_capture(&g_state->modbus, 1500);
         polling_resume();
@@ -247,6 +272,7 @@ static void tcp_debug_handle_command(int sock, const char *line)
         return;
     }
     if (strncmp(line, "RESET", 5) == 0) {
+        if (!tcp_debug_require_pin(sock)) return;
         tcp_debug_send_line(sock, "Resetting...\n");
         esp_restart();
         return;
@@ -298,6 +324,7 @@ static void tcp_debug_task(void *arg)
             struct timeval send_timeout = { .tv_sec = 0, .tv_usec = 200000 };
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
             s_tcp_client_sock = client;
+            s_tcp_authed = false;
             tcp_debug_send_line(client, "ESPGrowatt TCP debug ready.\n");
             tcp_debug_send_help(client);
 
@@ -331,6 +358,7 @@ static void tcp_debug_task(void *arg)
             ESP_LOGI(TAG, "TCP client disconnected");
             if (s_tcp_client_sock == client) {
                 s_tcp_client_sock = -1;
+                s_tcp_authed = false;
             }
             close(client);
         }
