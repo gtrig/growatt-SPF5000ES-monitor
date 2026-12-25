@@ -23,6 +23,7 @@ static const char *OUTPUT_CFG[] = {
 };
 static const char *CHARGE_CFG[] = { "Solar first", "Solar and utility", "Only solar" };
 
+/* Checks whether topic starts with prefix followed by '/' and sets *rest to the remainder. */
 static bool prefix_match(const char *topic, const char *prefix, const char **rest)
 {
     size_t n = strlen(prefix);
@@ -31,12 +32,14 @@ static bool prefix_match(const char *topic, const char *prefix, const char **res
     return true;
 }
 
+/* Returns the numeric value of key from a JSON object, or 0 if missing/non-numeric. */
 static float json_num(cJSON *root, const char *key)
 {
     cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
     return cJSON_IsNumber(item) ? (float)item->valuedouble : 0;
 }
 
+/* Parses a Growatt "metrics" JSON payload into the device state, stamping metrics_ms. */
 static void parse_metrics(device_live_t *d, const char *payload)
 {
     cJSON *root = cJSON_Parse(payload);
@@ -67,6 +70,7 @@ static void parse_metrics(device_live_t *d, const char *payload)
     cJSON_Delete(root);
 }
 
+/* Parses a Growatt "holding"/"controls" JSON payload into config fields. */
 static void parse_holding(device_live_t *d, const char *payload)
 {
     cJSON *root = cJSON_Parse(payload);
@@ -79,11 +83,13 @@ static void parse_holding(device_live_t *d, const char *payload)
     cJSON_Delete(root);
 }
 
+/* Returns true if the rest string exactly matches the wanted leaf name. */
 static bool topic_is(const char *rest, const char *want)
 {
     return strcmp(rest, want) == 0;
 }
 
+/* Parses a single JK-BMS topic/payload into the device state (SOC, voltages, cells, switches). */
 static void parse_jk(device_live_t *d, const char *rest, const char *payload)
 {
     d->jk_seen = true;
@@ -149,6 +155,7 @@ static SemaphoreHandle_t s_queue_lock;
 static int s_queue_head;
 static int s_queue_count;
 
+/* Initialises the model mutexes, the PSRAM message queue, and resets all devices. */
 void model_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
@@ -166,15 +173,19 @@ void model_init(void)
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
 }
 
+/* Takes the model mutex (blocks until free). */
 void model_lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
+/* Releases the model mutex. */
 void model_unlock(void) { xSemaphoreGive(s_lock); }
 
+/* Returns the device_live_t pointer for index, or NULL if the index is invalid. */
 device_live_t *model_device(int index)
 {
     if (index < 0 || index >= DISPLAY_MAX_DEVICES) return NULL;
     return &s_dev[index];
 }
 
+/* Clears one device to its default state (status -1, no data). */
 void model_reset_device(int index)
 {
     if (index < 0 || index >= DISPLAY_MAX_DEVICES) return;
@@ -186,6 +197,7 @@ void model_reset_device(int index)
     strncpy(s_dev[index].last_cmd, "None", sizeof(s_dev[index].last_cmd) - 1);
 }
 
+/* Non-blocking: copies a raw MQTT message into the queue; drops it if full or contended. */
 void model_enqueue_topic(const char *topic, int topic_len, const char *payload, int payload_len)
 {
     if (!topic || !payload || !s_queue || topic_len <= 0 || payload_len <= 0) return;
@@ -204,6 +216,7 @@ void model_enqueue_topic(const char *topic, int topic_len, const char *payload, 
     xSemaphoreGive(s_queue_lock);
 }
 
+/* Pops the next queued message into out; returns false if empty or contended. */
 static bool model_dequeue(model_msg_t *out)
 {
     if (!out || !s_queue || s_queue_lock == NULL) return false;
@@ -219,6 +232,7 @@ static bool model_dequeue(model_msg_t *out)
     return true;
 }
 
+/* Routes a dequeued message to its device: snapshot under lock, parse outside, publish via brief lock. */
 static void model_apply_topic(const char *topic, int topic_len, const char *payload, int payload_len)
 {
     /* Build a NUL-terminated copy for the string helpers below. Static
@@ -266,6 +280,7 @@ static void model_apply_topic(const char *topic, int topic_len, const char *payl
     }
 }
 
+/* Drains the message queue, applying each message in order. */
 void model_process_queue(void)
 {
     static model_msg_t msg;
@@ -274,6 +289,7 @@ void model_process_queue(void)
     }
 }
 
+/* Classifies a device as OFFLINE/STALE/FAULT/LIVE from snapshot age and status. */
 device_view_state_t model_view_state(int index, uint32_t now)
 {
     model_lock();
@@ -292,18 +308,21 @@ device_view_state_t model_view_state(int index, uint32_t now)
     return DEV_VIEW_LIVE;
 }
 
+/* Maps a status code to its human-readable string. */
 const char *model_status_text(int code)
 {
     if (code < 0 || code > 12) return "Unknown";
     return STATUS_TEXT[code];
 }
 
+/* Maps an output_config value to its human-readable string. */
 const char *model_output_cfg(int code)
 {
     if (code < 0 || code > 3) return "Unknown";
     return OUTPUT_CFG[code];
 }
 
+/* Maps a charge_config value to its human-readable string. */
 const char *model_charge_cfg(int code)
 {
     if (code < 0 || code > 2) return "Unknown";

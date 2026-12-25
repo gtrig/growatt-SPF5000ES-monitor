@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Returns true if JK data was seen within JK_FRESH_MS of now. */
 bool jk_fresh(const device_live_t *d, uint32_t now)
 {
     return d->jk_seen && (now - d->jk_ms) <= JK_FRESH_MS;
@@ -14,18 +15,21 @@ bool jk_fresh(const device_live_t *d, uint32_t now)
  * when the current is near zero. The flags alone can conflict (e.g.
  * a -4.1 A reading while the charge MOSFET flag is ON) and report CHG
  * while the battery is actually discharging. */
+/* Derives charging from the current sign, falling back to the MOSFET flag near zero. */
 bool battery_is_charging(const device_live_t *d)
 {
     if (fabsf(d->batt_a) > BATTERY_CURRENT_THRESHOLD_A) return d->batt_a > 0.0f;
     return d->charging;
 }
 
+/* Derives discharging from the current sign, falling back to the MOSFET flag near zero. */
 bool battery_is_discharging(const device_live_t *d)
 {
     if (fabsf(d->batt_a) > BATTERY_CURRENT_THRESHOLD_A) return d->batt_a < 0.0f;
     return d->discharging;
 }
 
+/* Computes power-flow flags and story from the device snapshot and view state. */
 flow_info_t flows_for(bool has_bms, device_view_state_t st, const device_live_t *d, uint32_t now)
 {
     flow_info_t f = {0};
@@ -107,6 +111,7 @@ static const cmd_def_t cmd_defs[] = {
     { CMD_EMG_OFF, "emergency", "off", "Turn emergency mode off?", true, false },
 };
 
+/* Looks up a command definition by id in the cmd_defs table. */
 static const cmd_def_t *cmd_def(cmd_id_t cmd)
 {
     for (size_t i = 0; i < sizeof(cmd_defs) / sizeof(cmd_defs[0]); i++) {
@@ -115,30 +120,35 @@ static const cmd_def_t *cmd_def(cmd_id_t cmd)
     return NULL;
 }
 
+/* Returns whether the command targets a JK-BMS device. */
 bool cmd_uses_jk(cmd_id_t cmd)
 {
     const cmd_def_t *def = cmd_def(cmd);
     return def && def->uses_jk;
 }
 
+/* Returns whether the command is a strong/irreversible action. */
 bool cmd_is_strong(cmd_id_t cmd)
 {
     const cmd_def_t *def = cmd_def(cmd);
     return def && def->strong;
 }
 
+/* Returns the MQTT leaf for the command (default "reset"). */
 const char *cmd_leaf(cmd_id_t cmd)
 {
     const cmd_def_t *def = cmd_def(cmd);
     return def ? def->leaf : "reset";
 }
 
+/* Returns the command word for the payload (default "reset"). */
 const char *cmd_word(cmd_id_t cmd)
 {
     const cmd_def_t *def = cmd_def(cmd);
     return def ? def->word : "reset";
 }
 
+/* Returns the confirmation-dialog title for the command. */
 const char *cmd_title(cmd_id_t cmd)
 {
     const cmd_def_t *def = cmd_def(cmd);

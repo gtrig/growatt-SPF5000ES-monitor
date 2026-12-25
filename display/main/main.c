@@ -13,6 +13,7 @@
 
 static const char *TAG = "display";
 
+/* Polls MQTT and drains the model queue every 500 ms in a separate task. */
 static void net_task(void *arg)
 {
     while (true) {
@@ -25,6 +26,7 @@ static void net_task(void *arg)
     }
 }
 
+/* Bootstraps settings, model, LCD/LVGL, Wi-Fi, and the net task. */
 void app_main(void)
 {
     esp_err_t nvs = nvs_flash_init();

@@ -22,6 +22,7 @@ static char s_payload[6144];
 static int s_topic_len;
 static int s_payload_len;
 
+/* Stops and destroys the MQTT client, clearing connection state. */
 static void release_client(void)
 {
     if (!s_client) return;
@@ -32,6 +33,7 @@ static void release_client(void)
     s_started = false;
 }
 
+/* Subscribes the client to all enabled Growatt and JK topics. */
 static void subscribe_all(esp_mqtt_client_handle_t client)
 {
     display_settings_t *cfg = settings_get();
@@ -49,6 +51,7 @@ static void subscribe_all(esp_mqtt_client_handle_t client)
     }
 }
 
+/* Enqueues a complete MQTT message (topic+payload) without parsing it. */
 static void finish_message(void)
 {
     if (s_topic_len <= 0) return;
@@ -61,6 +64,7 @@ static void finish_message(void)
     s_payload_len = 0;
 }
 
+/* MQTT event handler: accumulates fragmented DATA, handles CONNECT/DISCONNECT/ERROR. */
 static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     esp_mqtt_event_handle_t event = data;
@@ -103,6 +107,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+/* Creates and starts the MQTT client from settings (Wi-Fi/host required). */
 static void start_client(void)
 {
     display_settings_t *cfg = settings_get();
@@ -138,11 +143,13 @@ static void start_client(void)
     strncpy(s_error, "Connecting to broker", sizeof(s_error) - 1);
 }
 
+/* Initialises MQTT monitor state. */
 void mqtt_mon_init(void)
 {
     s_error[0] = '\0';
 }
 
+/* Releases the client and resets all devices (called on settings save). */
 void mqtt_mon_apply(void)
 {
     release_client();
@@ -153,6 +160,7 @@ void mqtt_mon_apply(void)
     }
 }
 
+/* Starts the MQTT client if not already started, when Wi-Fi/host are configured. */
 void mqtt_mon_poll(void)
 {
     display_settings_t *cfg = settings_get();
@@ -165,16 +173,19 @@ void mqtt_mon_poll(void)
     if (!s_started) start_client();
 }
 
+/* Returns whether the MQTT client is currently connected. */
 bool mqtt_mon_connected(void)
 {
     return s_connected;
 }
 
+/* Returns the last MQTT error/status string. */
 const char *mqtt_mon_error(void)
 {
     return s_error;
 }
 
+/* Publishes a command to a device's MQTT topic and records last_cmd. */
 static bool mqtt_mon_publish_cmd(int device_index, const char *prefix, const char *leaf, const char *command)
 {
     display_settings_t *cfg = settings_get();
@@ -196,6 +207,7 @@ static bool mqtt_mon_publish_cmd(int device_index, const char *prefix, const cha
     return true;
 }
 
+/* Sends a Growatt command via mqtt_mon_publish_cmd. */
 bool mqtt_mon_send(int device_index, const char *leaf, const char *command)
 {
     display_settings_t *cfg = settings_get();
@@ -203,6 +215,7 @@ bool mqtt_mon_send(int device_index, const char *leaf, const char *command)
     return mqtt_mon_publish_cmd(device_index, cfg->devices[device_index].growatt, leaf, command);
 }
 
+/* Sends a JK-BMS command via mqtt_mon_publish_cmd. */
 bool mqtt_mon_send_jk(int device_index, const char *leaf, const char *command)
 {
     display_settings_t *cfg = settings_get();
