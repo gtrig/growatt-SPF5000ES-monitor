@@ -17,6 +17,10 @@ static void net_task(void *arg)
 {
     while (true) {
         mqtt_mon_poll();
+        /* Drain queued MQTT messages here — parsing/calculations happen
+         * in this worker task, not in the MQTT callback, so they never
+         * contend with LVGL's model_lock() copies. */
+        model_process_queue();
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 }

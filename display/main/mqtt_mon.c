@@ -54,7 +54,9 @@ static void finish_message(void)
     if (s_topic_len <= 0) return;
     s_topic[s_topic_len] = '\0';
     s_payload[s_payload_len] = '\0';
-    model_handle_topic(s_topic, s_payload);
+    /* Enqueue only — parse in the worker task so the callback never
+     * holds the model lock or blocks the LVGL task. */
+    model_enqueue_topic(s_topic, s_topic_len, s_payload, s_payload_len);
     s_topic_len = 0;
     s_payload_len = 0;
 }

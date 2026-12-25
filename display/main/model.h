@@ -46,7 +46,12 @@ void model_unlock(void);
 /* Returns NULL on invalid index (no silent fallback to device 0). */
 device_live_t *model_device(int index);
 void model_reset_device(int index);
-void model_handle_topic(const char *topic, const char *payload);
+/* Non-blocking MQTT ingress: enqueue a raw message (callback returns
+ * immediately, no model lock, no JSON parse). A worker task drains the
+ * queue and parses into a temporary snapshot, taking the model lock only
+ * for the final copy. */
+void model_enqueue_topic(const char *topic, int topic_len, const char *payload, int payload_len);
+void model_process_queue(void);
 device_view_state_t model_view_state(int index, uint32_t now_ms);
 const char *model_status_text(int code);
 const char *model_output_cfg(int code);

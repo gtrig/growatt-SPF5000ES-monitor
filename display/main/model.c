@@ -127,9 +127,33 @@ static void parse_jk(device_live_t *d, const char *rest, const char *payload)
     }
 }
 
+/* --- Message queue (non-blocking ingress) ------------------------------ */
+/* The MQTT event callback runs in the esp_mqtt_client task. It must never
+ * take the model lock or parse JSON — that would stall the LVGL task
+ * (which copies snapshots under the same lock) and glitch the screen on
+ * every poll. Instead, the callback appends the raw message here and
+ * returns; a worker task drains the queue and does the parsing. */
+
+#define MODEL_QUEUE_DEPTH 8
+
+typedef struct {
+    char topic[160];
+    char payload[6144];
+    int topic_len;
+    int payload_len;
+} model_msg_t;
+
+static model_msg_t s_queue[MODEL_QUEUE_DEPTH];
+static SemaphoreHandle_t s_queue_lock;
+static int s_queue_head;
+static int s_queue_count;
+
 void model_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
+    s_queue_lock = xSemaphoreCreateMutex();
+    s_queue_head = 0;
+    s_queue_count = 0;
     memset(s_dev, 0, sizeof(s_dev));
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
 }
@@ -154,28 +178,90 @@ void model_reset_device(int index)
     strncpy(s_dev[index].last_cmd, "None", sizeof(s_dev[index].last_cmd) - 1);
 }
 
-void model_handle_topic(const char *topic, const char *payload)
+void model_enqueue_topic(const char *topic, int topic_len, const char *payload, int payload_len)
 {
+    if (!topic || !payload || topic_len <= 0 || payload_len <= 0) return;
+    if (s_queue_lock == NULL) return;
+    xSemaphoreTake(s_queue_lock, 0);
+    if (s_queue_count >= MODEL_QUEUE_DEPTH) {
+        xSemaphoreGive(s_queue_lock);
+        return; /* full: drop new message, keep callback non-blocking */
+    }
+    int tail = (s_queue_head + s_queue_count) % MODEL_QUEUE_DEPTH;
+    memcpy(s_queue[tail].topic, topic, (size_t)topic_len < sizeof(s_queue[tail].topic) ? (size_t)topic_len : sizeof(s_queue[tail].topic) - 1);
+    s_queue[tail].topic_len = topic_len;
+    memcpy(s_queue[tail].payload, payload, (size_t)payload_len < sizeof(s_queue[tail].payload) ? (size_t)payload_len : sizeof(s_queue[tail].payload) - 1);
+    s_queue[tail].payload_len = payload_len;
+    s_queue_count++;
+    xSemaphoreGive(s_queue_lock);
+}
+
+static bool model_dequeue(model_msg_t *out)
+{
+    if (!out || s_queue_lock == NULL) return false;
+    xSemaphoreTake(s_queue_lock, 0);
+    if (s_queue_count == 0) {
+        xSemaphoreGive(s_queue_lock);
+        return false;
+    }
+    *out = s_queue[s_queue_head];
+    s_queue_head = (s_queue_head + 1) % MODEL_QUEUE_DEPTH;
+    s_queue_count--;
+    xSemaphoreGive(s_queue_lock);
+    return true;
+}
+
+static void model_apply_topic(const char *topic, int topic_len, const char *payload, int payload_len)
+{
+    /* Build a NUL-terminated copy for the string helpers below. */
+    char topic_buf[160];
+    char payload_buf[6144];
+    if (topic_len >= (int)sizeof(topic_buf) || payload_len >= (int)sizeof(payload_buf)) return;
+    memcpy(topic_buf, topic, (size_t)topic_len);
+    topic_buf[topic_len] = '\0';
+    memcpy(payload_buf, payload, (size_t)payload_len);
+    payload_buf[payload_len] = '\0';
+
     display_settings_t *cfg = settings_get();
-    model_lock();
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         if (!cfg->devices[i].enabled) continue;
         const char *rest = NULL;
-        if (cfg->devices[i].growatt[0] && prefix_match(topic, cfg->devices[i].growatt, &rest)) {
-            if (topic_is(rest, "status")) strncpy(s_dev[i].mqtt_status, payload, sizeof(s_dev[i].mqtt_status) - 1);
-            else if (topic_is(rest, "metrics")) parse_metrics(&s_dev[i], payload);
-            else if (topic_is(rest, "errors")) strncpy(s_dev[i].errors, payload, sizeof(s_dev[i].errors) - 1);
-            else if (topic_is(rest, "holding") || topic_is(rest, "controls")) parse_holding(&s_dev[i], payload);
+        if (cfg->devices[i].growatt[0] && prefix_match(topic_buf, cfg->devices[i].growatt, &rest)) {
+            /* Snapshot under lock, parse outside the lock, publish in a
+             * second brief lock — LVGL readers never wait on parsing. */
+            device_live_t temp;
+            model_lock();
+            temp = s_dev[i];
+            model_unlock();
+            if (topic_is(rest, "status")) strncpy(temp.mqtt_status, payload_buf, sizeof(temp.mqtt_status) - 1);
+            else if (topic_is(rest, "metrics")) parse_metrics(&temp, payload_buf);
+            else if (topic_is(rest, "errors")) strncpy(temp.errors, payload_buf, sizeof(temp.errors) - 1);
+            else if (topic_is(rest, "holding") || topic_is(rest, "controls")) parse_holding(&temp, payload_buf);
+            model_lock();
+            s_dev[i] = temp;
             model_unlock();
             return;
         }
-        if (cfg->devices[i].jk[0] && prefix_match(topic, cfg->devices[i].jk, &rest)) {
-            parse_jk(&s_dev[i], rest, payload);
+        if (cfg->devices[i].jk[0] && prefix_match(topic_buf, cfg->devices[i].jk, &rest)) {
+            device_live_t temp;
+            model_lock();
+            temp = s_dev[i];
+            model_unlock();
+            parse_jk(&temp, rest, payload_buf);
+            model_lock();
+            s_dev[i] = temp;
             model_unlock();
             return;
         }
     }
-    model_unlock();
+}
+
+void model_process_queue(void)
+{
+    model_msg_t msg;
+    while (model_dequeue(&msg)) {
+        model_apply_topic(msg.topic, msg.topic_len, msg.payload, msg.payload_len);
+    }
 }
 
 device_view_state_t model_view_state(int index, uint32_t now)
