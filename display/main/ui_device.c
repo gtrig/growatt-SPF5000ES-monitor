@@ -294,7 +294,7 @@ void build_device(void)
     lv_obj_t *tabs = lv_obj_create(g_ui.root);
     style_screen(tabs);
     lv_obj_set_size(tabs, SIDEBAR_W, BODY_H);
-    lv_obj_set_pos(tabs, SIDEBAR_W, HEADER_H);
+    lv_obj_set_pos(tabs, SCREEN_W - SIDEBAR_W, HEADER_H); /* Right edge, next to the body. */
     lv_obj_set_style_bg_color(tabs, lv_color_hex(COL_BG2), 0);
     lv_obj_set_style_border_side(tabs, LV_BORDER_SIDE_LEFT, 0);
     lv_obj_set_style_border_width(tabs, 1, 0);
