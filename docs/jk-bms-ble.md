@@ -58,6 +58,10 @@ accepted for software 11 and newer.
   MOSFETs, cell voltages, grouped settings and controls, supported
   command mask, voltage/current/temperature limits, nominal capacity,
   last_update_ms. The dashboard reads this JSON for the BMS section.
+  The dashboard and JK-BMS page decode the `errors` mask into JK02 names
+  and still show the hex value. MQTT publishes the same names on
+  `<jk>/sensor/jk-bms_errors/state`, or `None` when the mask is 0.
+  A change to a non-zero mask is appended to the device error log.
 - `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register and
   requests the settings frame again. The `/jk-bms` page edits those values.
 

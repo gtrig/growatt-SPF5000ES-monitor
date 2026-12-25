@@ -18,6 +18,7 @@
 #include "jk_bms_ble.h"
 #include "settings.h"
 #include "wifi_scan.h"
+#include "error_log.h"
 
 extern const uint8_t app_css_start[] asm("_binary_app_css_start");
 extern const uint8_t app_css_end[] asm("_binary_app_css_end");
@@ -101,14 +102,19 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric metric-batt"><div class="label">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
 <div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
 <div class="card metric metric-temp"><div class="label">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · charge <span id="dash-bms-charge">—</span> · discharge <span id="dash-bms-discharge">—</span></div></div>
-<div class="card metric"><div class="label">BMS errors</div><div class="value"><span id="dash-bms-errors">—</span></div><div class="sub">Updated <span id="dash-bms-age">—</span></div></div>
+<div class="card metric"><div class="label">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span> · Updated <span id="dash-bms-age">—</span></div></div>
+</div>
+<div class="card" style="margin-top:16px">
+<h2>Error log</h2>
+<p class="muted small">Last 5 inverter and JK-BMS errors kept on the device. Device time <span id="device-time">—</span>.</p>
+<ul class="error-log" id="error-log"><li class="muted">No errors recorded.</li></ul>
 </div>
 <div class="card" style="margin-top:16px">
 <div class="label muted">Cell voltages</div>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -163,7 +169,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -285,7 +291,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -341,7 +347,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -411,7 +417,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -479,6 +485,9 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <dt>MOS temperature</dt><dd id="jk-summary-mos">—</dd>
 <dt>Errors</dt><dd id="jk-summary-errors">—</dd>
 </dl>
+<h2>Error log</h2>
+<p class="muted small">Last 5 inverter and JK-BMS errors kept on the device. Device time <span id="device-time">—</span>.</p>
+<ul class="error-log" id="error-log"><li class="muted">No errors recorded.</li></ul>
 <h2>Configuration</h2>
 <p class="muted">Settings are grouped by function and written to the connected JK-BMS. Controls that this BMS does not support stay hidden.</p>
 <form class="stack" id="jk-config-form">
@@ -600,7 +609,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -666,10 +675,15 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <p id="reboot-status" class="muted"></p>
 </div>
 <div class="card">
+<h2>Error log</h2>
+<p class="muted small">Last 5 inverter and JK-BMS errors kept on the device. Device time <span id="device-time">—</span>.</p>
+<ul class="error-log" id="error-log"><li class="muted">No errors recorded.</li></ul>
+</div>
+<div class="card">
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.17</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.19</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -833,8 +847,26 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         json_escape(log_json, sizeof(log_json), g_state->log_lines[idx]);
         off = json_append(json, json_size, off, "%s\"%s\"", i ? "," : "", log_json);
     }
-    off = json_append(json, json_size, off, "]}");
+    off = json_append(json, json_size, off, "]");
     app_state_give_lock();
+    error_log_entry_t errors[ERROR_LOG_SIZE];
+    int error_count = error_log_copy(errors, ERROR_LOG_SIZE);
+    char device_time[32];
+    error_clock_now(device_time, sizeof(device_time));
+    off = json_append(json, json_size, off, ",\"device_time\":\"%s\",\"time_synced\":%s,\"error_log\":[",
+                      device_time, error_clock_synced() ? "true" : "false");
+    for (int i = 0; i < error_count; i++) {
+        char source[32];
+        char text[ERROR_LOG_TEXT * 2];
+        char when[48];
+        json_escape(source, sizeof(source), errors[i].source);
+        json_escape(text, sizeof(text), errors[i].text);
+        json_escape(when, sizeof(when), errors[i].when);
+        off = json_append(json, json_size, off,
+                          "%s{\"when\":\"%s\",\"epoch\":%lu,\"source\":\"%s\",\"text\":\"%s\"}",
+                          i ? "," : "", when, (unsigned long)errors[i].epoch, source, text);
+    }
+    off = json_append(json, json_size, off, "]}");
     if (off >= json_size) {
         json[json_size - 1] = '\0';
     }

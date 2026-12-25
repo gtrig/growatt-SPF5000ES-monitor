@@ -17,6 +17,7 @@
 #include "jk_bms_ble.h"
 #include "mqtt_client_app.h"
 #include "wifi_scan.h"
+#include "error_log.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include <stdio.h>
@@ -149,6 +150,7 @@ void poll_once(void)
         g_state->growatt.poll_count++;
         g_state->growatt.last_error[0] = '\0';
         app_state_give_lock();
+        error_log_note_growatt(input_buf[40], input_buf[41], input_buf[42]);
         app_state_log("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
                       growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
     } else {
@@ -422,6 +424,8 @@ void app_main(void)
         }
     }
     app_state_init();
+    error_log_init();
+    error_clock_start();
 
     /* CRC self-test */
     uint8_t test_req[] = {0x01, 0x03, 0x00, 0x00, 0x00, 0x01};

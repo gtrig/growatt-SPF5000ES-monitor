@@ -6,7 +6,7 @@ let wifiOpenNetwork = false;
 let wifiScanKey = '';
 let mqttLogHold = false;
 
-const NAMES = {0:'System Status',1:'PV1 voltage',2:'PV2 voltage',3:'PV1 power high',4:'PV1 power low',5:'PV2 power high',6:'PV2 power low',7:'PV1 current',8:'PV2 current',9:'Load power high',10:'Load power low',11:'Output VA high',12:'Output VA low',13:'AC charge power high',14:'AC charge power low',17:'Battery voltage',18:'Battery SOC',20:'Grid voltage',21:'Grid frequency',22:'Output voltage',23:'Output frequency',24:'Output DC voltage',25:'Inverter temperature',26:'DC-DC temperature',27:'Load percent',30:'Runtime high',31:'Runtime low',32:'Buck1 temperature',34:'AC output current',35:'Inverter current',36:'AC input power high',37:'AC input power low',40:'Fault bit',41:'Warning bit',42:'Fault value',43:'Warning value',44:'Constant power OK',48:'PV today high',49:'PV today low',50:'PV total high',51:'PV total low',68:'AC charge current',77:'Battery power high',78:'Battery power low',81:'MPPT fan',82:'Inverter fan'};
+const NAMES = {0:'System Status',1:'PV1 voltage',2:'PV2 voltage',3:'PV1 power high',4:'PV1 power low',5:'PV2 power high',6:'PV2 power low',7:'PV1 current',8:'PV2 current',9:'Load power high',10:'Load power low',11:'Output VA high',12:'Output VA low',13:'AC charge power high',14:'AC charge power low',17:'Battery voltage',18:'Battery SOC',20:'Grid voltage',21:'Grid frequency',22:'Output voltage',23:'Output frequency',24:'Output DC voltage',25:'Inverter temperature',26:'DC-DC temperature',27:'Load percent',30:'Runtime high',31:'Runtime low',32:'Buck1 temperature',34:'AC output current',35:'Inverter current',36:'AC input power high',37:'AC input power low',40:'Fault code',41:'Warning bit',42:'Warning bit high',43:'Warning value',44:'DTC',48:'PV today high',49:'PV today low',50:'PV total high',51:'PV total low',68:'AC charge current',77:'Battery power high',78:'Battery power low',81:'MPPT fan',82:'Inverter fan'};
 const UNITS = {1:'V',2:'V',7:'A',8:'A',17:'V',18:'%',20:'V',21:'Hz',22:'V',23:'Hz',24:'V',25:'°C',26:'°C',27:'%',32:'°C',34:'A',35:'A',68:'A'};
 const HOLD_NAMES = {0:'AC output',1:'Output source priority',2:'Charger source priority',3:'AC output start hour',4:'AC output end hour',5:'Utility charging start hour',6:'Utility charging end hour',7:'PV input mode',8:'AC input voltage range',15:'LCD language',18:'Output voltage',19:'Output frequency',20:'Auto restart when overload occurs',21:'Auto restart when over temperature occurs',22:'Alarm control',30:'Address setting',34:'Maximum charging current',35:'C.V. charging voltage',36:'Floating charging voltage',37:'Back to utility source',38:'Maximum utility charging current',39:'Battery type',43:'DTC',45:'Year',46:'Month',47:'Date',48:'Hour',49:'Minute',50:'Second',72:'Weekday',81:'Number of series batteries',82:'Low DC cut-off',95:'Back to battery mode',96:'Overload bypass',97:'Power saving mode',104:'Backlight control',106:'Communication protocol',107:'Beeps while primary source is interrupted',108:'Battery equalization',109:'Battery equalization voltage',110:'Battery equalized time',111:'Battery equalized timeout',112:'Equalization interval'};
 const STATUS_TEXT = ['Standby','PV & Grid Supporting Loads','Battery Discharging','Fault','Flash','PV Charging','Grid Charging','PV & Grid Charging','PV & Grid Charging + Bypass','PV Charging + Bypass','Grid Charging + Bypass','Bypass','PV Charging + Discharge'];
@@ -16,11 +16,42 @@ const BATT_TYPE = ['AGM','Flooded','User-Defined','Lithium','User-Defined 2'];
 const OUTPUT_VOLT = {0:'208 V',1:'230 V',2:'240 V',3:'220 V'};
 const AC_INPUT = ['Appliance','UPS','Generator'];
 const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
+const JK_ERROR_NAMES = ['Wire resistance','MOSFET overtemperature','Cell count is not equal to settings','Current sensor anomaly','Battery is fully charged','Battery pack overvoltage','Charge overcurrent','Charge short circuit','Charge overtemperature','Charge undertemperature','Coprocessor communication error','Cell undervoltage','Battery pack undervoltage','Discharge overcurrent','Discharge short circuit','Discharge overtemperature','Charging MOSFET abnormal','Discharging MOSFET abnormal','GPS disconnected','Modify password in time','Discharge on failed','Battery overtemperature','Temperature sensor anomaly','PL module anomaly','SCP release failed','Discharge OCP II','Discharge OCP III','Discharge undertemperature alarm','GPS remote lock'];
+const GROWATT_FAULTS = {1:'Fan is locked',2:'Over temperature',3:'Battery voltage is too high',4:'Battery voltage is too low',5:'Output short circuited',6:'Output voltage is too high',7:'Overload time out',8:'Bus voltage is too high',9:'Bus soft start failed',51:'Over current or surge',52:'Bus voltage is too low',53:'Inverter soft start failed',55:'Over DC voltage in AC output',56:'Battery connection is open',57:'Current sensor failed',58:'Output voltage is too low',60:'Negative power fault',61:'PV voltage is too high',62:'Internal communication error',80:'CAN fault',81:'Host loss'};
+const GROWATT_WARN_LOW = ['Fan is locked','Battery is over-charged','Low battery','Overload','Output power derating','Solar charger stops due to low battery','Solar charger stops due to high PV voltage','Solar charger stops due to overload','Parallel input utility grid different','Parallel input phase error','Parallel output phase loss','Over temperature','Buck over current','Battery disconnect','BMS communication error','PV power insufficient'];
+const GROWATT_WARN_HIGH = ['Parallel forbidden without battery','Parallel version different','','Parallel inverters capacity different','Host loss','BMS cell over voltage','BMS total over voltage','BMS discharge over-current','BMS charge over-current','BMS over-temperature','Battery voltage consistent'];
 const FLOW_W = 15;
 const FLOW_COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3'};
 const SOC_CIRC = 2 * Math.PI * 38;
 
 function statusText(c){ return STATUS_TEXT[c] ?? 'Unknown'; }
+function hex32(v){ return '0x' + (Number(v || 0) >>> 0).toString(16).toUpperCase().padStart(8, '0'); }
+function bitNames(mask, names){
+  const value = Number(mask || 0) >>> 0;
+  if (!value) return 'None';
+  const parts = [];
+  for (let bit = 0; bit < 32; bit++) {
+    if ((value & (1 << bit)) === 0) continue;
+    parts.push(names[bit] || ('Bit ' + bit));
+  }
+  return parts.join(', ');
+}
+function jkErrorText(mask){ return bitNames(mask, JK_ERROR_NAMES); }
+function growattFaultText(code){
+  const n = Number(code || 0);
+  if (!n) return 'None';
+  return (GROWATT_FAULTS[n] || 'Unknown fault') + ' (' + String(n).padStart(2, '0') + ')';
+}
+function growattWarningText(low, high){
+  const names = [];
+  const lo = Number(low || 0) & 0xFFFF;
+  const hi = Number(high || 0) & 0xFFFF;
+  for (let bit = 0; bit < 16; bit++) {
+    if (lo & (1 << bit)) names.push(GROWATT_WARN_LOW[bit] || ('Warning bit ' + bit));
+    if (hi & (1 << bit)) names.push(GROWATT_WARN_HIGH[bit] || ('Warning bit high ' + bit));
+  }
+  return names.length ? names.join(', ') : 'None';
+}
 function $(id){ return document.getElementById(id); }
 function setText(id, val){ const e = $(id); if (e) e.textContent = val; }
 function setHtml(id, val){ const e = $(id); if (e) e.innerHTML = val; }
@@ -95,6 +126,10 @@ function decodeValue(i, v, holding){
     return String(v);
   }
   if (i === 0) return statusText(v);
+  if (i === 40) return v ? growattFaultText(v) : 'None';
+  if (i === 41) return growattWarningText(v, 0);
+  if (i === 42) return growattWarningText(0, v);
+  if (i === 44) return String(v);
   if (i === 1 || i === 2 || i === 20 || i === 22 || i === 24) return fmt(v * 0.1, 1) + ' V';
   if (i === 17) return fmt(v * 0.01, 2) + ' V';
   if (i === 7 || i === 8 || i === 34 || i === 35 || i === 68) return fmt(v * 0.1, 1) + ' A';
@@ -224,10 +259,14 @@ function renderMetrics(){
   }
   const in_ = state.input || [];
   const hd = state.holding || [];
-  const fault = in_[0] === 3;
+  const faultCode = Number(in_[40] || 0);
+  const fault = in_[0] === 3 || faultCode !== 0;
+  const warnings = growattWarningText(in_[41], in_[42]);
   setText('m-status', statusText(in_[0]));
-  if ($('m-status')) $('m-status').className = 'status-badge ' + (fault ? 'bad' : 'ok');
-  setText('m-status-code', fault ? ('Fault code ' + (in_[42] ?? '—')) : (in_[41] ? 'Warning present' : 'Running'));
+  if ($('m-status')) $('m-status').className = 'status-badge ' + (fault ? 'bad' : (warnings !== 'None' ? 'warn' : 'ok'));
+  if (fault) setText('m-status-code', growattFaultText(faultCode) + (warnings !== 'None' ? ' · ' + warnings : ''));
+  else if (warnings !== 'None') setText('m-status-code', warnings);
+  else setText('m-status-code', in_[41] ? 'Warning present' : 'Running');
   setText('m-pv-v', fmt((in_[1] || 0) * 0.1, 1));
   setText('m-pv-w', fmt(watts(3), 0));
   setText('m-pv-a', fmt((in_[7] || 0) * 0.1, 1));
@@ -263,7 +302,9 @@ function liveFlowScene(){
     outV: (in_[22] || 0) * 0.1,
     loadW: watts(9),
     loadPct: (in_[27] || 0) * 0.1,
-    fault: in_[42] || 0
+    fault: in_[40] || 0,
+    warnLow: in_[41] || 0,
+    warnHigh: in_[42] || 0
   };
 }
 
@@ -347,8 +388,13 @@ function renderFlow(){
   const badge = $('flow-badge');
   if (empty) { badge.className = 'status-badge warn'; badge.textContent = 'Offline'; }
   else if (s.mode === 'stale') { badge.className = 'status-badge warn'; badge.textContent = 'Stale'; }
-  else if (s.status === 3) { badge.className = 'status-badge bad'; badge.textContent = 'Fault code ' + s.fault; }
+  else if (s.status === 3 || s.fault) {
+    const warnings = growattWarningText(s.warnLow, s.warnHigh);
+    badge.className = 'status-badge bad';
+    badge.textContent = (s.fault ? growattFaultText(s.fault) : 'Fault') + (warnings !== 'None' ? ' · ' + warnings : '');
+  }
   else if (s.status === 4) { badge.className = 'status-badge info'; badge.textContent = 'Flash'; }
+  else if (growattWarningText(s.warnLow, s.warnHigh) !== 'None') { badge.className = 'status-badge warn'; badge.textContent = growattWarningText(s.warnLow, s.warnHigh); }
   else { badge.className = 'status-badge ok'; badge.textContent = 'Running'; }
 
   setText('ans-doing', f.doing);
@@ -781,7 +827,7 @@ function renderDashBms(){
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
   const grid = $('dash-bms-cell-grid');
   if (!j.online) {
-    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
     if ($('dash-bms-flow')) $('dash-bms-flow').className = 'status-badge';
     setText('dash-bms-note', j.enabled === false ? 'JK-BMS monitoring is off. Connect a battery on the JK-BMS page.' : 'The JK-BMS is not sending live data.');
     if (grid) grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
@@ -824,7 +870,8 @@ function renderDashBms(){
   setText('dash-bms-mos', Number(j.mos_temp || 0).toFixed(1));
   setText('dash-bms-charge', j.charge_mosfet ? 'on' : 'off');
   setText('dash-bms-discharge', j.discharge_mosfet ? 'on' : 'off');
-  setText('dash-bms-errors', '0x' + Number(j.errors || 0).toString(16).padStart(8, '0'));
+  setText('dash-bms-errors', jkErrorText(j.errors));
+  setText('dash-bms-errors-hex', hex32(j.errors));
   setText('dash-bms-age', ageText(j.last_update_ms));
   setText('dash-bms-note', '');
   if (grid) {
@@ -848,7 +895,7 @@ function renderJk(){
   setText('jk-summary-power', j.online ? `${(j.battery_voltage || 0).toFixed(2)} V · ${(j.battery_current || 0).toFixed(2)} A` : '—');
   setText('jk-summary-avg', j.online ? `${(j.avg_cell_voltage || 0).toFixed(3)} V / Δ ${(j.delta_cell_voltage || 0).toFixed(3)} V` : '—');
   setText('jk-summary-mos', j.online ? ((j.mos_temp || 0).toFixed(1) + ' °C') : '—');
-  setText('jk-summary-errors', j.online ? ('0x' + Number(j.errors || 0).toString(16).padStart(8, '0')) : '—');
+  setText('jk-summary-errors', j.online ? (jkErrorText(j.errors) + ' · ' + hex32(j.errors)) : '—');
   const cells = (j.cell_voltages || []).map((v, i) => ({voltage:v, resistance:(j.cell_resistances || [])[i] || 0}));
   const tbody = $('jk-cells');
   if (tbody) {
@@ -1070,6 +1117,18 @@ function renderWifi(){
   }
 }
 
+function renderErrorLog(){
+  const list = $('error-log');
+  if (!list) return;
+  setText('device-time', state.device_time || '—');
+  const rows = state.error_log || [];
+  if (!rows.length) {
+    list.innerHTML = '<li class="muted">No errors recorded.</li>';
+    return;
+  }
+  list.innerHTML = rows.map(row => `<li><span class="when">${esc(row.when || 'Clock not set')} · ${esc(row.source || '')}</span>${esc(row.text || '')}</li>`).join('');
+}
+
 function renderDiag(){
   if (!$('diag-req')) return;
   setText('diag-error', plainError(state.last_error) || 'None');
@@ -1084,6 +1143,7 @@ function renderAll(){
   renderMetrics();
   renderFlow();
   renderDashBms();
+  renderErrorLog();
   renderControls();
   renderTables();
   renderJk();

@@ -30,6 +30,11 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .banner .error{flex:1 1 100%;color:var(--bad);font-size:.9rem}
 .metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .metric .value{font-size:2rem;font-weight:700} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted)}
+.metric .value.error-text{font-size:1.15rem;line-height:1.35;overflow-wrap:anywhere}
+.kv dd{overflow-wrap:anywhere}
+.error-log{margin:8px 0 0;padding-left:1.2em;list-style:disc}
+.error-log li{margin:0 0 8px;overflow-wrap:anywhere}
+.error-log .when{display:block;color:var(--muted);font-size:.85rem}
 .metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
 .metric.is-empty .value{color:var(--muted);font-size:1.35rem}
 .bms-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px}

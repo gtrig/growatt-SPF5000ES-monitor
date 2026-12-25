@@ -2,6 +2,8 @@
 
 Settings survive reboot / power loss via NVS.
 
+The error log is stored separately in NVS namespace `errlog`, key `log`. It keeps the last 5 Growatt and JK-BMS errors with timestamps, and the last observed error text so a reboot does not record the same active error again. A new entry is written only when the active error set changes to a non-empty value. The clock is set from `pool.ntp.org` and shown in Greece local time.
+
 ## Namespace
 
 `settings` (NVS namespace `settings`), opened with

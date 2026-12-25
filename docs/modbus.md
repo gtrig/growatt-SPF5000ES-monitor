@@ -75,10 +75,10 @@ still gates only the `/toggle` helper.
 | 35 | Inverter current | 0.1 A |
 | 36 | AC input power high | 0.1 W |
 | 37 | AC input power low | 0.1 W |
-| 40 | Fault bit | 1 |
-| 41 | Warning bit | 1 |
-| 42 | Fault value | 1 |
-| 43 | Warning value | 1 |
+| 40 | Fault code. 0 means no fault. Names follow the SPF 3500/5000 ES manual | 1 |
+| 41 | Warning bit, low word. Each set bit is a warning | 1 |
+| 42 | Warning bit high. Each set bit is a warning, including BMS warnings | 1 |
+| 43 | Warning value. The protocol gives no decode | 1 |
 | 44 | DTC | 1 |
 | 47 | Constant power OK flag | 1 |
 

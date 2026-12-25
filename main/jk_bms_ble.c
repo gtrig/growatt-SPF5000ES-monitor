@@ -1,6 +1,7 @@
 #include "jk_bms_ble.h"
 #include "state.h"
 #include "settings.h"
+#include "error_log.h"
 #include "esp_log.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -122,6 +123,7 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
     bms.battery_power = bms.battery_voltage * bms.battery_current;
     if (len > 169) {
         bms.errors_bitmask = (int32_t)(f[166] | ((uint32_t)f[167] << 8) | ((uint32_t)f[168] << 16) | ((uint32_t)f[169] << 24));
+        error_log_note_jk((uint32_t)bms.errors_bitmask);
     }
     if (len > 172) bms.balancing_action = f[172];
     if (len > 173) bms.soc = f[173];

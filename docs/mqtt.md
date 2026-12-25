@@ -10,7 +10,7 @@ Every device must be addressable by a different prefix. There are
 
 | Setting | Default | Published | Subscribed |
 |---|---|---|---|
-| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/#` |
+| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/#` |
 | `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/#`, `<prefix>/#` |
 
 Configure via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
@@ -28,6 +28,10 @@ Observed payloads:
 - `"Success reading modbus"` when `input_valid` and `modbus_online`
 
 Published on every poll cycle. QoS 0, non-retained.
+
+### `<growatt>/errors` (plain text, retained)
+
+Named Growatt fault and warning text from input 40, 41, and 42. `None` when no fault or warning is active. The numeric `growatt/metrics` keys are unchanged.
 
 ### `<growatt>/metrics` (JSON, QoS 0, non-retained)
 
@@ -82,9 +86,9 @@ Register mapping (input 0-97):
 | Inv_Curr | 35 | 0.1 |
 | AC_InWatt_H / AC_InWatt_L | 36-37 | pair * 0.1, then L = H * 256 |
 | AC_InVA_H / AC_InVA_L | 38-39 | pair * 0.1, then L = H * 256 |
-| FaultBit | 40 | 1 |
+| FaultBit | 40 | 1 (fault code; the legacy key name is unchanged) |
 | WarningBit | 41 | 1 |
-| FaultValue | 42 | 1 |
+| FaultValue | 42 | 1 (legacy payload; protocol V0.14 calls this warning bit high) |
 | WarningValue | 44 | 1 (legacy payload publishes the DTC here) |
 | ConstantPowerOKFlag | 47 | 1 |
 | Epv1_today_H/L | 48-49 | H = ((high << 8) \| low) * 0.1, L = low * 25.6 |
@@ -155,7 +159,7 @@ when the BMS is online. Prefix is the configurable `jk_bms_topic`
 | `<jk>/sensor/jk-bms_errors_bitmask/state` | errors bitmask | yes |
 | `<jk>/sensor/jk-bms_emergency_time_countdown/state` | `0` | yes |
 | `<jk>/sensor/jk-bms_heating_current/state` | `%.2f` | yes |
-| `<jk>/sensor/jk-bms_errors/state` | `""` | yes |
+| `<jk>/sensor/jk-bms_errors/state` | Active error names, or `None` | yes |
 | `<jk>/sensor/jk-bms_cell_voltage_1..16/state` | `%.3f` | yes |
 | `<jk>/sensor/jk-bms_cell_resistance_1..16/state` | `%.3f` | yes |
 | `<jk>/sensor/jk-bms_temperature_sensor_1..5/state` | `%.1f` | yes |

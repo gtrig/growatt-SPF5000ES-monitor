@@ -10,6 +10,7 @@ idf_component_register(
         "mqtt_client_app.c"
         "settings.c"
         "wifi_scan.c"
+        "error_log.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES

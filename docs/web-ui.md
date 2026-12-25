@@ -6,20 +6,21 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows an inverter power-flow diagram, inverter metrics including consumption in watts, and live JK-BMS data. Battery voltage, SOC, and charge direction come from the JK-BMS. |
+| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 2 s and shows an inverter power-flow diagram, inverter metrics including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. |
+| `/registers` | GET | Input and holding register tables. Input 40, 41, and 42 are decoded as the fault code and warning bits. Input 42 is named Warning bit high and input 44 is named DTC. |
 | `/ping` | GET | `pong` |
-| `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log |
+| `/status.json` | GET | Polling state, input array, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log, `device_time`, and `error_log` with the last 5 inverter and JK-BMS errors |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`), only if `ENABLE_WRITE_TEST` |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.0.17", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.0.19", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
-| `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, and the recent log. Reboot posts `/reset`. |
+| `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
 | `/raw_all` / `/raw_baud_all` | POST | Exhaustive raw capture |
 | `/write` | POST | `?addr=&value=` holding register write (polling enabled) |
-| `/jk-bms` | GET | JK-BMS page with live cell data and a configuration form grouped into controls, battery, voltages, charge requests, currents, balancing, temperatures, heating, sleep, and emergency. The form loads after settings and device info arrive and writes one changed value at a time through `/jk_bms_config`. |
+| `/jk-bms` | GET | JK-BMS page with live cell data, named errors, the last 5 device errors, and a configuration form grouped into controls, battery, voltages, charge requests, currents, balancing, temperatures, heating, sleep, and emergency. The form loads after settings and device info arrive and writes one changed value at a time through `/jk_bms_config`. |
 | `/jk_bms` | GET | JK-BMS JSON state, including settings used by the configuration form |
 | `/jk_bms_connect` | POST | `?mac=AA:BB:CC:DD:EE:FF` — connect, enable, persist MAC |
 | `/jk_bms_disconnect` | POST | Disconnect JK-BMS, persist disabled, stop auto-reconnect |

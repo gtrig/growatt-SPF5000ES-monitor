@@ -1,6 +1,7 @@
 #include "mqtt_client_app.h"
 #include "state.h"
 #include "jk_bms_ble.h"
+#include "error_log.h"
 #include "esp_log.h"
 #include "esp_event.h"
 #include "esp_mac.h"
@@ -296,6 +297,10 @@ void mqtt_client_publish_status(mqtt_client_t *client)
         (double)in[81], (double)in[82]);
     snprintf(topic, sizeof(topic), "%s/metrics", client->topic_base);
     mqtt_publish_json(topic, buf);
+    char errors[512];
+    error_format_growatt(in[40], in[41], in[42], errors, sizeof(errors));
+    snprintf(topic, sizeof(topic), "%s/errors", client->topic_base);
+    mqtt_publish_text(topic, errors, 1);
 }
 
 void mqtt_client_publish_jk_bms(mqtt_client_t *client)
@@ -384,7 +389,9 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_heating_current/state", prefix);
     mqtt_publish_value(topic, 0.0f, 2, 1);
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_errors/state", prefix);
-    mqtt_publish_text(topic, "", 1);
+    char jk_errors[512];
+    error_format_jk((uint32_t)bms.errors_bitmask, jk_errors, sizeof(jk_errors));
+    mqtt_publish_text(topic, jk_errors, 1);
 
     /* per-cell voltages / resistances */
     uint8_t cell_count = bms.cell_count > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : bms.cell_count;
