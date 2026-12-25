@@ -117,7 +117,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -172,7 +172,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -294,7 +294,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -350,7 +350,7 @@ static const char PAGE_MQTT_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -420,7 +420,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -612,7 +612,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -686,7 +686,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.31</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.32</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1998,13 +1998,43 @@ static esp_err_t ota_handler(httpd_req_t *req)
     ESP_LOGI(TAG, "esp_ota_begin OK, handle=%d", (int)handle);
     static char buf[4096];
     size_t received = 0;
-    while (1) {
+    size_t expected = req->content_len;
+    int timeouts = 0;
+    if (expected == 0) {
+        polling_resume();
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "OTA needs Content-Length", 24);
+    }
+    while (received < expected) {
         int ret = httpd_req_recv(req, buf, sizeof(buf));
+        if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeouts > 8) {
+                ESP_LOGE(TAG, "OTA receive timed out after %u/%u bytes", (uint32_t)received, (uint32_t)expected);
+                esp_ota_abort(handle);
+                polling_resume();
+                httpd_resp_set_type(req, "text/plain");
+                return httpd_resp_send(req, "OTA receive timed out", 21);
+            }
+            continue;
+        }
         if (ret <= 0) {
-            break;
+            ESP_LOGE(TAG, "OTA receive ended early at %u/%u bytes", (uint32_t)received, (uint32_t)expected);
+            esp_ota_abort(handle);
+            polling_resume();
+            httpd_resp_set_type(req, "text/plain");
+            return httpd_resp_send(req, "OTA incomplete", 14);
+        }
+        timeouts = 0;
+        if (received + (size_t)ret > expected) {
+            ESP_LOGE(TAG, "OTA body longer than Content-Length");
+            esp_ota_abort(handle);
+            polling_resume();
+            httpd_resp_set_type(req, "text/plain");
+            return httpd_resp_send(req, "OTA length mismatch", 19);
         }
         received += (size_t)ret;
-        ESP_LOGI(TAG, "OTA received %u/%u bytes", (uint32_t)received, (uint32_t)update_partition->size);
+        ESP_LOGI(TAG, "OTA received %u/%u bytes", (uint32_t)received, (uint32_t)expected);
         if (esp_ota_write(handle, buf, ret) != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_write failed");
             esp_ota_abort(handle);
@@ -2012,6 +2042,13 @@ static esp_err_t ota_handler(httpd_req_t *req)
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA write failed", 15);
         }
+    }
+    if (received != expected) {
+        ESP_LOGE(TAG, "OTA received %u of %u bytes", (uint32_t)received, (uint32_t)expected);
+        esp_ota_abort(handle);
+        polling_resume();
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "OTA incomplete", 14);
     }
     esp_err_t end_err = esp_ota_end(handle); /* handle freed on success or failure */
     if (end_err != ESP_OK) {

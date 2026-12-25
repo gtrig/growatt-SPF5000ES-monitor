@@ -425,8 +425,6 @@ static void init_wifi(void)
 
 void app_main(void)
 {
-    /* Confirm this firmware boots, so a bad OTA image rolls back on next boot */
-    esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "ESPGrowatt test starting");
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -476,6 +474,10 @@ void app_main(void)
             app_state_log("MQTT auto-start failed, will retry via /mqtt_connect");
         }
     }
+
+    /* Confirm this firmware boots only after startup finished, so a crash
+     * during init can still roll back to the previous OTA image. */
+    esp_ota_mark_app_valid_cancel_rollback();
 
     while (true) {
         vTaskDelay(1000 / portTICK_PERIOD_MS);
