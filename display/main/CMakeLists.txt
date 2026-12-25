@@ -9,6 +9,7 @@ idf_component_register(
         "ui_common.c"
         "ui_state.c"
         "ui_flow.c"
+        "ui_home.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
