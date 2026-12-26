@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "mqtt_client_app.h"
 #include "state.h"
 #include "config.h"
 #include "nvs.h"
@@ -105,6 +106,11 @@ void settings_load(void)
     g_state->poll_interval_ms = interval;
     settings_get_str(handle, "device_id", g_state->device_id, sizeof(g_state->device_id));
     settings_get_str(handle, "device_pin", g_state->device_pin, sizeof(g_state->device_pin));
+    /* Warn, do not auto-rename: bare defaults (growatt/jk-bms) are kept for
+     * backward compatibility with existing .231/.232 subscribers. */
+    mqtt_log_topic_prefix_warning(g_state->mqtt_topic, g_state->jk_bms_topic);
+    if (mqtt_password_is_default(g_state->mqtt_password))
+        ESP_LOGW(TAG, "Loaded MQTT password is the insecure default (test1234); change it on first setup");
 
     nvs_close(handle);
     ESP_LOGI(TAG, "Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u device=%s",

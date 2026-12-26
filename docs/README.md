@@ -18,11 +18,11 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.6` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.7` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff
+  [ota.md](ota.md). v1.1.7 (P1-5) validates topic prefixes on `POST /mqtt_config` (rejects empty / Growatt-JK collisions, warns on bare `growatt`/`jk-bms` defaults) and adds `default_*`/`suggested_*`/`warnings` fields to `GET /mqtt_status`, flagging the insecure default MQTT password `test1234`; v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff
   (5 s -> 10 s -> 30 s, consumed by `mqtt_client_service()`, respecting
   `mqtt_enabled` and deferring during `polling_is_paused()`/OTA) and
   retained offline JK state: `mqtt_client_publish_jk_bms()` publishes
@@ -105,7 +105,10 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `Wi-Fi: <SSID> - <IP>` (plain ASCII hyphen; the em dash U+2014 is not
   in the Montserrat 14 glyph range) when connected, `No IP` when not.
   The display treats Growatt and JK data as stale after 60 s (the
-  inverter's JK-BMS `online` flag still uses 15 s). See
+  inverter's JK-BMS `online` flag still uses 15 s). The display is
+  STA-only: no AP fallback, no 30-minute reboot — on disconnect it calls
+  `esp_wifi_connect()` immediately; the inverter falls back STA -> AP with
+  8 retries every 2 s, then reboots after 30 minutes. See
   [../display/README.md](../display/README.md) and [ota.md](ota.md).
 - Polling reads input 0-97 and holding 0-112. Live writes go through
   `POST /write` behind the device PIN, but are blocked unless
@@ -113,7 +116,10 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   [web-ui.md](web-ui.md).
 - MQTT: publishes `growatt/status` + `growatt/metrics` (replicating legacy
   octal-ip payload) and JK-BMS HA-style state topics under configurable
-  `growatt` / `jk-bms` prefixes. v1.1.6 (P1-3) adds explicit reconnect/backoff
+  `growatt` / `jk-bms` prefixes. v1.1.7 (P1-5) enforces distinct prefixes:
+  `POST /mqtt_config` rejects empty / colliding prefixes and warns on bare
+  defaults, `GET /mqtt_status` suggests device-unique prefixes
+  (`growatt-<device_id>` or `growatt-<STA MAC hex>`). v1.1.6 (P1-3) adds explicit reconnect/backoff
   (5 s -> 10 s -> 30 s) and retained offline JK state (`online`/`offline`,
   `jk_fresh` `ON`/`OFF`) when the BMS is offline/stale (> 15 s). See
   [mqtt.md](mqtt.md).

@@ -97,6 +97,12 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 - Recovery AP (only when STA fails or no STA config): `ESPGrowatt-Test` /
   `test1234` at `192.168.4.1`, channel 1. This is **not** the device PIN —
   `test1234` is the AP password and the default MQTT password, only.
+  **Insecure default:** change both on first setup; do not change the AP
+  password without hardware testing. P1-5 (v1.1.7) flags the default MQTT
+  password via `mqtt_password_is_default()` and warns on bare
+  `growatt`/`jk-bms` topic prefixes (see `GET /mqtt_status` `warnings` /
+  `suggested_*` fields) — existing .231/.232 deployments are warned, not
+  silently broken.
 - HTTP: `GET /version`, `GET /status.json`, `GET /jk_bms`,
   `GET /jk_bms_scan`, `GET /wifi_status`, `GET /mqtt_status`. State-changing
   requests require `X-ESPGrowatt-Pin` (device PIN, 4–31 chars, set via
@@ -113,7 +119,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Display
 
 - Waveshare 800×480 LCD + GT911 touch, LVGL. Boot: settings, model,
-  LCD/LVGL, Wi-Fi STA, MQTT monitor.
+  LCD/LVGL, Wi-Fi STA, MQTT monitor. Wi-Fi is STA-only: no AP fallback
+  and no 30-minute reboot — on disconnect, `wifi_app.c` reconnects
+  immediately (see Wi-Fi section).
 - NVS namespace `lcdmon`: `wifi_ssid`, `wifi_pass`,
   `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_pass`/`mqtt_tls`, `home_count`
   (1, 2, or 4 devices per home page; default 4), `dN_*` (up to
@@ -274,10 +282,27 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.6`). It is also stamped into all six page footers in
+  (currently `1.1.7`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P1-5 (v1.1.7, inverter only):** `POST /mqtt_config` in `main/web_ui.c` now
+  validates effective topic prefixes before any mutation via
+  `mqtt_validate_topic_prefixes()` in `main/mqtt_client_app.c` (empty prefixes
+  and Growatt/JK collisions rejected with `400 Bad Request`; bare defaults
+  `growatt`/`jk-bms` warned via `mqtt_log_topic_prefix_warning()`, not
+  rejected, so existing .231/.232 deployments are not broken silently).
+  `GET /mqtt_status` returns `default_growatt_topic`/`default_jk_topic`/
+  `both_default_topics`/`suggested_growatt_topic`/`suggested_jk_topic`/
+  `default_mqtt_password`/`warnings`; `mqtt_suggest_unique_prefix()` suggests
+  `growatt-<device_id>` (when set and alphanumeric) else `growatt-<STA MAC
+  hex>`. `settings_load()` in `main/settings.c` and `mqtt_client_init()` log
+  the same warnings. The default MQTT password `test1234` is flagged via
+  `mqtt_password_is_default()`, not removed. Display: STA-only (no AP
+  fallback, no 30-minute reboot — `wifi_app.c` calls `esp_wifi_connect()`
+  immediately on disconnect); inverter fallback is STA -> AP with 8 retries
+  every 2 s then a 30-minute reboot. This is an inverter-only change — it
+  does not touch the display firmware or `DISPLAY_VERSION`.
   **P1-3 (v1.1.6, inverter only):** `main/mqtt_client_app.c` now has explicit
   MQTT reconnect/backoff mirroring display `mqtt_mon.c`: `MQTT_EVENT_DISCONNECTED`
   (and `MQTT_EVENT_ERROR`) and `esp_mqtt_client_init()`/`esp_mqtt_client_start()`
@@ -423,6 +448,12 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (intentional AP mode with no STA config does not reboot). If no STA
   setup, start AP. `POST /wifi_config` sets STA SSID/password +
   `enabled` and reboots; `GET /wifi_status` reports mode/STA state/IP.
+- **Display divergence (P1-5 documentation):** the display is STA-only —
+  `wifi_app.c` calls `esp_wifi_connect()` immediately on
+  `WIFI_EVENT_STA_DISCONNECTED`, with no AP fallback, no retry counter /
+  gap, and no 30-minute reboot. The inverter fallback is STA -> AP with
+  8 retries every 2 s, then a 30-minute reboot. Do not copy the inverter
+  AP-fallback behaviour to the display.
 
 ## Build / flash workflow
 

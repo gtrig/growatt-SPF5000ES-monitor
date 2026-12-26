@@ -116,7 +116,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.7</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -170,7 +170,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.7</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -291,7 +291,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.7</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -392,7 +392,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.7</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -583,7 +583,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.7</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -656,7 +656,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.7</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1896,6 +1896,34 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
     if (httpd_get_query_str(req, "use_tls", port_str, sizeof(port_str))) {
         use_tls = (int)strtol(port_str, NULL, 10);
     }
+    /* Validate effective topic prefixes before any mutation: reject empty
+     * values and Growatt/JK collisions (e.g. setting both to the same
+     * string). Bare defaults ("growatt"/"jk-bms") are warned, not rejected,
+     * so existing .231/.232 deployments that rely on them are not broken
+     * silently; see GET /mqtt_status warnings/suggested_* fields. */
+    if ((have_topic && !mqtt_topic[0]) || (have_jk && !jk_topic[0])) {
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "Topic prefixes must not be empty", 33);
+    }
+    char eff_growatt[64] = {0}, eff_jk[64] = {0};
+    app_state_take_lock();
+    strncpy(eff_growatt, g_state->mqtt_topic, sizeof(eff_growatt) - 1);
+    strncpy(eff_jk, g_state->jk_bms_topic, sizeof(eff_jk) - 1);
+    if (have_topic) strncpy(eff_growatt, mqtt_topic, sizeof(eff_growatt) - 1);
+    if (have_jk) strncpy(eff_jk, jk_topic, sizeof(eff_jk) - 1);
+    app_state_give_lock();
+    char topic_err[128] = {0};
+    if (!mqtt_validate_topic_prefixes(eff_growatt, eff_jk, topic_err, sizeof(topic_err))) {
+        ESP_LOGW(TAG, "Rejected MQTT topic prefixes: growatt=%s jk=%s (%s)",
+                 eff_growatt, eff_jk, topic_err);
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, topic_err, strlen(topic_err));
+    }
+    mqtt_log_topic_prefix_warning(eff_growatt, eff_jk);
+    if (have_password && mqtt_password_is_default(mqtt_password))
+        ESP_LOGW(TAG, "MQTT password set to the insecure default (test1234); change it on first setup");
     /* Apply all config values under the lock, then release before init/start
      * (mqtt_client_start() calls settings_save_mqtt(), which takes the lock). */
     app_state_take_lock();
@@ -1931,6 +1959,10 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
     app_state_give_lock();
     mqtt_client_start(&g_state->mqtt_client);
     httpd_resp_set_type(req, "text/plain");
+    if (mqtt_prefix_is_bare_default(eff_growatt) && mqtt_prefix_is_bare_default(eff_jk))
+        return httpd_resp_send(req,
+            "MQTT configured (warning: both topic prefixes use bare defaults; "
+            "other devices may collide — see GET /mqtt_status)", HTTPD_RESP_USE_STRLEN);
     return httpd_resp_send(req, "MQTT configured", 13);
 }
 
@@ -2013,34 +2045,68 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
 
 static esp_err_t mqtt_status_handler(httpd_req_t *req)
 {
-    char buf[1024];
+    char buf[2048];
     char host_json[140];
     char user_json[80];
     char growatt_json[140];
     char jk_topic_json[140];
     char jk_mac_json[40];
+    char growatt_raw[64] = {0}, jk_raw[64] = {0}, device_id[32] = {0};
+    bool default_growatt = false, default_jk = false, default_password = false;
     app_state_take_lock();
     json_escape(host_json, sizeof(host_json), g_state->mqtt_host);
     json_escape(user_json, sizeof(user_json), g_state->mqtt_user);
     json_escape(growatt_json, sizeof(growatt_json), g_state->mqtt_topic);
     json_escape(jk_topic_json, sizeof(jk_topic_json), g_state->jk_bms_topic);
     json_escape(jk_mac_json, sizeof(jk_mac_json), g_state->jk_bms.mac);
+    strncpy(growatt_raw, g_state->mqtt_topic, sizeof(growatt_raw) - 1);
+    strncpy(jk_raw, g_state->jk_bms_topic, sizeof(jk_raw) - 1);
+    strncpy(device_id, g_state->device_id, sizeof(device_id) - 1);
+    default_growatt = mqtt_prefix_is_bare_default(growatt_raw);
+    default_jk = mqtt_prefix_is_bare_default(jk_raw);
+    default_password = mqtt_password_is_default(g_state->mqtt_password);
     bool mqtt_enabled = g_state->mqtt_enabled;
     bool mqtt_connected = g_state->mqtt_client.connected;
     int mqtt_port = g_state->mqtt_client.port;
     bool jk_enabled = g_state->jk_bms.enabled;
     bool use_tls = g_state->mqtt_client.use_tls;
     app_state_give_lock();
+    char suggested_growatt[64] = {0}, suggested_jk[64] = {0};
+    mqtt_suggest_unique_prefix("growatt", device_id, suggested_growatt, sizeof(suggested_growatt));
+    mqtt_suggest_unique_prefix("jk-bms", device_id, suggested_jk, sizeof(suggested_jk));
+    char suggested_growatt_json[80] = {0}, suggested_jk_json[80] = {0};
+    json_escape(suggested_growatt_json, sizeof(suggested_growatt_json), suggested_growatt);
+    json_escape(suggested_jk_json, sizeof(suggested_jk_json), suggested_jk);
+    /* Warnings are advisory only (bare defaults / default password); they do
+     * not change the published topics, so .231/.232 keep working. */
+    char warnings_json[128] = {0};
+    if (default_growatt && default_jk) snprintf(warnings_json, sizeof(warnings_json), "\"bare_default_both\"");
+    else if (default_growatt) snprintf(warnings_json, sizeof(warnings_json), "\"bare_default_growatt\"");
+    else if (default_jk) snprintf(warnings_json, sizeof(warnings_json), "\"bare_default_jk\"");
+    if (default_password) {
+        if (warnings_json[0]) strncat(warnings_json, ",\"default_password\"", sizeof(warnings_json) - 1);
+        else snprintf(warnings_json, sizeof(warnings_json), "\"default_password\"");
+    }
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"connected\":%s,\"host\":\"%s\",\"port\":%d,\"user\":\"%s\","
         "\"growatt_topic\":\"%s\",\"jk_bms_topic\":\"%s\",\"jk_mac\":\"%s\",\"jk_enabled\":%s,"
-        "\"use_tls\":%s}",
+        "\"use_tls\":%s,"
+        "\"default_growatt_topic\":%s,\"default_jk_topic\":%s,"
+        "\"both_default_topics\":%s,\"default_mqtt_password\":%s,"
+        "\"suggested_growatt_topic\":\"%s\",\"suggested_jk_topic\":\"%s\","
+        "\"warnings\":[%s]}",
         mqtt_enabled ? "true" : "false",
         mqtt_connected ? "true" : "false",
         host_json, mqtt_port, user_json,
         growatt_json, jk_topic_json,
         jk_mac_json, jk_enabled ? "true" : "false",
-        use_tls ? "true" : "false");
+        use_tls ? "true" : "false",
+        default_growatt ? "true" : "false",
+        default_jk ? "true" : "false",
+        (default_growatt && default_jk) ? "true" : "false",
+        default_password ? "true" : "false",
+        suggested_growatt_json, suggested_jk_json,
+        warnings_json);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }

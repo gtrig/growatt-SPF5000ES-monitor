@@ -42,9 +42,14 @@ commands.
 
 ## Build
 
-Current inverter version: `ESPGROWATT_VERSION` `1.1.5` in `main/config.h`
+Current inverter version: `ESPGROWATT_VERSION` `1.1.7` in `main/config.h`
 (shown in the web page footers and returned as `ui` by `GET /version`).
-v1.1.5 (P1-2) locks `g_state` in httpd handlers and snapshots it in
+v1.1.7 (P1-5) validates MQTT topic prefixes on `POST /mqtt_config`
+(rejects empty/colliding growatt/jk prefixes, warns on bare defaults) and
+adds warning/suggestion fields to `GET /mqtt_status`, flagging the
+insecure default MQTT/AP password `test1234` (change on first setup).
+v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff and retained offline JK
+state. v1.1.5 (P1-2) locks `g_state` in httpd handlers and snapshots it in
 `settings_save_*()` under `app_state_lock()`, and protects
 `s_write_pending`/`done`/`async` with a single `s_write_mutex` in
 `main/state.c`. v1.1.3 (P0-5) adds a 15 s task watchdog fed only by a dedicated

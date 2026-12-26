@@ -150,6 +150,83 @@ static void mqtt_client_release(mqtt_client_t *client)
     client->connected = false;
 }
 
+bool mqtt_prefix_is_bare_default(const char *prefix)
+{
+    if (!prefix || !prefix[0]) return false;
+    return strcmp(prefix, "growatt") == 0 || strcmp(prefix, "jk-bms") == 0;
+}
+
+bool mqtt_prefixes_collide(const char *growatt, const char *jk)
+{
+    if (!growatt || !growatt[0] || !jk || !jk[0]) return false;
+    return strcmp(growatt, jk) == 0;
+}
+
+bool mqtt_validate_topic_prefixes(const char *growatt, const char *jk, char *err, size_t err_len)
+{
+    if (err && err_len) err[0] = '\0';
+    if (!growatt || !growatt[0] || !jk || !jk[0]) {
+        if (err && err_len) snprintf(err, err_len, "Topic prefixes must not be empty");
+        return false;
+    }
+    if (mqtt_prefixes_collide(growatt, jk)) {
+        if (err && err_len)
+            snprintf(err, err_len, "Growatt and JK-BMS topic prefixes collide (%s)", growatt);
+        return false;
+    }
+    return true;
+}
+
+void mqtt_suggest_unique_prefix(const char *base, const char *device_id, char *out, size_t out_size)
+{
+    if (!out || out_size == 0) return;
+    out[0] = '\0';
+    if (!base || !base[0]) return;
+    /* Prefer a human-readable device_id when it is plain alphanumeric/-/_ . */
+    if (device_id && device_id[0]) {
+        bool ok = true;
+        for (const char *p = device_id; *p; p++) {
+            if (!(((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                   (*p >= '0' && *p <= '9') || *p == '-' || *p == '_')))
+                ok = false;
+        }
+        if (ok) {
+            snprintf(out, out_size, "%s-%s", base, device_id);
+            return;
+        }
+    }
+    uint8_t mac[6] = {0};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        esp_read_mac(mac, ESP_MAC_BASE);
+    }
+    if (mac[0] || mac[1] || mac[2] || mac[3] || mac[4] || mac[5]) {
+        snprintf(out, out_size, "%s-%02x%02x%02x%02x%02x%02x",
+                 base, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    } else {
+        snprintf(out, out_size, "%s-default", base);
+    }
+}
+
+void mqtt_log_topic_prefix_warning(const char *growatt, const char *jk)
+{
+    bool g_bare = mqtt_prefix_is_bare_default(growatt);
+    bool j_bare = mqtt_prefix_is_bare_default(jk);
+    if (!g_bare && !j_bare) return;
+    if (g_bare && j_bare)
+        ESP_LOGW(TAG, "Both MQTT topic prefixes use bare defaults (%s/%s); other devices may collide. "
+                      "Use device-unique prefixes, e.g. growatt-<device_id or MAC> / jk-bms-<device_id or MAC>",
+                      growatt, jk);
+    else
+        ESP_LOGW(TAG, "MQTT topic prefix '%s' is the bare default with no device-specific suffix; "
+                      "use a device-unique suffix (see GET /mqtt_status suggested_* fields)",
+                      g_bare ? growatt : jk);
+}
+
+bool mqtt_password_is_default(const char *password)
+{
+    return password && strcmp(password, "test1234") == 0;
+}
+
 void mqtt_client_init(mqtt_client_t *client)
 {
     if (!client) return;
@@ -170,6 +247,11 @@ void mqtt_client_init(mqtt_client_t *client)
     }
     if (!client->jk_topic_base[0]) strncpy(client->jk_topic_base, "jk-bms", sizeof(client->jk_topic_base) - 1);
     if (!client->topic_base[0]) strncpy(client->topic_base, "growatt", sizeof(client->topic_base) - 1);
+    /* Bare defaults are warned, not auto-renamed: changing the published
+     * topics on boot would break existing subscribers/Grafana silently. */
+    mqtt_log_topic_prefix_warning(client->topic_base, client->jk_topic_base);
+    if (mqtt_password_is_default(client->password))
+        ESP_LOGW(TAG, "MQTT password is the insecure default (test1234); change it on first setup");
     client->port = saved_port > 0 ? saved_port : 1883;
     client->use_tls = saved_tls;
     client->enabled = false;

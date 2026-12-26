@@ -15,7 +15,13 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
 
-* Boots the RGB panel, then Wi-Fi station mode
+* Boots the RGB panel, then Wi-Fi station mode (STA-only: no AP fallback,
+  no 30-minute reboot — on `WIFI_EVENT_STA_DISCONNECTED`, `wifi_app.c`
+  calls `esp_wifi_connect()` immediately, with no retry counter or gap.
+  The inverter instead falls back STA -> AP with 8 retries every 2 s
+  (`STA_RECONNECT_MAX`/`STA_RECONNECT_GAP_MS`), then reboots after 30
+  minutes (`AP_STA_RETRY_REBOOT_MS`). See `docs/configuration.md` and
+  `docs/mqtt.md`.)
 * On first boot (`first_boot` = no saved Wi-Fi SSID or no saved MQTT host),
   walks through Wi-Fi (scan), one shared MQTT broker, and up to four saved
   devices. After setup, the Settings gear opens the `SETUP_MAIN` landing
@@ -29,6 +35,9 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   PIN, and an enabled flag. Enabled Growatt prefixes must be unique, and
   enabled JK prefixes must be unique. An empty JK prefix means no BMS.
 * Subscribes to `<growatt>/#` and `<jk>/#` for every enabled device
+  (enabled prefixes must be unique — see `settings_prefixes_unique()`;
+  the inverter's new `POST /mqtt_config` prefix validation in v1.1.7
+  (P1-5) does not change the display, which already enforces uniqueness)
 * Shows an all-devices overview, then a device dashboard with Overview,
   Inverter, Battery, and Controls. The overview uses a full-page layout
   for one device, two tall columns for two devices, and a filled grid for
@@ -214,7 +223,11 @@ to `ttyACM0` and do not OTA the display from a different project.
 Use the serial port that enumerates for the Waveshare board. After the
 first flash, complete setup on the touchscreen. The broker address and
 port are whatever the inverters already publish to. Each device PIN is
-the PIN configured on that inverter.
+the PIN configured on that inverter. The display has no default MQTT
+password baked in, and the inverter's default MQTT/AP password
+`test1234` is insecure — change it on first setup (see `docs/mqtt.md`
+and `docs/configuration.md`; do not change the inverter AP password
+without hardware testing).
 
 ## Settings stored on the panel
 

@@ -15,6 +15,22 @@ Every device must be addressable by a different prefix. There are
 
 Configure on the Settings page, or via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
 `topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`. `/mqtt` redirects to `/settings`.
+
+**v1.1.7 (P1-5):** `POST /mqtt_config` rejects empty prefixes and Growatt/JK
+collisions (the same string for both) with `400 Bad Request`. Bare defaults
+(`growatt` / `jk-bms`) are warned, not rejected, because existing .231/.232
+deployments publish under them — two devices using bare defaults overwrite
+each other on the broker, so prefer a device-unique suffix:
+`mqtt_suggest_unique_prefix()` suggests `growatt-<device_id>` (or
+`jk-bms-<device_id>`) when the device_id is set, otherwise `growatt-<STA MAC
+hex>` (e.g. `growatt-aabbccddeeff`). `GET /mqtt_status` returns
+`default_growatt_topic` / `default_jk_topic` / `both_default_topics`,
+`suggested_growatt_topic` / `suggested_jk_topic`, `default_mqtt_password`,
+and `warnings`. The default MQTT password `test1234` (same as the recovery
+AP password) is insecure — change it on first setup. Display: the display is
+STA-only (no AP fallback, no 30-minute reboot — `wifi_app.c` calls
+`esp_wifi_connect()` immediately on disconnect), while the inverter falls
+back STA -> AP with 8 retries every 2 s, then reboots after 30 minutes.
 Persisted in NVS `settings` (`mqtt_topic`, `jk_bms_topic`, `mqtt_host`,
 `mqtt_user`, `mqtt_password`, `mqtt_port`, `mqtt_enabled`, `mqtt_use_tls`).
 
@@ -228,6 +244,15 @@ When `use_tls` is on, the client verifies the broker with the ESP certificate bu
 `GET /mqtt_status` returns `use_tls` so the settings checkbox can be restored.
 Auto-start on boot if persisted `mqtt_enabled` (see
 [architecture.md](architecture.md) and [persistence.md](persistence.md)).
+
+**P1-5 (v1.1.7) unique topic prefixes:** `mqtt_client_app.c/.h` adds
+`mqtt_prefix_is_bare_default()`, `mqtt_prefixes_collide()`,
+`mqtt_validate_topic_prefixes()` (rejects collisions, warns on bare defaults),
+`mqtt_suggest_unique_prefix()` (device_id or STA MAC suffix), and
+`mqtt_log_topic_prefix_warning()`. `POST /mqtt_config` in `web_ui.c` validates
+effective prefixes before mutation; `GET /mqtt_status` exposes the warning
+and suggestion fields. The default MQTT password `test1234` is flagged via
+`mqtt_password_is_default()` — change it on first setup.
 
 **P1-3 (v1.1.6) explicit reconnect/backoff:** the inverter does not rely
 solely on upstream auto-reconnect. `MQTT_EVENT_DISCONNECTED` and

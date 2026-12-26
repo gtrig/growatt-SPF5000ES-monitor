@@ -5,7 +5,7 @@
 | Define | Default | Meaning |
 |---|---|---|
 | `AP_SSID` | `ESPGrowatt-Test` | SoftAP SSID (fallback if persisted empty) |
-| `AP_PASSWORD` | `test1234` | SoftAP password |
+| `AP_PASSWORD` | `test1234` | SoftAP password — **insecure default**. Change on first setup; do not change it without hardware testing (it is the recovery-AP fallback, not the device PIN) |
 | `AP_CHANNEL` | 1 | AP channel |
 | `AP_MAX_STA` | 4 | Max AP stations |
 | `MODBUS_UART_NUM` | `UART_NUM_1` | UART1 |
@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.6` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.7` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -152,6 +152,33 @@ and `binary_sensor/jk-bms_jk_fresh` (`ON`/`OFF`), charging/discharging/
 balancing and switch states (`OFF` when stale > 15 s), and only publishes
 sensor/number/legacy topics when fresh. This is an inverter-only change —
 it does not touch the display firmware or `DISPLAY_VERSION`.
+
+## P1-5 Unique MQTT topic prefixes, display STA-only Wi-Fi, default credentials (v1.1.7, inverter only)
+
+Inverter: `POST /mqtt_config` now validates the effective
+`growatt_topic`/`jk_topic` prefixes before any mutation. Empty prefixes and
+a Growatt/JK collision (the same string for both) are rejected with
+`400 Bad Request`. Bare defaults (`growatt` / `jk-bms`) are **warned**, not
+rejected — they are kept for backward compatibility with existing
+.231/.232 deployments, so no existing subscriber is broken silently.
+`mqtt_log_topic_prefix_warning()` logs the warning on `mqtt_client_init()`,
+`settings_load()`, and `POST /mqtt_config`, and `GET /mqtt_status` returns
+`default_growatt_topic`, `default_jk_topic`, `both_default_topics`,
+`suggested_growatt_topic`, `suggested_jk_topic`, `default_mqtt_password`,
+and `warnings`. The suggestion is device-unique: `mqtt_suggest_unique_prefix()`
+uses `growatt-<device_id>` (or `jk-bms-<device_id>`) when the device_id is set
+and alphanumeric, otherwise `growatt-<STA MAC hex>` (e.g. `growatt-aabbccddeeff`).
+The default MQTT password `test1234` is flagged, not removed, on first
+setup: `mqtt_password_is_default()` logs a warning when it is loaded or set,
+and `GET /mqtt_status` reports `default_mqtt_password`. Change it (and the
+inverter recovery-AP password `AP_PASSWORD=test1234`) on first setup; do not
+change `AP_PASSWORD` without hardware testing. Display: the display is
+**STA-only** — no AP fallback, no 30-minute reboot; on `WIFI_EVENT_STA_DISCONNECTED`
+`wifi_app.c` calls `esp_wifi_connect()` immediately (no retry counter or
+gap). The inverter fallback is STA -> AP with `STA_RECONNECT_MAX=8` retries
+every `STA_RECONNECT_GAP_MS=2000 ms`, then a reboot after
+`AP_STA_RETRY_REBOOT_MS=1800000 ms` (30 min). This is an inverter-only
+version bump — `DISPLAY_VERSION` stays `1.1.15`.
 
 ## Build / Flash
 

@@ -47,6 +47,13 @@ Fallbacks: `wifi_channel` -> `AP_CHANNEL`, `wifi_max_sta` -> `AP_MAX_STA`,
 `mqtt_port` -> 1883, `mqtt_topic` -> `growatt`, `jk_bms_topic` -> `jk-bms`,
 `poll_interval_ms` -> `POLL_INTERVAL_MS`, `polling_enabled` -> true,
 `jk_bms_enabled` -> true, `mqtt_enabled` -> false. Missing `device_id` and `device_pin` stay empty. A missing string key leaves the current default in place.
+v1.1.7 (P1-5): bare default topic prefixes (`growatt`/`jk-bms`) and the
+default MQTT password `test1234` are logged as warnings on `settings_load()`
+(not auto-renamed) — see `mqtt_log_topic_prefix_warning()` /
+`mqtt_password_is_default()` in `mqtt_client_app.c`. Topic prefixes saved via
+`POST /mqtt_config` are validated before mutation (empty / Growatt-JK
+collisions rejected); `GET /mqtt_status` reports `warnings` and device-unique
+`suggested_*` prefixes.
 
 ## Save points
 

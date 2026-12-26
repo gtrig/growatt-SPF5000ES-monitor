@@ -17,6 +17,23 @@ typedef struct {
 } mqtt_client_t;
 
 void mqtt_client_init(mqtt_client_t *client);
+/* True when prefix is the bare default ("growatt" or "jk-bms") with no
+ * device-specific suffix, so two devices can publish to the same topic. */
+bool mqtt_prefix_is_bare_default(const char *prefix);
+/* True when growatt and jk prefixes are equal (a within-device collision). */
+bool mqtt_prefixes_collide(const char *growatt, const char *jk);
+/* Validates effective topic prefixes. Returns false only on collision;
+ * bare defaults are warnings, not rejected (see mqtt_log_topic_prefix_warning),
+ * so existing .231/.232 deployments are not broken silently. */
+bool mqtt_validate_topic_prefixes(const char *growatt, const char *jk, char *err, size_t err_len);
+/* Suggests a device-unique prefix: "<base>-<device_id>" when device_id is
+ * set and alphanumeric, else "<base>-<STA MAC hex>" (e.g. growatt-aabbccddeeff). */
+void mqtt_suggest_unique_prefix(const char *base, const char *device_id, char *out, size_t out_size);
+/* Warns (ESP_LOGW) when either prefix is a bare default; logs both defaults
+ * together when growatt and jk-bms are both bare. Never rejects. */
+void mqtt_log_topic_prefix_warning(const char *growatt, const char *jk);
+/* True when password is the insecure default "test1234". */
+bool mqtt_password_is_default(const char *password);
 esp_err_t mqtt_client_start(mqtt_client_t *client);
 esp_err_t mqtt_client_stop(mqtt_client_t *client);
 void mqtt_client_publish_status(mqtt_client_t *client);
