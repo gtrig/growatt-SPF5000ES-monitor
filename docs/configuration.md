@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.7` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.8` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -169,6 +169,26 @@ and `binary_sensor/jk-bms_jk_fresh` (`ON`/`OFF`), charging/discharging/
 balancing and switch states (`OFF` when stale > 15 s), and only publishes
 sensor/number/legacy topics when fresh. This is an inverter-only change —
 it does not touch the display firmware or `DISPLAY_VERSION`.
+
+## P1-8 Wi-Fi-gated MQTT start / crash-loop fix (v1.1.8, inverter only)
+
+v1.1.7 started MQTT in `app_main()` before Wi-Fi STA had an IP; the upstream
+worker failed with `esp-tls: Host is unreachable`, disconnected, and the
+reconnect path re-created the client while the worker was still connecting,
+producing 30 `StoreProhibited` panics in 45 s before
+`esp_ota_mark_app_valid_cancel_rollback()` (no rollback). v1.1.8 defers
+MQTT until Wi-Fi is ready: `app_main()` no longer calls
+`mqtt_client_init()`/`mqtt_client_start()` (double-init removed); it marks a
+start pending and `mqtt_client_service()` (polling task) starts it only when
+`mqtt_client_wifi_ready()` is true (STA IP via `IP_EVENT_STA_GOT_IP` or AP
+fallback). `mqtt_client_start()` guards re-entry (already connected) and
+defers when Wi-Fi is not ready; the Wi-Fi IP handler only notifies
+(`mqtt_client_notify_wifi_ready()`). Init/start/stop are serialized by
+`s_mqtt_mutex` (also protecting publish topic-prefix snapshots and the
+`connected` flag), and `mqtt_client_service()` consumes pending/reconnect
+flags under a spinlock. Backoff (5 s -> 10 s -> 30 s), `ENABLE_WRITE_TEST`,
+and the 15 s watchdog are unchanged. This is an inverter-only change — it
+does not touch the display firmware or `DISPLAY_VERSION`.
 
 ## P1-5 Unique MQTT topic prefixes, display STA-only Wi-Fi, default credentials (v1.1.7, inverter only)
 

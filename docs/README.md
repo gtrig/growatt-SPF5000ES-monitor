@@ -24,11 +24,14 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.7` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.8` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.7 (P1-5) validates topic prefixes on `POST /mqtt_config` (rejects empty / Growatt-JK collisions, warns on bare `growatt`/`jk-bms` defaults) and adds `default_*`/`suggested_*`/`warnings` fields to `GET /mqtt_status`, flagging the insecure default MQTT password `test1234`; v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff
+  [ota.md](ota.md). v1.1.8 (P1-8) defers MQTT start until Wi-Fi STA has an
+  IP (or AP fallback) and serializes init/start/stop with a mutex, fixing
+  the v1.1.7 `.231` crash-loop (`StoreProhibited` panics before rollback);
+  v1.1.7 (P1-5) validates topic prefixes on `POST /mqtt_config` (rejects empty / Growatt-JK collisions, warns on bare `growatt`/`jk-bms` defaults) and adds `default_*`/`suggested_*`/`warnings` fields to `GET /mqtt_status`, flagging the insecure default MQTT password `test1234`; v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff
   (5 s -> 10 s -> 30 s, consumed by `mqtt_client_service()`, respecting
   `mqtt_enabled` and deferring during `polling_is_paused()`/OTA) and
   retained offline JK state: `mqtt_client_publish_jk_bms()` publishes

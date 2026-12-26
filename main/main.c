@@ -174,6 +174,11 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
                           esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
                 app_state_give_lock();
             }
+            /* Do not start MQTT here: the event handler runs in the
+             * Wi-Fi task. Notify only; mqtt_client_service() (polling
+             * task) starts it once Wi-Fi is ready. This defers the
+             * initial start until an IP is available (v1.1.8). */
+            mqtt_client_notify_wifi_ready();
         }
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -320,7 +325,7 @@ void poll_once(void)
         app_state_give_lock();
     }
 
-    if (g_state && g_state->mqtt_client.connected) {
+    if (mqtt_client_is_connected()) {
         mqtt_client_publish_status(&g_state->mqtt_client);
         mqtt_client_publish_holding(&g_state->mqtt_client);
         mqtt_client_publish_jk_bms(&g_state->mqtt_client);
@@ -434,6 +439,9 @@ static void wifi_fallback_to_ap(void)
     ESP_ERROR_CHECK(esp_wifi_start());
     configure_softap_radio();
     ESP_LOGI(TAG, "SoftAP fallback '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+    /* AP mode is Wi-Fi ready for MQTT (broker may be reachable via AP);
+     * notify only, let mqtt_client_service() start it. */
+    mqtt_client_notify_wifi_ready();
     if (s_wifi_sta_attempted) {
         s_ap_retry_started_ms = app_now_ms();
         s_ap_retry_armed = true;
@@ -571,13 +579,14 @@ void app_main(void)
     nimble_port_freertos_init(jk_bms_host_task);
     xTaskCreate(jk_bms_ble_task, "jk_bms_ble", 6144, &g_state->jk_bms, 8, NULL);
 
-    // MQTT client: auto-start on boot if persisted enabled (settings_load in
-    // app_state_init). mqtt_client_init is done there; start is non-blocking.
+    // MQTT client: do NOT init/start here (double-init + start before
+    // Wi-Fi IP caused the v1.1.7 crash-loop). mqtt_client_init is done
+    // in app_state_init. Mark start pending if persisted enabled; the
+    // polling task's mqtt_client_service() starts it once Wi-Fi STA
+    // is connected (IP event / AP fallback) and retries on backoff.
     if (g_state && g_state->mqtt_enabled && g_state->mqtt_host[0]) {
-        mqtt_client_init(&g_state->mqtt_client);
-        if (mqtt_client_start(&g_state->mqtt_client) != ESP_OK) {
-            app_state_log("MQTT auto-start failed, will retry via /mqtt_connect");
-        }
+        mqtt_client_mark_start_pending();
+        app_state_log("MQTT auto-start deferred until Wi-Fi ready (pending)");
     }
 
     /* Confirm this firmware boots only after startup finished, so a crash

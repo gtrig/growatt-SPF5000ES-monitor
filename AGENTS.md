@@ -295,10 +295,29 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.7`). It is also stamped into all six page footers in
+  (currently `1.1.8`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P1-8 (v1.1.8, inverter only):** fix the `.231` crash-loop (30 panics in
+  45 s, `StoreProhibited`, `PC: 0x403837f2`, `EXCVADDR: 0x008c1ec0`, before
+  `esp_ota_mark_app_valid_cancel_rollback()`, so no rollback). Root cause:
+  `app_main()` called `mqtt_client_init()`/`mqtt_client_start()` before Wi-Fi
+  STA had an IP — the upstream MQTT worker then failed with
+  `esp-tls: Host is unreachable`, disconnected, and the reconnect path
+  re-created the client while the worker was still connecting. v1.1.8 defers
+  MQTT until Wi-Fi STA is connected (IP event) or AP fallback: `app_main()`
+  no longer calls init/start; it marks a start pending and `mqtt_client_service()`
+  (polling task) starts it only when `mqtt_client_wifi_ready()` (STA IP or AP
+  mode). `mqtt_client_start()` itself guards re-entry (already connected) and
+  defers when Wi-Fi is not ready, and the Wi-Fi IP handler only notifies
+  (`mqtt_client_notify_wifi_ready()`). Double-init is removed from `app_main`;
+  `mqtt_client_init()`/`start()`/`stop()` are serialized by a new `s_mqtt_mutex`
+  (also protecting publish topic-prefix snapshots and the `connected` flag),
+  and `mqtt_client_service()` consumes pending/reconnect flags under a
+  `s_mqtt_state_mux` spinlock. Backoff (5 s -> 10 s -> 30 s), `ENABLE_WRITE_TEST`,
+  and the 15 s watchdog are unchanged. `.232` was not touched; do not flash
+  `.231` with this build until verified via `ttyACM0` first.
   **P1-5 (v1.1.7, inverter only):** `POST /mqtt_config` in `main/web_ui.c` now
   validates effective topic prefixes before any mutation via
   `mqtt_validate_topic_prefixes()` in `main/mqtt_client_app.c` (empty prefixes

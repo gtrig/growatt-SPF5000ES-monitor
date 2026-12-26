@@ -36,6 +36,19 @@ void mqtt_log_topic_prefix_warning(const char *growatt, const char *jk);
 bool mqtt_password_is_default(const char *password);
 esp_err_t mqtt_client_start(mqtt_client_t *client);
 esp_err_t mqtt_client_stop(mqtt_client_t *client);
+/* True when the client has a live handle and is connected. */
+bool mqtt_client_is_connected(void);
+/* True when MQTT may start: STA is connected (IP event) or the device
+ * is in AP mode (no STA config / STA fallback). False while a STA
+ * join is still pending. */
+bool mqtt_client_wifi_ready(void);
+/* Mark MQTT start as pending so mqtt_client_service() starts it once
+ * Wi-Fi is ready. Used on boot and when the Wi-Fi STA IP event fires. */
+void mqtt_client_mark_start_pending(void);
+/* Notify that Wi-Fi STA is connected / ready: schedule a prompt MQTT
+ * start via mqtt_client_service() instead of starting directly from
+ * the Wi-Fi event handler. */
+void mqtt_client_notify_wifi_ready(void);
 void mqtt_client_publish_status(mqtt_client_t *client);
 void mqtt_client_publish_jk_bms(mqtt_client_t *client);
 void mqtt_client_publish_holding(mqtt_client_t *client);

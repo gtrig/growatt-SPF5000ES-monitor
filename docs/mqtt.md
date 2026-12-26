@@ -276,3 +276,20 @@ creating a new one. Success, `mqtt_client_stop()`, and
 (client `enabled`) and defers during `polling_is_paused()` (OTA /
 `polling_pause()`). Attempts are logged (`MQTT reconnect scheduled
 attempt=...` / `MQTT reconnect attempt ...`).
+
+**P1-8 (v1.1.8) Wi-Fi-gated MQTT start / crash-loop fix:** v1.1.7 started
+MQTT in `app_main()` before Wi-Fi STA had an IP; the upstream worker then
+failed with `esp-tls: Host is unreachable`, disconnected, and the reconnect
+path re-created the client while the worker was still connecting, producing
+30 `StoreProhibited` panics in 45 s before `esp_ota_mark_app_valid_cancel_rollback()`
+(no rollback). v1.1.8 defers MQTT until Wi-Fi is ready: `app_main()` no
+longer calls `mqtt_client_init()`/`mqtt_client_start()` (double-init removed);
+it marks a start pending and `mqtt_client_service()` (polling task) starts
+it only when `mqtt_client_wifi_ready()` is true (STA IP via
+`IP_EVENT_STA_GOT_IP` or AP fallback). `mqtt_client_start()` itself guards
+re-entry (already connected) and defers when Wi-Fi is not ready; the Wi-Fi
+IP handler only notifies (`mqtt_client_notify_wifi_ready()`). Init/start/stop
+are serialized by `s_mqtt_mutex` (also protecting publish topic-prefix
+snapshots and the `connected` flag), and `mqtt_client_service()` consumes
+pending/reconnect flags under a spinlock. Backoff (5 s -> 10 s -> 30 s),
+`ENABLE_WRITE_TEST`, and the 15 s watchdog are unchanged.

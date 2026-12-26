@@ -48,8 +48,10 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 8. NimBLE host task (`nimble_port_init()` /
    `nimble_port_freertos_init(jk_bms_host_task)`) + `jk_bms_ble_task`
    (6144-byte stack, priority 8)
-9. MQTT auto-start if persisted `mqtt_enabled` and host set
-   (`mqtt_client_init()` / `mqtt_client_start()`)
+9. MQTT auto-start deferred until Wi-Fi STA has an IP (or AP fallback):
+   `app_main()` marks a start pending only; `mqtt_client_service()`
+   (polling task) calls `mqtt_client_start()` when `mqtt_client_wifi_ready()`.
+   (v1.1.8, P1-8: no init/start in `app_main()`; see [mqtt.md](mqtt.md))
 10. `esp_ota_mark_app_valid_cancel_rollback()` after startup finishes
 
 ## Boot sequence (display, `display/main/main.c` `app_main()`)
