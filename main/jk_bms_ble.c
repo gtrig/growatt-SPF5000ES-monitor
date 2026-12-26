@@ -101,18 +101,32 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
 {
     if (len < 300) return;
     jk_bms_state_t bms = ble->bms;
+    /* cell_count comes from the settings frame (0x96). Until it arrives,
+     * fall back to JK_BMS_MAX_CELLS; once set, never parse beyond it, so
+     * unused trailing cells read 0.000 V and do not win MIN/MAX. */
+    int cell_count = bms.cell_count;
+    if (cell_count <= 0 || cell_count > JK_BMS_MAX_CELLS) {
+        cell_count = JK_BMS_MAX_CELLS;
+    }
     // cell voltages 6-69, 2 bytes each, 0.001 V
-    for (int i = 0; i < 32 && 6 + i*2 + 1 < len; i++) {
+    for (int i = 0; i < cell_count && 6 + i*2 + 1 < len; i++) {
         bms.cell_voltages[i] = ((uint16_t)f[6+i*2] | ((uint16_t)f[6+i*2+1] << 8)) * 0.001f;
+    }
+    for (int i = cell_count; i < JK_BMS_MAX_CELLS; i++) {
+        bms.cell_voltages[i] = 0.0f;
+        bms.cell_resistances[i] = 0.0f;
     }
     if (len > 73) {
         bms.avg_cell_voltage = ((uint16_t)f[74] | ((uint16_t)f[75] << 8)) * 0.001f;
         bms.delta_cell_voltage = ((uint16_t)f[76] | ((uint16_t)f[77] << 8)) * 0.001f;
         bms.max_cell_num = f[78];
         bms.min_cell_num = f[79];
+        /* Clamp 1-based min/max to the reported cell count. */
+        if (bms.max_cell_num > (uint8_t)cell_count) bms.max_cell_num = (uint8_t)cell_count;
+        if (bms.min_cell_num > (uint8_t)cell_count) bms.min_cell_num = (uint8_t)cell_count;
     }
     if (len > 144) {
-        for (int i = 0; i < 32 && 80 + i*2 + 1 < len; i++) {
+        for (int i = 0; i < cell_count && 80 + i*2 + 1 < len; i++) {
             bms.cell_resistances[i] = ((uint16_t)f[80+i*2] | ((uint16_t)f[80+i*2+1] << 8)) * 0.001f;
         }
     }

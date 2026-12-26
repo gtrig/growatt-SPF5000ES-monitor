@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.0.42` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.0` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 

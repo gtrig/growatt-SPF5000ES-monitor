@@ -116,7 +116,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -170,7 +170,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -291,7 +291,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -392,7 +392,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -583,7 +583,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -656,7 +656,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.0.42</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1441,11 +1441,19 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         bms->emergency_duration_min,
         bms->rebulk_soc,
         (unsigned long long)((bms->last_update_ms && app_now_ms() >= bms->last_update_ms) ? (app_now_ms() - bms->last_update_ms) : 0));
-    for (int i = 0; i < JK_BMS_MAX_CELLS; i++) {
+    /* Only emit the cells reported in cell_count (settings frame). Unused
+     * trailing cells are 0.000 V and would otherwise make MIN always a
+     * non-existent cell. Fall back to the full array only if cell_count is
+     * not yet known. */
+    int jk_cell_count = bms->cell_count;
+    if (jk_cell_count <= 0 || jk_cell_count > JK_BMS_MAX_CELLS) {
+        jk_cell_count = JK_BMS_MAX_CELLS;
+    }
+    for (int i = 0; i < jk_cell_count; i++) {
         off = jk_json_append(buf, sizeof(buf), off, "%s%.3f", i ? "," : "", bms->cell_voltages[i]);
     }
     off = jk_json_append(buf, sizeof(buf), off, "],\"cell_resistances\":[");
-    for (int i = 0; i < JK_BMS_MAX_CELLS; i++) {
+    for (int i = 0; i < jk_cell_count; i++) {
         off = jk_json_append(buf, sizeof(buf), off, "%s%.3f", i ? "," : "", bms->cell_resistances[i]);
     }
     off = jk_json_append(buf, sizeof(buf), off, "]}");

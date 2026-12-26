@@ -34,7 +34,10 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
     0-based min/max cell numbers, cell resistances, mos temp, battery
     voltage/current, temperature sensors, errors, balance current,
     balancing, SOC, remaining/nominal capacity, cycle count, SOH,
-    total runtime, charge/discharge MOSFETs
+    total runtime, charge/discharge MOSFETs. Cell parsing is limited to
+    `cell_count` from the `0x96` settings frame; trailing slots in the
+    32-cell array are zeroed and `GET /jk_bms` and the JK-BMS page only
+    emit/show the reported count, so unused cells (0.000 V) never win MIN.
   - `0x03` device info: 16-byte name, HW, SW version
   Settings and device-info frames are kept in an 8-frame queue even when
   cell frames arrive faster than the parser task.

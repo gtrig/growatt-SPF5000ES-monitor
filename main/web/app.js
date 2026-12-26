@@ -964,7 +964,11 @@ function renderJk(){
   setText('jk-summary-avg', j.online ? `${(j.avg_cell_voltage || 0).toFixed(3)} V / Δ ${(j.delta_cell_voltage || 0).toFixed(3)} V` : '—');
   setText('jk-summary-mos', j.online ? ((j.mos_temp || 0).toFixed(1) + ' °C') : '—');
   setText('jk-summary-errors', j.online ? (jkErrorText(j.errors) + ' · ' + hex32(j.errors)) : '—');
-  const cells = (j.cell_voltages || []).map((v, i) => ({voltage:v, resistance:(j.cell_resistances || [])[i] || 0}));
+  /* Only show the cells reported in cell_count. Unused trailing entries in
+   * the 32-slot array read 0.000 V and would otherwise always win MIN. */
+  const count = Math.min(Number(j.cell_count) || 0, (j.cell_voltages || []).length);
+  const cells = (count ? (j.cell_voltages || []).slice(0, count) : (j.cell_voltages || []))
+    .map((v, i) => ({voltage:v, resistance:(j.cell_resistances || [])[i] || 0}));
   const tbody = $('jk-cells');
   if (tbody) {
     if (!j.online || !cells.length) {
@@ -972,9 +976,10 @@ function renderJk(){
         ? '<tr><td colspan="6">JK-BMS monitoring is disabled. Connect a BMS to turn it back on.</td></tr>'
         : '<tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr>';
     } else {
-      const maxC = cells.reduce((a, c, i) => c.voltage > a.v ? {i:i+1, v:c.voltage} : a, {i:1, v:0});
-      const minC = cells.reduce((a, c, i) => c.voltage < a.v ? {i:i+1, v:c.voltage} : a, {i:1, v:999});
-      tbody.innerHTML = cells.map((c, idx) => `<tr><td>${idx + 1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${idx + 1 === maxC.i ? 'MAX' : idx + 1 === minC.i ? 'MIN' : ''}</td><td>${j.charge_mosfet ? 'ON' : 'OFF'} / ${j.discharge_mosfet ? 'ON' : 'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`).join('');
+      let minC = cells[0], maxC = cells[0];
+      cells.forEach(c => { if (c.voltage < minC.voltage) minC = c; if (c.voltage > maxC.voltage) maxC = c; });
+      const minIdx = cells.indexOf(minC) + 1, maxIdx = cells.indexOf(maxC) + 1;
+      tbody.innerHTML = cells.map((c, idx) => `<tr><td>${idx + 1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${idx + 1 === maxIdx ? 'MAX' : idx + 1 === minIdx ? 'MIN' : ''}</td><td>${j.charge_mosfet ? 'ON' : 'OFF'} / ${j.discharge_mosfet ? 'ON' : 'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`).join('');
     }
   }
   if (j.online) setText('jk-settings', `Cells ${j.cell_count}, max charge ${j.max_charge_current} A, max discharge ${j.max_discharge_current} A`);
