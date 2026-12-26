@@ -35,7 +35,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
 | `/mqtt_status` | GET | MQTT config, connected state, `use_tls`, JK MAC/enabled |
-| `/wifi_status` | GET | STA/AP mode, SSID, and IP. Strings are JSON-escaped. |
+| `/wifi_status` | GET | STA/AP mode, SSID, and IP (`sta_ip`, `sta_ssid`, `ap_ssid`, `sta_enabled`). Strings are JSON-escaped. The Settings Wi-Fi page (`renderWifi` in `app.js`) shows `wifi-sta` as `Connected <ip>` and `wifi-current` as `Home Wi-Fi: <ssid> · <ip>` in STA mode, or `Access point: <ap_ssid> · 192.168.4.1` in AP mode. |
 | `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=&open=` — persist, `esp_restart()`. Blank password keeps the saved one. `open=1` stores an empty password for an open network. |
 | `/device_id` | POST | `?id=` — persist the header name. Empty clears it. Does not reboot. |
 | `/wifi_scan_start` | POST | Start an async nearby-network scan. SoftAP switches to AP+STA for the scan. |

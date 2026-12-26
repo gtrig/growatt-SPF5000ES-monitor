@@ -20,6 +20,23 @@ HTTP OTA writes only the app image, so a device whose bootloader was not
 reflashed with rollback enabled will not roll back until that bootloader
 is installed.
 
+## Display (v1.0.9)
+
+The display now has dual `ota_0` / `ota_1` partitions (3 MB each) plus
+`otadata`, in `display/partitions.csv` (kept `nvs` offset 0x9000 — size
+shrunk 0x6000→0x4000 to fit `otadata` 0xd000/0x2000 before `phy_init`
+0xf000/0x1000, and `ota_0`/`ota_1` aligned to 0x10000/0x310000; total
+≤ 8 MB). The ~1.6 MB display firmware
+fits in a 3 MB OTA partition. `GET /version` and `POST /ota` are served
+by `display/main/ota_http.c`, mirroring `web_ui.c`. The display has no
+global device PIN, so display OTA is unauthenticated (LAN only) and
+`POST /ota` stops MQTT polling (`mqtt_mon_pause_polling()`) before
+`esp_ota_begin()`, then `esp_ota_end()` / `esp_ota_set_boot_partition()`
+and reboots. After startup, `esp_ota_mark_app_valid_cancel_rollback()`
+confirms the new image, and the boot log reports the running partition.
+First install is still `idf.py -p /dev/ttyACM0 flash` from `display/`;
+do not flash the root inverter build to `ttyACM0`.
+
 ## Inspect
 
 `GET /version` returns `{"version": ..., "ui": ..., "partition": ...,

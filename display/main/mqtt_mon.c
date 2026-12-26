@@ -17,6 +17,7 @@ static const char *TAG = "mqtt_mon";
 static esp_mqtt_client_handle_t s_client;
 static bool s_connected;
 static bool s_started;
+static bool s_paused;
 static char s_error[80];
 static char s_client_id[32];
 static char s_topic[160];
@@ -151,6 +152,20 @@ void mqtt_mon_init(void)
     s_error[0] = '\0';
 }
 
+/* Pauses MQTT polling and releases the client (used before OTA flash writes).
+ * mqtt_mon_poll() becomes a no-op until mqtt_mon_resume_polling(). */
+void mqtt_mon_pause_polling(void)
+{
+    s_paused = true;
+    release_client();
+}
+
+/* Resumes MQTT polling after an aborted OTA upload. */
+void mqtt_mon_resume_polling(void)
+{
+    s_paused = false;
+}
+
 /* Releases the client and resets all devices (called on settings save). */
 void mqtt_mon_apply(void)
 {
@@ -165,6 +180,7 @@ void mqtt_mon_apply(void)
 /* Starts the MQTT client if not already started, when Wi-Fi/host are configured. */
 void mqtt_mon_poll(void)
 {
+    if (s_paused) return;
     display_settings_t *cfg = settings_get();
     if (!wifi_app_connected() || !cfg->mqtt_host[0]) {
         if (s_started) release_client();

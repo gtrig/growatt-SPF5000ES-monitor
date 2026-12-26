@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.0.8`
+The home header shows the display firmware version as `ESPGrowatt v1.0.9`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.0.8 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.0.9 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -58,6 +58,22 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   priority. The Battery tab switches JK-BMS charge, discharge, and
   emergency mode.
 * Wi-Fi, broker, devices, and PINs are stored in NVS namespace `lcdmon`
+* The `SETUP_MAIN` Settings landing page shows the assigned STA IP
+  (`wifi_app_ip()`) as `Wi-Fi: <SSID> — <IP>` when connected, and
+  `No IP` when not connected. The inverter Settings page likewise shows
+  `wifi-current`/`wifi-sta` with the assigned IP in STA and AP modes.
+* Dual OTA partitions (v1.0.9): `nvs` 0x9000/0x4000 (shrunk from
+  0x6000 to fit `otadata` before `phy_init`), `phy_init` 0xf000/0x1000,
+  `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000 and
+  `ota_1` 0x310000/0x300000 (3 MB each, `ota_0`/`ota_1` aligned to
+  0x10000 as required for app partitions). The current firmware (~1.6 MB)
+  fits in a 3 MB OTA partition. `GET /version` returns
+  `version`/`ui`/`partition`/`offset`/`size`; `POST /ota` (Content-Length
+  required, no global device PIN on the display — LAN only) stops MQTT
+  polling before `esp_ota_begin()`, then `esp_ota_end()` /
+  `esp_ota_set_boot_partition()` and reboots. After startup,
+  `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image.
+  Do not flash the root inverter build to `ttyACM0`.
 
 ## Build
 
@@ -69,9 +85,16 @@ idf.py build
 
 ## Flash
 
+First install only:
+
 ```bash
 idf.py -p /dev/ttyACM0 flash
 ```
+
+Subsequent updates are via OTA over the LAN (build from `display/`,
+`curl -T display/build/ESPGrowattDisplay.bin http://<display-ip>/ota`,
+then verify with `GET /version`). Do not flash the root inverter build
+to `ttyACM0` and do not OTA the display from a different project.
 
 Use the serial port that enumerates for the Waveshare board. After the
 first flash, complete setup on the touchscreen. The broker address and

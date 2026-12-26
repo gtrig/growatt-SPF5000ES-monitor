@@ -255,7 +255,7 @@ const wifiNets = [
 
 const ui = {
   scene:'live', screen:'home', selected:1, tab:'overview',
-  setup:'wifi', firstBoot:false, wifiSsid:'', wifiPass:'', mqttHost:'192.168.8.200', mqttPort:'1883',
+  setup:'wifi', firstBoot:false, wifiSsid:'Home-Solar', wifiIp:'192.168.8.50', wifiPass:'', mqttHost:'192.168.8.200', mqttPort:'1883',
   mqttUser:'', mqttPass:'', mqttTls:false, editId:null, draft:null,
   kb:null, kbShift:false, kbSym:false, dialog:null, toast:'', formError:'',
   lastCmd:'None', holdDelete:false
@@ -273,6 +273,7 @@ function setScene(name){
   ui.scene=name; ui.dialog=null; ui.toast=''; ui.formError=''; ui.kb=null; ui.holdDelete=false; ui.firstBoot=false;
   if(name==='live'){ui.screen='home'; ui.selected=1}
   if(name==='first'){ui.screen='welcome'; ui.firstBoot=true; ui.setup='wifi'; ui.wifiSsid=''; ui.wifiPass=''}
+  if(name==='main'){ui.screen='setup'; ui.setup='main'}
   if(name==='wifi'){ui.screen='setup'; ui.setup='wifi'}
   if(name==='mqtt'){ui.screen='setup'; ui.setup='mqtt'}
   if(name==='devices'){ui.screen='setup'; ui.setup='devices'}
@@ -291,7 +292,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.7</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.9</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
@@ -557,14 +558,29 @@ function dialogHtml(){
   </div></div>`;
 }
 
+function mainBody(){
+  /* SETUP_MAIN landing page (v1.0.9): shows the assigned STA IP when connected. */
+  const ssid = ui.wifiSsid || 'Home-Solar';
+  const ip = ui.wifiIp || '192.168.8.50';
+  return `<div class="setup">
+    <div class="field"><label>Wi-Fi</label><div class="fakein">${ssid} — ${ip}</div></div>
+    <button class="btn" data-setup="wifi">Change Wi-Fi</button>
+    <div class="field"><label>MQTT Broker</label><div class="fakein">${ui.mqttHost || '192.168.8.200'}:${ui.mqttPort || '1883'}${ui.mqttTls ? '  TLS' : ''}</div></div>
+    <button class="btn" data-setup="mqtt">Change broker</button>
+    <div class="field"><label>Devices</label><div class="fakein">${enabledDevices().length} of 4 devices configured</div></div>
+    <button class="btn" data-setup="devices">Manage devices</button>
+  </div>`;
+}
+
 function setupScreen(){
   if(ui.kb) return entryScreen();
   const title = ui.setup==='edit' ? 'Edit device' : 'Settings';
   let body = '';
-  if(ui.setup==='wifi') body = wifiBody();
-  if(ui.setup==='mqtt') body = mqttBody();
-  if(ui.setup==='devices') body = devicesBody();
-  if(ui.setup==='edit') body = editBody();
+  if(ui.setup==='main') body = mainBody();
+  else if(ui.setup==='wifi') body = wifiBody();
+  else if(ui.setup==='mqtt') body = mqttBody();
+  else if(ui.setup==='devices') body = devicesBody();
+  else if(ui.setup==='edit') body = editBody();
   return `<section class="screen">${headerSetup(title)}<div class="body">${body}</div></section>`;
 }
 
@@ -685,7 +701,7 @@ document.addEventListener('click', (ev)=>{
   if(t.dataset.go==='home'){ ui.screen = ui.scene==='empty' ? 'empty' : 'home'; ui.kb=null; ui.firstBoot=false; render(); return; }
   if(t.dataset.go==='welcome'){ ui.screen='welcome'; ui.kb=null; render(); return; }
   if(t.dataset.go==='kb-cancel'){ ui.kb=null; render(); return; }
-  if(t.dataset.go==='setup' || t.dataset.go==='setup-devices'){ ui.screen='setup'; ui.setup = t.dataset.go==='setup-devices'?'devices':'wifi'; ui.kb=null; render(); return; }
+  if(t.dataset.go==='setup' || t.dataset.go==='setup-devices'){ ui.screen='setup'; ui.setup = t.dataset.go==='setup-devices'?'devices':'main'; ui.kb=null; render(); return; }
   if(t.dataset.open){ ui.selected=Number(t.dataset.open); ui.screen='device'; ui.tab='overview'; render(); return; }
   if(t.dataset.tab){ ui.tab=t.dataset.tab; ui.dialog=null; render(); return; }
   if(t.dataset.setup==='join'){

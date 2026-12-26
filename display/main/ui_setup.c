@@ -333,10 +333,18 @@ void build_settings_main(void)
 
     /* Wi-Fi summary. */
     label(body, "Wi-Fi", &lv_font_montserrat_16, COL_TEXT);
-    char wifi_line[80];
-    snprintf(wifi_line, sizeof(wifi_line), "%s%s",
-             cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set",
-             wifi_app_connected() ? "  Connected" : "");
+    char wifi_line[96];
+    const char *ip = wifi_app_ip();
+    if (wifi_app_connected() && ip[0]) {
+        snprintf(wifi_line, sizeof(wifi_line), "%s — %s",
+                  cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set", ip);
+    } else if (wifi_app_connected()) {
+        snprintf(wifi_line, sizeof(wifi_line), "%s  Connected",
+                  cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set");
+    } else {
+        snprintf(wifi_line, sizeof(wifi_line), "%s — No IP",
+                  cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set");
+    }
     label(body, wifi_line, &lv_font_montserrat_14, wifi_app_connected() ? COL_OK : COL_MUTED);
     lv_obj_t *wifi_btn = button(body, "Change Wi-Fi", COL_CARD, COL_TEXT);
     lv_obj_set_width(wifi_btn, LV_PCT(100));

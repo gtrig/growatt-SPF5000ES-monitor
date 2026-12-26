@@ -1182,7 +1182,7 @@ function renderWifi(){
   if (!$('wifi-current')) return;
   setText('wifi-mode', w.mode || '—');
   setText('wifi-sta', w.sta_connected ? ('Connected ' + w.sta_ip) : 'Not connected');
-  setText('wifi-current', w.sta_ssid ? `Home Wi-Fi: ${w.sta_ssid}` : `Access point: ${w.ap_ssid || 'ESPGrowatt-Test'} · 192.168.4.1`);
+  setText('wifi-current', w.sta_ssid ? (w.sta_connected && w.sta_ip ? `Home Wi-Fi: ${w.sta_ssid} · ${w.sta_ip}` : `Home Wi-Fi: ${w.sta_ssid}`) : `Access point: ${w.ap_ssid || 'ESPGrowatt-Test'} · 192.168.4.1`);
   if (!editing('wifi-form')) {
     if (w.sta_ssid && $('wifi-ssid')) $('wifi-ssid').value = w.sta_ssid;
     const e = $('wifi-enabled'); if (e) e.checked = !!w.sta_enabled;

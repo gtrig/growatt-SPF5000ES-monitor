@@ -42,6 +42,9 @@ cd /home/gtrig/Projects/Personal/Arduino/ESPGrowatt
 idf.py build
 # Inverters (.231/.232): OTA only — POST /ota with the device PIN.
 # Do not flash the root build to /dev/ttyACM0 (that is the display project).
+# Display (v1.0.9): first install via ttyACM0, subsequent updates via
+# POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
+# display/partitions.csv, with otadata; verify with GET /version.
 ```
 
 After an OTA update, verify with `GET /version`. If home Wi-Fi is

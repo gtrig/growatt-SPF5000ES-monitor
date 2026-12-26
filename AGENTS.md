@@ -93,13 +93,24 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   JK-BMS `online` flag still uses 15 s.) Controls send PIN-protected
   MQTT commands.
 - Build and flash **only** from `display/`: `cd display && idf.py build &&
-  idf.py -p /dev/ttyACM0 flash`. Display partitions: `nvs` 0x9000/0x6000,
-  `phy_init` 0xf000/0x1000, `factory` 0x10000/6M. No OTA — there is no
-  `/ota` on the display.
-- The home header shows the display version as `ESPGrowatt v1.0.8`
+  idf.py -p /dev/ttyACM0 flash` for the first install. Subsequent updates
+  are via OTA: `POST /ota` on the display (Content-Length required, no
+  global device PIN — LAN only; stops MQTT polling before
+  `esp_ota_begin()`, then `esp_ota_end()` / `esp_ota_set_boot_partition()`
+  and reboots; `GET /version` returns `version`/`ui`/`partition`/`offset`/
+  `size`). Display partitions (v1.0.9): `nvs` 0x9000/0x4000 (shrunk
+  from 0x6000 to fit `otadata` before `phy_init`), `phy_init`
+  0xf000/0x1000, `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000,
+  `ota_1` 0x310000/0x300000 (3 MB each, total ≤ 8 MB; ~1.6 MB firmware
+  fits). Do not flash the root build to `ttyACM0` and do not OTA the
+  display from a different project.
+- The home header shows the display version as `ESPGrowatt v1.0.9`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.0.8 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.0.9 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- `SETUP_MAIN` (Settings landing page) shows the assigned STA IP via
+  `wifi_app_ip()`: `Wi-Fi: <SSID> — <IP>` when connected, `No IP` when
+  not connected.
 - Single-device home (view 1, `home_fill_card`/`refresh_home`): SOLAR/LOAD/
   BATTERY metrics, SOLAR TODAY/LOAD TODAY/BATTERY power, AVG CELL/CELL
   DIFF/MIN-MAX, and GRID/INVERTER/ENERGY TOTAL rows, plus info (inverter
@@ -179,10 +190,13 @@ idf.py build
 # Inverters: OTA (PIN required)
 curl -X POST -H "X-ESPGrowatt-Pin: <pin>" --data-binary @build/ESPGrowatt.bin http://192.168.8.231/ota
 curl -X POST -H "X-ESPGrowatt-Pin: <pin>" --data-binary @build/ESPGrowatt.bin http://192.168.8.232/ota
-# Display: separate project, ttyACM0 only
+# Display: separate project, first install via ttyACM0, subsequent updates via OTA
 cd display && idf.py build && idf.py -p /dev/ttyACM0 flash
+# Display OTA: curl -T display/build/ESPGrowattDisplay.bin http://<display-ip>/ota
+# (no PIN — verify with GET /version; do not flash the root build to ttyACM0)
 ```
 
 Always verify with `GET /version` after an OTA and `GET /jk_bms` /
 `GET /status.json` before declaring success. Do not flash the root build
-to `ttyACM0` (that device is the display) and do not OTA the display.
+to `ttyACM0` (that device is the display) and do not OTA the display from
+a different project.

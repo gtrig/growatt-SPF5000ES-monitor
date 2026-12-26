@@ -16,3 +16,7 @@ const char *mqtt_mon_error(void);
 bool mqtt_mon_send(int device_index, const char *leaf, const char *command);
 /* Sends a JK-BMS command via mqtt_mon_publish_cmd. */
 bool mqtt_mon_send_jk(int device_index, const char *leaf, const char *command);
+/* Pauses MQTT polling and releases the client (used before OTA flash writes). */
+void mqtt_mon_pause_polling(void);
+/* Resumes MQTT polling (used after an aborted OTA upload). */
+void mqtt_mon_resume_polling(void);

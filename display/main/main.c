@@ -2,6 +2,7 @@
 
 #include "model.h"
 #include "mqtt_mon.h"
+#include "ota_http.h"
 #include "settings.h"
 #include "ui.h"
 #include "waveshare_rgb_lcd_port.h"
@@ -10,6 +11,8 @@
 
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -76,7 +79,17 @@ void app_main(void)
         esp_lv_adapter_unlock();
     }
 
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    if (running) {
+        ESP_LOGI(TAG, "Running partition: %s at 0x%x size %u", running->label,
+                 (uint32_t)running->address, (uint32_t)running->size);
+    }
+
     wifi_app_start();
+    ota_http_start();
     xTaskCreate(net_task, "net", 16384, NULL, 5, NULL);
+    /* Confirm this firmware boots only after startup finished, so a crash
+     * during init can still roll back to the previous OTA image. */
+    esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "LCD monitor v%s ready", DISPLAY_VERSION);
 }

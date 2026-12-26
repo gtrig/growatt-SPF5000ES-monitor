@@ -14,6 +14,7 @@ idf_component_register(
         "ui_home.c"
         "ui_device.c"
         "ui_setup.c"
+        "ota_http.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
@@ -26,4 +27,8 @@ idf_component_register(
         waveshare_rgb_lcd_port
         esp_lvgl_adapter
         lvgl
+        esp_http_server
+        esp_partition
+        app_update
+        esp_system
 )
