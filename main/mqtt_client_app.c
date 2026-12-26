@@ -539,10 +539,15 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
             g_state->mqtt_enabled = true;
             app_state_give_lock();
         }
+        /* v1.1.11: release mqtt_lock before settings_save_mqtt() so a
+         * concurrent poll_once holding app_state_lock cannot deadlock
+         * against save taking app_state_lock while mqtt_lock is held. */
+        mqtt_unlock();
         settings_save_mqtt();
-        app_state_log("MQTT started: %s:%d", client->host, client->port);
+        app_state_log("MQTT started");
+    } else {
+        mqtt_unlock();
     }
-    mqtt_unlock();
     return err;
 }
 
@@ -564,8 +569,9 @@ esp_err_t mqtt_client_stop(mqtt_client_t *client)
         g_state->mqtt_enabled = false;
         app_state_give_lock();
     }
-    settings_save_mqtt();
+    /* v1.1.11: release mqtt_lock before NVS I/O (same reason as start). */
     mqtt_unlock();
+    settings_save_mqtt();
     return ESP_OK;
 }
 
@@ -754,6 +760,8 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
      * when fresh (< 15 s); stale/offline publishes retain the last
      * sensor values (state topics override them). */
     if (!client || !g_state) return;
+    static bool s_jk_first_publish_done = false;
+    bool first_publish = !s_jk_first_publish_done;
     char jk_prefix[64];
     mqtt_snapshot_prefix(client, true, jk_prefix, sizeof(jk_prefix));
     const char *prefix = jk_prefix[0] ? jk_prefix : "jk-bms";
@@ -852,6 +860,12 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     mqtt_publish_text(topic, jk_errors, 1);
 
     /* per-cell voltages / resistances */
+    if (first_publish) {
+        /* Skip the first per-cell burst; state/sensor topics above
+         * already went out. The next fresh poll publishes the full set. */
+        s_jk_first_publish_done = true;
+        return;
+    }
     uint8_t cell_count = bms.cell_count > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : bms.cell_count;
     for (int i = 1; i <= JK_BMS_MAX_CELLS; i++) {
         if (i > cell_count) break;
@@ -1060,13 +1074,23 @@ void mqtt_client_service(void)
     }
     mqtt_unlock();
     mqtt_state_lock();
+    /* v1.1.11: do not restart while a worker is already connecting
+     * (s_mqtt_started) — destroying/re-creating the client mid-connect
+     * was the previous crash-loop path. Also respect backoff: a pending
+     * flag set by a failed start must wait for s_next_retry_ms, not
+     * retry every poll. Initial pending (attempt 0) is still immediate. */
     if (s_mqtt && (client_enabled || gstate_enabled) && client_has_host && !client_connected
-        && !polling_is_paused()
+        && !polling_is_paused() && !s_mqtt_started
         && (s_mqtt_start_pending
             || (s_reconnect_pending && s_next_retry_ms && app_now_ms() >= s_next_retry_ms))) {
-        should_start = true;
-        attempt = s_reconnect_attempts;
-        s_reconnect_pending = false;
+        if (s_reconnect_attempts > 0 && s_next_retry_ms && app_now_ms() < s_next_retry_ms) {
+            /* Backoff not yet expired: keep pending for the next poll. */
+            s_mqtt_start_pending = true;
+        } else {
+            should_start = true;
+            attempt = s_reconnect_attempts;
+            s_reconnect_pending = false;
+        }
     }
     mqtt_state_unlock();
     if (should_start && !mqtt_client_wifi_ready()) {

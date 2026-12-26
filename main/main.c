@@ -38,8 +38,11 @@ static const char *TAG = "app";
  * aborts/panics on timeout instead of only logging. */
 #define WATCHDOG_TIMEOUT_MS 15000
 #define WATCHDOG_HEARTBEAT_MS 1000
-#define WATCHDOG_HEARTBEAT_STACK 2048
-#define WATCHDOG_HEARTBEAT_PRIORITY 11
+#define WATCHDOG_HEARTBEAT_STACK 4096
+/* v1.1.11: raise above the NimBLE host task (configMAX_PRIORITIES-4 = 12)
+ * so the heartbeat can preempt a busy host task and feed the watchdog
+ * even during BLE notification storms / scan churn. */
+#define WATCHDOG_HEARTBEAT_PRIORITY 13
 
 static void watchdog_heartbeat_task(void *arg)
 {
@@ -571,13 +574,13 @@ void app_main(void)
     web_ui_init();
     tcp_debug_start();
 
-    xTaskCreate(polling_task, "polling", 8192, NULL, 10, NULL);
+    xTaskCreate(polling_task, "polling", 16384, NULL, 10, NULL);
 
     // JK-BMS BLE (Bluetooth only, syssi/esphome-jk-bms protocol)
     // NimBLE host task runs nimble_port_run(); jk_bms_ble_task does scan / re-request.
     nimble_port_init();
     nimble_port_freertos_init(jk_bms_host_task);
-    xTaskCreate(jk_bms_ble_task, "jk_bms_ble", 6144, &g_state->jk_bms, 8, NULL);
+    xTaskCreate(jk_bms_ble_task, "jk_bms_ble", 8192, &g_state->jk_bms, 8, NULL);
 
     // MQTT client: do NOT init/start here (double-init + start before
     // Wi-Fi IP caused the v1.1.7 crash-loop). mqtt_client_init is done

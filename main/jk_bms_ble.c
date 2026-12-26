@@ -33,6 +33,11 @@ static ble_uuid16_t JK_SVC_UUID = BLE_UUID16_INIT(0xFFE0);
 static volatile bool s_connecting = false;
 static volatile bool s_notify_ready = false;
 static volatile bool s_handshake_sent = false;
+/* v1.1.11: guard against repeated ble_gap_terminate() calls from the
+ * 1 s task loop while the DISCONNECT event is still pending. Terminating
+ * every loop iteration queues repeated disconnects in the NimBLE host
+ * task, starving the watchdog heartbeat. Clear on reset/disconnect. */
+static volatile bool s_terminating = false;
 static uint8_t s_handshake_tries = 0;
 static uint64_t s_connected_at_ms = 0;
 static uint64_t s_notify_ready_at_ms = 0;
@@ -349,6 +354,7 @@ static bool jk_bms_mac_matches(const char *configured, const char *seen)
 
 static void jk_bms_reset_session(void)
 {
+    s_terminating = false;
     s_notify_ready = false;
     s_handshake_sent = false;
     s_handshake_tries = 0;
@@ -877,6 +883,16 @@ void jk_bms_ble_disconnect(void)
     jk_bms_log("JK-BMS disconnected and disabled");
 }
 
+static void jk_bms_terminate_once(void)
+{
+    if (!s_ble || s_terminating) return;
+    if (s_ble->conn_handle != 0xFFFF) {
+        s_terminating = true;
+        ESP_LOGW(TAG, "Terminating JK-BMS connection (once) to rescan");
+        ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+    }
+}
+
 void jk_bms_host_task(void *arg)
 {
     (void)arg;
@@ -913,9 +929,7 @@ void jk_bms_ble_task(void *arg)
                 ESP_LOGE(TAG, "GATT notify not ready %llu ms after connect (svc_end=%u write=%u notify=%u dsc_started=%d); terminating to rescan",
                          (unsigned long long)(now - s_connected_at_ms),
                          (unsigned)s_svc_end, (unsigned)s_write_handle, (unsigned)s_notify_handle, (int)s_dsc_started);
-                if (s_ble->conn_handle != 0xFFFF) {
-                    ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
-                }
+                jk_bms_terminate_once();
             } else if (s_notify_ready && !s_handshake_sent) {
                 /* JK beeps on every command write. Send the startup pair once
                  * notifications are on; cell info then streams by itself. */
@@ -936,9 +950,7 @@ void jk_bms_ble_task(void *arg)
                        (now - s_handshake_ms) > JK_HANDSHAKE_GIVE_UP_MS && s_handshake_tries >= JK_HANDSHAKE_MAX_TRIES) {
                 ESP_LOGW(TAG, "No JK frames after %u handshake attempts over %llu ms, reconnecting",
                          s_handshake_tries, (unsigned long long)(now - s_handshake_ms));
-                if (s_ble->conn_handle != 0xFFFF) {
-                    ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
-                }
+                jk_bms_terminate_once();
             }
         } else if (!s_manual_scan && !s_connecting) {
             /* Auto-scan only when a BMS MAC is configured. Scanning with no
