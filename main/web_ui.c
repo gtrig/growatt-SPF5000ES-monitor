@@ -116,7 +116,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.4</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -170,7 +170,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.4</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -291,7 +291,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.4</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -392,7 +392,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.4</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -583,7 +583,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.4</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -656,7 +656,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.4</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.5</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -716,11 +716,13 @@ static esp_err_t wifi_redirect_handler(httpd_req_t *req)
     char host[64] = {0};
     char location[96];
     if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK || !host[0]) {
-        if (g_state && g_state->wifi_sta_ip[0]) {
-            snprintf(host, sizeof(host), "%s", g_state->wifi_sta_ip);
-        } else {
-            snprintf(host, sizeof(host), "192.168.4.1");
+        char sta_ip[16] = {0};
+        if (g_state) {
+            app_state_take_lock();
+            strncpy(sta_ip, g_state->wifi_sta_ip, sizeof(sta_ip) - 1);
+            app_state_give_lock();
         }
+        snprintf(host, sizeof(host), "%s", sta_ip[0] ? sta_ip : "192.168.4.1");
     }
     snprintf(location, sizeof(location), "http://%s/settings", host);
     httpd_resp_set_status(req, "302 Found");
@@ -1043,13 +1045,22 @@ static bool holding_switch_point(int value, uint16_t battery_type, int li_min, i
 
 static bool holding_write_allowed(int addr, int value, char *err, size_t err_len)
 {
-    uint16_t battery_type = g_state->growatt.holding[39];
-    if (addr >= 45 && !g_state->growatt.holding_ext_valid) {
+    uint16_t battery_type;
+    bool holding_ext_valid;
+    bool input_valid;
+    uint16_t input0;
+    app_state_take_lock();
+    battery_type = g_state->growatt.holding[39];
+    holding_ext_valid = g_state->growatt.holding_ext_valid;
+    input_valid = g_state->growatt.input_valid;
+    input0 = g_state->growatt.input[0];
+    app_state_give_lock();
+    if (addr >= 45 && !holding_ext_valid) {
         snprintf(err, err_len, "Wait until the inverter returns the extended settings");
         return false;
     }
     if ((addr == 18 || addr == 19 || addr == 39) &&
-        (!g_state->growatt.input_valid || g_state->growatt.input[0] != 0)) {
+        (!input_valid || input0 != 0)) {
         snprintf(err, err_len, "Battery type, output voltage, and output frequency can be changed only in standby");
         return false;
     }
@@ -1181,21 +1192,32 @@ static esp_err_t write_holding_setting(httpd_req_t *req, int addr, int value)
     if (!inverter_write_holding((uint16_t)addr, (uint16_t)value, 20000, &result)) {
         return send_write_json(req, 504, "{\"ok\":false,\"error\":\"The inverter write timed out\"}");
     }
+    char last_error[128] = {0};
+    app_state_take_lock();
+    strncpy(last_error, g_state->modbus.last_error, sizeof(last_error) - 1);
+    last_error[sizeof(last_error) - 1] = '\0';
+    uint16_t readback = 0;
+    if (addr >= 0 && addr < GROWATT_HOLDING_COUNT) readback = g_state->growatt.holding[addr];
+    app_state_give_lock();
     if (result != MB_OK) {
         snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}",
-                 g_state->modbus.last_error[0] ? g_state->modbus.last_error : "Write failed");
+                 last_error[0] ? last_error : "Write failed");
         return send_write_json(req, 503, json);
     }
     polling_request_once();
     snprintf(json, sizeof(json), "{\"ok\":true,\"addr\":%d,\"value\":%d,\"readback\":%u}",
-             addr, value, g_state->growatt.holding[addr]);
+             addr, value, readback);
     return send_write_json(req, 200, json);
 }
 
 static esp_err_t toggle_handler(httpd_req_t *req)
 {
     if (!require_pin(req)) return ESP_OK;
-    uint16_t value = (g_state->growatt.holding[0] == 0x0000) ? 0x0100 : 0x0000;
+    uint16_t current = 0;
+    app_state_take_lock();
+    current = g_state->growatt.holding[0];
+    app_state_give_lock();
+    uint16_t value = (current == 0x0000) ? 0x0100 : 0x0000;
     return write_holding_setting(req, 0, value);
 }
 
@@ -1299,7 +1321,9 @@ static esp_err_t jk_bms_connect_handler(httpd_req_t *req)
     char mac[18] = {0};
     if (httpd_get_query_str(req, "mac", mac, sizeof(mac))) {
         jk_bms_ble_connect_by_mac(mac);
+        app_state_take_lock();
         g_state->jk_bms.enabled = true;
+        app_state_give_lock();
         settings_save_jk_bms();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "JK-BMS connect requested", 22);
@@ -1479,7 +1503,9 @@ static esp_err_t jk_bms_scan_handler(httpd_req_t *req)
     jk_bms_ble_get_scan_devices(entries, JK_BMS_MAX_SCAN_DEVICES, &count);
     char buf[4096];
     char connected_mac[40];
+    app_state_take_lock();
     json_escape(connected_mac, sizeof(connected_mac), g_state->jk_bms.mac);
+    app_state_give_lock();
     size_t off = 0;
     off = jk_json_append(buf, sizeof(buf), off,
         "{\"scanning\":%s,\"count\":%u,\"connected_mac\":\"%s\",\"devices\":[",
@@ -1525,7 +1551,9 @@ static esp_err_t jk_bms_scan_connect_handler(httpd_req_t *req)
     int index = -1;
     if (httpd_get_query_int(req, "index", &index) && index >= 0) {
         if (jk_bms_ble_connect_scan_index(index) == ESP_OK) {
+            app_state_take_lock();
             g_state->jk_bms.enabled = true;
+            app_state_give_lock();
             settings_save_jk_bms();
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "JK-BMS connect from scan requested", 38);
@@ -1635,11 +1663,19 @@ static esp_err_t jk_config_handler(httpd_req_t *req)
         httpd_resp_set_status(req, "400 Bad Request");
         return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Missing key or value\"}", HTTPD_RESP_USE_STRLEN);
     }
-    if (!g_state->jk_bms.connected || !g_state->jk_bms.bms.settings_valid) {
+    bool connected;
+    bool settings_valid;
+    char sw_version[40] = {0};
+    app_state_take_lock();
+    connected = g_state->jk_bms.connected;
+    settings_valid = g_state->jk_bms.bms.settings_valid;
+    strncpy(sw_version, g_state->jk_bms.bms.sw_version, sizeof(sw_version) - 1);
+    app_state_give_lock();
+    if (!connected || !settings_valid) {
         httpd_resp_set_status(req, "409 Conflict");
         return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS settings are not ready\"}", HTTPD_RESP_USE_STRLEN);
     }
-    if (atoi(g_state->jk_bms.bms.sw_version) < 11) {
+    if (atoi(sw_version) < 11) {
         httpd_resp_set_status(req, "409 Conflict");
         return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS software 11 or newer is required\"}", HTTPD_RESP_USE_STRLEN);
     }
@@ -1667,7 +1703,11 @@ static esp_err_t jk_config_handler(httpd_req_t *req)
         return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Value must be a whole number\"}", HTTPD_RESP_USE_STRLEN);
     }
     if (field->is_switch) value = value >= 0.5f ? 1.0f : 0.0f;
-    if (field->device_info && !g_state->jk_bms.bms.device_info_valid) {
+    bool device_info_valid;
+    app_state_take_lock();
+    device_info_valid = g_state->jk_bms.bms.device_info_valid;
+    app_state_give_lock();
+    if (field->device_info && !device_info_valid) {
         httpd_resp_set_status(req, "409 Conflict");
         return httpd_resp_send(req, "{\"ok\":false,\"error\":\"JK-BMS device info is not ready\"}", HTTPD_RESP_USE_STRLEN);
     }
@@ -1814,7 +1854,9 @@ static esp_err_t poll_interval_handler(httpd_req_t *req)
     if (httpd_get_query_int(req, "interval", &value)) {
         if (value < 2000) value = 2000;
         if (value > 60000) value = 60000;
+        app_state_take_lock();
         g_state->poll_interval_ms = (uint32_t)value;
+        app_state_give_lock();
         settings_save_polling();
         app_state_log("Poll interval set to %u ms", value);
     }
@@ -1833,43 +1875,60 @@ static esp_err_t mqtt_config_handler(httpd_req_t *req)
     char mqtt_user[96] = {0};
     char mqtt_topic[192] = {0};
     char jk_topic[192] = {0};
-    if (httpd_get_query_str(req, "host", mqtt_host, sizeof(mqtt_host))) {
-        url_decode_inplace(mqtt_host);
+    char mqtt_password[192] = {0};
+    bool have_host = httpd_get_query_str(req, "host", mqtt_host, sizeof(mqtt_host));
+    if (have_host) url_decode_inplace(mqtt_host);
+    bool have_user = httpd_get_query_str(req, "user", mqtt_user, sizeof(mqtt_user));
+    if (have_user) url_decode_inplace(mqtt_user);
+    bool have_password = httpd_get_query_str(req, "password", mqtt_password, sizeof(mqtt_password)) && mqtt_password[0];
+    if (have_password) url_decode_inplace(mqtt_password);
+    bool have_topic = httpd_get_query_str(req, "growatt_topic", mqtt_topic, sizeof(mqtt_topic)) ||
+                      httpd_get_query_str(req, "topic", mqtt_topic, sizeof(mqtt_topic));
+    if (have_topic) url_decode_inplace(mqtt_topic);
+    bool have_jk = httpd_get_query_str(req, "jk_topic", jk_topic, sizeof(jk_topic)) ||
+                   httpd_get_query_str(req, "jk_bms_topic", jk_topic, sizeof(jk_topic));
+    if (have_jk) url_decode_inplace(jk_topic);
+    int port = -1;
+    if (httpd_get_query_str(req, "port", port_str, sizeof(port_str))) {
+        port = (int)strtol(port_str, NULL, 10);
+    }
+    int use_tls = -1;
+    if (httpd_get_query_str(req, "use_tls", port_str, sizeof(port_str))) {
+        use_tls = (int)strtol(port_str, NULL, 10);
+    }
+    /* Apply all config values under the lock, then release before init/start
+     * (mqtt_client_start() calls settings_save_mqtt(), which takes the lock). */
+    app_state_take_lock();
+    if (have_host) {
         strncpy(g_state->mqtt_host, mqtt_host, sizeof(g_state->mqtt_host) - 1);
         g_state->mqtt_host[sizeof(g_state->mqtt_host) - 1] = '\0';
     }
-    if (httpd_get_query_str(req, "user", mqtt_user, sizeof(mqtt_user))) {
-        url_decode_inplace(mqtt_user);
+    if (have_user) {
         strncpy(g_state->mqtt_user, mqtt_user, sizeof(g_state->mqtt_user) - 1);
         g_state->mqtt_user[sizeof(g_state->mqtt_user) - 1] = '\0';
     }
-    char mqtt_password[192] = {0};
-    if (httpd_get_query_str(req, "password", mqtt_password, sizeof(mqtt_password)) && mqtt_password[0]) {
-        url_decode_inplace(mqtt_password);
+    if (have_password) {
         strncpy(g_state->mqtt_password, mqtt_password, sizeof(g_state->mqtt_password) - 1);
         g_state->mqtt_password[sizeof(g_state->mqtt_password) - 1] = '\0';
     }
-    if (httpd_get_query_str(req, "growatt_topic", mqtt_topic, sizeof(mqtt_topic)) ||
-        httpd_get_query_str(req, "topic", mqtt_topic, sizeof(mqtt_topic))) {
-        url_decode_inplace(mqtt_topic);
+    if (have_topic) {
         strncpy(g_state->mqtt_topic, mqtt_topic, sizeof(g_state->mqtt_topic) - 1);
         g_state->mqtt_topic[sizeof(g_state->mqtt_topic) - 1] = '\0';
     }
-    if (httpd_get_query_str(req, "jk_topic", jk_topic, sizeof(jk_topic)) ||
-        httpd_get_query_str(req, "jk_bms_topic", jk_topic, sizeof(jk_topic))) {
-        url_decode_inplace(jk_topic);
+    if (have_jk) {
         strncpy(g_state->jk_bms_topic, jk_topic, sizeof(g_state->jk_bms_topic) - 1);
         g_state->jk_bms_topic[sizeof(g_state->jk_bms_topic) - 1] = '\0';
     }
-    if (httpd_get_query_str(req, "port", port_str, sizeof(port_str))) {
-        g_state->mqtt_client.port = strtol(port_str, NULL, 10);
-    }
-    if (httpd_get_query_str(req, "use_tls", port_str, sizeof(port_str))) {
-        g_state->mqtt_client.use_tls = (strtol(port_str, NULL, 10) != 0);
-    }
+    if (port >= 0) g_state->mqtt_client.port = (int)port;
+    if (use_tls >= 0) g_state->mqtt_client.use_tls = (use_tls != 0);
+    app_state_give_lock();
     mqtt_client_init(&g_state->mqtt_client);
     /* Preserve port/tls set above after init (init resets use_tls) */
-    if (g_state->mqtt_client.port == 0) g_state->mqtt_client.port = 1883;
+    app_state_take_lock();
+    if (port >= 0) g_state->mqtt_client.port = (int)port;
+    else if (g_state->mqtt_client.port == 0) g_state->mqtt_client.port = 1883;
+    if (use_tls >= 0) g_state->mqtt_client.use_tls = (use_tls != 0);
+    app_state_give_lock();
     mqtt_client_start(&g_state->mqtt_client);
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "MQTT configured", 13);
@@ -1885,9 +1944,14 @@ static esp_err_t device_id_handler(httpd_req_t *req)
         return httpd_resp_send(req, "Missing id", 10);
     }
     url_decode_inplace(raw);
-    device_id_sanitize(g_state->device_id, sizeof(g_state->device_id), raw);
+    char sanitized[32] = {0};
+    device_id_sanitize(sanitized, sizeof(sanitized), raw);
+    app_state_take_lock();
+    strncpy(g_state->device_id, sanitized, sizeof(g_state->device_id) - 1);
+    g_state->device_id[sizeof(g_state->device_id) - 1] = '\0';
+    app_state_give_lock();
     settings_save_device_id();
-    app_state_log("Device identifier %s", g_state->device_id[0] ? g_state->device_id : "cleared");
+    app_state_log("Device identifier %s", sanitized[0] ? sanitized : "cleared");
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_send(req, "Device identifier saved", 23);
 }
@@ -1904,21 +1968,42 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
     int channel = -1, max_sta = -1, enabled = -1;
     if (httpd_get_query_str(req, "ssid", ssid, sizeof(ssid))) {
         url_decode_inplace(ssid);
-        strncpy(g_state->wifi_ssid, ssid, sizeof(g_state->wifi_ssid) - 1);
-        g_state->wifi_ssid[sizeof(g_state->wifi_ssid) - 1] = '\0';
     }
     int open_net = 0;
     if (httpd_get_query_int(req, "open", &open_net) && open_net) {
-        g_state->wifi_password[0] = '\0';
+        password[0] = '\0';
     } else if (httpd_get_query_str(req, "password", password, sizeof(password)) && password[0]) {
         url_decode_inplace(password);
+    }
+    if (httpd_get_query_int(req, "channel", &channel)) {
+        app_state_take_lock();
+        g_state->wifi_channel = channel;
+        app_state_give_lock();
+    }
+    if (httpd_get_query_int(req, "max_sta", &max_sta)) {
+        app_state_take_lock();
+        g_state->wifi_max_sta = max_sta;
+        app_state_give_lock();
+    }
+    if (httpd_get_query_int(req, "enabled", &enabled)) {
+        app_state_take_lock();
+        g_state->wifi_enabled = (enabled != 0);
+        app_state_give_lock();
+    }
+    /* Apply SSID/password/enabled together under the lock, then save. */
+    app_state_take_lock();
+    if (ssid[0]) {
+        strncpy(g_state->wifi_ssid, ssid, sizeof(g_state->wifi_ssid) - 1);
+        g_state->wifi_ssid[sizeof(g_state->wifi_ssid) - 1] = '\0';
+    }
+    if (password[0]) {
         strncpy(g_state->wifi_password, password, sizeof(g_state->wifi_password) - 1);
         g_state->wifi_password[sizeof(g_state->wifi_password) - 1] = '\0';
+    } else if (open_net) {
+        g_state->wifi_password[0] = '\0';
     }
-    if (httpd_get_query_int(req, "channel", &channel)) g_state->wifi_channel = channel;
-    if (httpd_get_query_int(req, "max_sta", &max_sta)) g_state->wifi_max_sta = max_sta;
-    if (httpd_get_query_int(req, "enabled", &enabled)) g_state->wifi_enabled = (enabled != 0);
     if (!g_state->wifi_ssid[0]) g_state->wifi_enabled = false;
+    app_state_give_lock();
     settings_save_wifi();
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_send(req, "Wi-Fi configured, rebooting", 22);
@@ -1934,21 +2019,28 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
     char growatt_json[140];
     char jk_topic_json[140];
     char jk_mac_json[40];
+    app_state_take_lock();
     json_escape(host_json, sizeof(host_json), g_state->mqtt_host);
     json_escape(user_json, sizeof(user_json), g_state->mqtt_user);
     json_escape(growatt_json, sizeof(growatt_json), g_state->mqtt_topic);
     json_escape(jk_topic_json, sizeof(jk_topic_json), g_state->jk_bms_topic);
     json_escape(jk_mac_json, sizeof(jk_mac_json), g_state->jk_bms.mac);
+    bool mqtt_enabled = g_state->mqtt_enabled;
+    bool mqtt_connected = g_state->mqtt_client.connected;
+    int mqtt_port = g_state->mqtt_client.port;
+    bool jk_enabled = g_state->jk_bms.enabled;
+    bool use_tls = g_state->mqtt_client.use_tls;
+    app_state_give_lock();
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"connected\":%s,\"host\":\"%s\",\"port\":%d,\"user\":\"%s\","
         "\"growatt_topic\":\"%s\",\"jk_bms_topic\":\"%s\",\"jk_mac\":\"%s\",\"jk_enabled\":%s,"
         "\"use_tls\":%s}",
-        g_state->mqtt_enabled ? "true" : "false",
-        g_state->mqtt_client.connected ? "true" : "false",
-        host_json, g_state->mqtt_client.port, user_json,
+        mqtt_enabled ? "true" : "false",
+        mqtt_connected ? "true" : "false",
+        host_json, mqtt_port, user_json,
         growatt_json, jk_topic_json,
-        jk_mac_json, g_state->jk_bms.enabled ? "true" : "false",
-        g_state->mqtt_client.use_tls ? "true" : "false");
+        jk_mac_json, jk_enabled ? "true" : "false",
+        use_tls ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }
@@ -2113,11 +2205,13 @@ static esp_err_t wildcard_handler(httpd_req_t *req)
     char host[64] = {0};
     char location[96];
     if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK || !host[0]) {
-        if (g_state && g_state->wifi_sta_ip[0]) {
-            snprintf(host, sizeof(host), "%s", g_state->wifi_sta_ip);
-        } else {
-            snprintf(host, sizeof(host), "192.168.4.1");
+        char sta_ip[16] = {0};
+        if (g_state) {
+            app_state_take_lock();
+            strncpy(sta_ip, g_state->wifi_sta_ip, sizeof(sta_ip) - 1);
+            app_state_give_lock();
         }
+        snprintf(host, sizeof(host), "%s", sta_ip[0] ? sta_ip : "192.168.4.1");
     }
     snprintf(location, sizeof(location), "http://%s/", host);
     httpd_resp_set_status(req, "302 Found");

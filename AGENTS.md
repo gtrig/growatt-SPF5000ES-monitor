@@ -154,9 +154,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
   URI-registration `esp_err_t`s are logged, as are MQTT
   `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.13`
+- The home header shows the display version as `ESPGrowatt v1.1.14`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.13 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.14 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 - **P0-5 (v1.1.13 display, v1.1.3 inverter) task watchdog:** `watchdog_init()`
   in both `main/main.c` and `display/main/main.c` initializes `esp_task_wdt`
@@ -271,10 +271,32 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.4`). It is also stamped into all six page footers in
+  (currently `1.1.5`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P1-2 (v1.1.5 inverter, v1.1.14 display):** httpd handlers in `main/web_ui.c`
+  (`wifi_config`, `mqtt_config`, `device_id`, `mqtt_status`, `poll_interval`,
+  `jk_bms_connect`/`scan_connect`, `jk_bms_scan`, `jk_config`,
+  `write_holding_setting`, `toggle`, `holding_write_allowed`, redirect
+  handlers) take `app_state_take_lock()` / `app_state_give_lock()` around
+  direct `g_state` reads/writes and release before calling
+  `settings_save_*()` or `mqtt_client_init()`/`start()`/`stop()`.
+  `settings_save_*()` in `main/settings.c` snapshots `g_state` under the
+  same lock before writing NVS; `device_pin_store()`/`device_pin_is_set()`/
+  `device_pin_matches()` and `polling_start()`/`polling_stop()` also take
+  the lock, and `mqtt_client_init()` reads `g_state` under the lock.
+  In `main/state.c`, `s_write_pending`/`s_write_done`/`s_write_async` are
+  only read/written under `s_write_mutex` (via `write_lock()` /
+  `write_unlock()` / `write_is_pending()` / `write_is_done()`), with the
+  Modbus write done outside the lock, and `xSemaphoreCreateMutex()` returns
+  are checked in `app_state_init()`. Display: `settings.c` creates a
+  settings mutex in `settings_init()` (checked), `settings_save()`
+  snapshots `s_cfg` under it and releases before NVS I/O, and
+  `ui_setup.c` guards `entry_done()`/`join_wifi()`/`save_broker()`/
+  `toggle_tls()`/`save_device()`/`delete_device()` writes with the same
+  lock; `load_str()` now truncates stored strings into a scratch buffer
+  (mirroring `main/settings.c`).
   **P1-1 (v1.1.4, inverter only):** `modbus_write_single_register()` in
   `main/growatt_modbus.c` now uses `read_write_response_scan()` with the
   same header-scan / TX-echo discard protection as reads — stray bytes
@@ -324,11 +346,12 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   This is an inverter-only fix — it does not touch the display firmware
   or `DISPLAY_VERSION`.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
-  (currently `1.1.13`); bump it on every display firmware change and
+  (currently `1.1.14`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
-  `AGENTS.md`. v1.1.13 (P0-5) adds the same 15 s task watchdog as v1.1.3
-  above (display heartbeat priority 11, above `ota_finalize` at 6 and
-  `net_task` at 5).
+  `AGENTS.md`. v1.1.14 (P1-2) adds the settings mutex / locked
+  `settings_save()` and `ui_setup.c` guards described above. v1.1.13 (P0-5)
+  adds the same 15 s task watchdog as v1.1.3 above (display heartbeat
+  priority 11, above `ota_finalize` at 6 and `net_task` at 5).
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in
   `/version`; a dirty build means uncommitted changes were flashed.
 

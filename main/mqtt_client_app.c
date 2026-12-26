@@ -124,11 +124,13 @@ void mqtt_client_init(mqtt_client_t *client)
     bool saved_tls = client->use_tls;
     memset(client, 0, sizeof(*client));
     if (g_state) {
+        app_state_take_lock();
         strncpy(client->host, g_state->mqtt_host, sizeof(client->host) - 1);
         strncpy(client->user, g_state->mqtt_user, sizeof(client->user) - 1);
         strncpy(client->password, g_state->mqtt_password, sizeof(client->password) - 1);
         strncpy(client->topic_base, g_state->mqtt_topic, sizeof(client->topic_base) - 1);
         strncpy(client->jk_topic_base, g_state->jk_bms_topic, sizeof(client->jk_topic_base) - 1);
+        app_state_give_lock();
     }
     if (!client->jk_topic_base[0]) strncpy(client->jk_topic_base, "jk-bms", sizeof(client->jk_topic_base) - 1);
     if (!client->topic_base[0]) strncpy(client->topic_base, "growatt", sizeof(client->topic_base) - 1);
@@ -169,7 +171,11 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     esp_err_t err = esp_mqtt_client_start(client->handle);
     if (err == ESP_OK) {
         client->enabled = true;
-        if (g_state) g_state->mqtt_enabled = true;
+        if (g_state) {
+            app_state_take_lock();
+            g_state->mqtt_enabled = true;
+            app_state_give_lock();
+        }
         settings_save_mqtt();
         app_state_log("MQTT started: %s:%d", client->host, client->port);
     }
@@ -182,7 +188,11 @@ esp_err_t mqtt_client_stop(mqtt_client_t *client)
     mqtt_client_release(client);
     client->enabled = false;
     client->connected = false;
-    if (g_state) g_state->mqtt_enabled = false;
+    if (g_state) {
+        app_state_take_lock();
+        g_state->mqtt_enabled = false;
+        app_state_give_lock();
+    }
     settings_save_mqtt();
     return ESP_OK;
 }

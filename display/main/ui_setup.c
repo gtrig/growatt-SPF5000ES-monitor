@@ -87,6 +87,7 @@ void entry_done(lv_event_t *e)
 {
     LV_UNUSED(e);
     const char *text = lv_textarea_get_text(setup_state.kb_ta);
+    settings_take_lock();
     if (g_ui.field == FIELD_MQTT_PORT) {
         int port = atoi(text);
         settings_get()->mqtt_port = port > 0 ? port : 1883;
@@ -98,6 +99,7 @@ void entry_done(lv_event_t *e)
             dst[len - 1] = '\0';
         }
     }
+    settings_give_lock();
     show_screen(SCR_SETUP);
 }
 
@@ -156,8 +158,10 @@ void join_wifi(lv_event_t *e)
         return;
     }
     display_settings_t *cfg = settings_get();
+    settings_take_lock();
     strncpy(cfg->wifi_ssid, g_ui.wifi_ssid, sizeof(cfg->wifi_ssid) - 1);
     strncpy(cfg->wifi_pass, g_ui.wifi_pass, sizeof(cfg->wifi_pass) - 1);
+    settings_give_lock();
     settings_save();
     wifi_app_connect(cfg->wifi_ssid, cfg->wifi_pass);
     g_ui.setup = g_ui.first_boot ? SETUP_MQTT : SETUP_MAIN;
@@ -197,7 +201,10 @@ void save_broker(lv_event_t *e)
 {
     LV_UNUSED(e);
     display_settings_t *cfg = settings_get();
-    if (!cfg->mqtt_host[0]) {
+    settings_take_lock();
+    bool have_host = cfg->mqtt_host[0] != '\0';
+    settings_give_lock();
+    if (!have_host) {
         strncpy(g_ui.form_error, "Enter the broker address.", sizeof(g_ui.form_error) - 1);
         show_screen(SCR_SETUP);
         return;
@@ -222,7 +229,9 @@ void set_home_count(lv_event_t *e)
 void toggle_tls(lv_event_t *e)
 {
     LV_UNUSED(e);
+    settings_take_lock();
     settings_get()->mqtt_tls = !settings_get()->mqtt_tls;
+    settings_give_lock();
     show_screen(SCR_SETUP);
 }
 
@@ -283,19 +292,25 @@ void save_device(lv_event_t *e)
     LV_UNUSED(e);
     if (!valid_edit_slot(g_ui.edit_slot)) return;
     display_settings_t *cfg = settings_get();
+    settings_take_lock();
     display_device_cfg_t previous = cfg->devices[g_ui.edit_slot];
     if (!g_ui.draft.pin[0] && previous.pin[0]) strncpy(g_ui.draft.pin, previous.pin, sizeof(g_ui.draft.pin) - 1);
-    if (g_ui.draft.pin[0] && (strlen(g_ui.draft.pin) < 4 || strlen(g_ui.draft.pin) > 31)) {
+    bool pin_ok = !(g_ui.draft.pin[0] && (strlen(g_ui.draft.pin) < 4 || strlen(g_ui.draft.pin) > 31));
+    if (!pin_ok) {
+        settings_give_lock();
         strncpy(g_ui.form_error, "PIN must be 4 to 31 characters.", sizeof(g_ui.form_error) - 1);
         show_screen(SCR_SETUP);
         return;
     }
     cfg->devices[g_ui.edit_slot] = g_ui.draft;
-    if (!settings_prefixes_unique(cfg, g_ui.form_error, sizeof(g_ui.form_error))) {
+    bool unique = settings_prefixes_unique(cfg, g_ui.form_error, sizeof(g_ui.form_error));
+    if (!unique) {
         cfg->devices[g_ui.edit_slot] = previous;
+        settings_give_lock();
         show_screen(SCR_SETUP);
         return;
     }
+    settings_give_lock();
     settings_save();
     mqtt_mon_apply();
     g_ui.setup = SETUP_DEVICES;
@@ -313,7 +328,9 @@ void delete_device(lv_event_t *e)
         show_screen(SCR_SETUP);
         return;
     }
+    settings_take_lock();
     memset(&settings_get()->devices[g_ui.edit_slot], 0, sizeof(display_device_cfg_t));
+    settings_give_lock();
     settings_save();
     mqtt_mon_apply();
     g_ui.hold_delete = false;

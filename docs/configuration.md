@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.4` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.5` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -103,6 +103,37 @@ holding 0-44, holding 45-89, and holding 90-112, not just the first chunk).
 This is an inverter-only change — it does not touch the display firmware
 or `DISPLAY_VERSION`.
 
+## P1-2 Locking of `g_state` / `s_write_*` and display `s_cfg` (v1.1.5 inverter, v1.1.14 display)
+
+Inverter: httpd handlers in `main/web_ui.c` (`wifi_config`, `mqtt_config`,
+`device_id`, `mqtt_status`, `poll_interval`, `jk_bms_connect`/`scan_connect`,
+`jk_bms_scan`, `jk_config`, `write_holding_setting`, `toggle`,
+`holding_write_allowed`, redirect handlers) take `app_state_take_lock()` /
+`app_state_give_lock()` around direct `g_state` reads/writes and release
+before calling `settings_save_*()` or `mqtt_client_init()`/`start()`/`stop()`.
+`settings_save_*()` in `main/settings.c` snapshots `g_state` under the same
+lock (checking the mutex creation, and holding the lock only for the snapshot)
+before writing NVS, so saves never clobber a live handler update. `device_pin_store()`
+and `device_pin_is_set()`/`device_pin_matches()` and `polling_start()`/
+`polling_stop()` also take the lock. `mqtt_client_init()` in
+`main/mqtt_client_app.c` reads `g_state` under the lock and
+`mqtt_client_start()`/`stop()` set `mqtt_enabled` under the lock. In
+`main/state.c`, `s_write_pending`/`s_write_done`/`s_write_async` are only
+read/written under `s_write_mutex` (single lock via `write_lock()` /
+`write_unlock()` / `write_is_pending()` / `write_is_done()`), with the Modbus
+write done outside the lock; `xSemaphoreCreateMutex()` returns are checked in
+`app_state_init()` and logged if NULL. Display: `settings.c` creates a
+settings mutex in `settings_init()` (checked), `settings_save()` snapshots
+`s_cfg` under the mutex and releases before NVS I/O, `settings_set_home_count()`
+locks around its update, and `ui_setup.c` guards `entry_done()`, `join_wifi()`,
+`save_broker()`, `toggle_tls()`, `save_device()`, and `delete_device()` writes
+with the same lock. `settings_get()` remains a raw pointer, but only the LVGL
+task may mutate it; non-LVGL readers use a snapshot under the lock and
+`load_str()` now truncates stored strings into a scratch buffer (mirroring
+`main/settings.c`) instead of silently dropping oversized values.
+This is a both-projects change — `ESPGROWATT_VERSION` and `DISPLAY_VERSION`
+are both bumped.
+
 ## Build / Flash
 
 ```bash
@@ -114,8 +145,8 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.1.13 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# v1.1.13 adds a task watchdog (15 s, high-priority heartbeat task,
+# firmware is v1.1.14 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# v1.1.14 locks `s_cfg`/`settings_get()` (see P1-2 above). v1.1.13 adds a task watchdog (15 s, high-priority heartbeat task,
 # manual init in `display/main.c`); see display/README.md. v1.1.12
 # bounds-checks `g_ui.selected`/`g_ui.edit_slot` before
 # `settings_get()->devices[...]` access in `ui_device.c`/`ui_flow.c`/

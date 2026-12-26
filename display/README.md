@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.13`
+The home header shows the display firmware version as `ESPGrowatt v1.1.14`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.13 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.14 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -162,7 +162,16 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   never from `net_task`, the httpd task, LVGL, or other tasks that may
   block. `display/sdkconfig.defaults` sets `CONFIG_ESP_TASK_WDT_EN=y` and
   `CONFIG_ESP_TASK_WDT_INIT=n` so the manual init is the sole startup init
-  (runtime timeout/panic are set in `watchdog_init()`). In v1.1.12,
+  (runtime timeout/panic are set in `watchdog_init()`). In v1.1.14 (P1-2),
+  `settings.c` creates a settings mutex in `settings_init()` (checked),
+  `settings_save()` snapshots `s_cfg` under the mutex and releases before
+  NVS I/O, `settings_set_home_count()` locks around its update, and
+  `ui_setup.c` guards `entry_done()`, `join_wifi()`, `save_broker()`,
+  `toggle_tls()`, `save_device()`, and `delete_device()` writes with the
+  same lock. `settings_get()` remains a raw pointer, but only the LVGL
+  task may mutate it; `load_str()` now truncates stored strings into a
+  scratch buffer (mirroring `main/settings.c`) instead of silently dropping
+  oversized values. In v1.1.12,
   `g_ui.selected`/`g_ui.edit_slot` are bounds-checked (`0 <= index <
   DISPLAY_MAX_DEVICES`) before every `settings_get()->devices[...]` access
   in `ui_device.c`/`ui_flow.c`/`ui_setup.c`, `build_home()` resets stale

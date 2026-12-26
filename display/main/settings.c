@@ -6,19 +6,50 @@
 #include <string.h>
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "esp_log.h"
 
 static display_settings_t s_cfg;
+static SemaphoreHandle_t s_cfg_mutex;
 
-/* Loads a string key from NVS into dst (leaves dst untouched on failure). */
+void settings_take_lock(void)
+{
+    if (s_cfg_mutex) xSemaphoreTake(s_cfg_mutex, portMAX_DELAY);
+}
+
+void settings_give_lock(void)
+{
+    if (s_cfg_mutex) xSemaphoreGive(s_cfg_mutex);
+}
+
+/* Loads a string key from NVS into dst (leaves dst untouched on failure).
+ * Mirrors main/settings.c: probes length first, then truncates into a
+ * 128-byte scratch buffer if the stored value exceeds dst_len. */
 static void load_str(nvs_handle_t h, const char *key, char *dst, size_t dst_len)
 {
-    size_t len = dst_len;
-    if (nvs_get_str(h, key, dst, &len) != ESP_OK) return;
+    if (dst_len == 0) return;
+    size_t len = 0;
+    if (nvs_get_str(h, key, NULL, &len) != ESP_OK || len == 0) return;
+    if (len > dst_len) {
+        char stored[128];
+        size_t stored_len = sizeof(stored);
+        if (nvs_get_str(h, key, stored, &stored_len) != ESP_OK) return;
+        memcpy(dst, stored, dst_len - 1);
+        dst[dst_len - 1] = '\0';
+        return;
+    }
+    nvs_get_str(h, key, dst, &len);
+    dst[dst_len - 1] = '\0';
 }
 
 /* Loads settings from NVS (with defaults) into the global config. */
 void settings_init(void)
 {
+    s_cfg_mutex = xSemaphoreCreateMutex();
+    if (!s_cfg_mutex) {
+        ESP_LOGE("settings", "Failed to create settings mutex");
+    }
     memset(&s_cfg, 0, sizeof(s_cfg));
     s_cfg.mqtt_port = 1883;
     s_cfg.home_count = HOME_COUNT_DEFAULT;
@@ -61,37 +92,49 @@ void settings_init(void)
     nvs_close(h);
 }
 
-/* Returns a pointer to the global settings. */
+/* Returns a pointer to the global settings. Only the LVGL task may
+ * mutate this structure; other tasks read it and settings_save() snapshots
+ * it under the settings mutex. Mutators in ui_setup.c take the mutex around
+ * their writes, then release before calling settings_save(). */
 display_settings_t *settings_get(void)
 {
     return &s_cfg;
 }
 
-/* Writes all settings to NVS and commits. */
+/* Writes all settings to NVS and commits. Takes the settings mutex,
+ * snapshots s_cfg, then releases before NVS I/O, so LVGL mutations are
+ * not clobbered while a save is in flight. Callers must not hold the
+ * lock when calling settings_save(). */
 void settings_save(void)
 {
+    display_settings_t snapshot;
+    settings_take_lock();
+    memcpy(&snapshot, &s_cfg, sizeof(snapshot));
+    int home_count = snapshot.home_count;
+    if (home_count != 1 && home_count != 2 && home_count != 4) home_count = HOME_COUNT_DEFAULT;
+    settings_give_lock();
     nvs_handle_t h = 0;
     if (nvs_open("lcdmon", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_str(h, "wifi_ssid", s_cfg.wifi_ssid);
-    nvs_set_str(h, "wifi_pass", s_cfg.wifi_pass);
-    nvs_set_str(h, "mqtt_host", s_cfg.mqtt_host);
-    nvs_set_str(h, "mqtt_user", s_cfg.mqtt_user);
-    nvs_set_str(h, "mqtt_pass", s_cfg.mqtt_pass);
-    nvs_set_i32(h, "mqtt_port", s_cfg.mqtt_port);
-    nvs_set_u8(h, "mqtt_tls", s_cfg.mqtt_tls ? 1 : 0);
-    nvs_set_i32(h, "home_count", settings_home_count());
+    nvs_set_str(h, "wifi_ssid", snapshot.wifi_ssid);
+    nvs_set_str(h, "wifi_pass", snapshot.wifi_pass);
+    nvs_set_str(h, "mqtt_host", snapshot.mqtt_host);
+    nvs_set_str(h, "mqtt_user", snapshot.mqtt_user);
+    nvs_set_str(h, "mqtt_pass", snapshot.mqtt_pass);
+    nvs_set_i32(h, "mqtt_port", snapshot.mqtt_port);
+    nvs_set_u8(h, "mqtt_tls", snapshot.mqtt_tls ? 1 : 0);
+    nvs_set_i32(h, "home_count", home_count);
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         char key[16];
         snprintf(key, sizeof(key), "d%d_name", i);
-        nvs_set_str(h, key, s_cfg.devices[i].name);
+        nvs_set_str(h, key, snapshot.devices[i].name);
         snprintf(key, sizeof(key), "d%d_g", i);
-        nvs_set_str(h, key, s_cfg.devices[i].growatt);
+        nvs_set_str(h, key, snapshot.devices[i].growatt);
         snprintf(key, sizeof(key), "d%d_jk", i);
-        nvs_set_str(h, key, s_cfg.devices[i].jk);
+        nvs_set_str(h, key, snapshot.devices[i].jk);
         snprintf(key, sizeof(key), "d%d_pin", i);
-        nvs_set_str(h, key, s_cfg.devices[i].pin);
+        nvs_set_str(h, key, snapshot.devices[i].pin);
         snprintf(key, sizeof(key), "d%d_en", i);
-        nvs_set_u8(h, key, s_cfg.devices[i].enabled ? 1 : 0);
+        nvs_set_u8(h, key, snapshot.devices[i].enabled ? 1 : 0);
     }
     nvs_commit(h);
     nvs_close(h);
@@ -120,7 +163,9 @@ int settings_home_count(void)
 bool settings_set_home_count(int count)
 {
     if (count != 1 && count != 2 && count != 4) return false;
+    settings_take_lock();
     s_cfg.home_count = count;
+    settings_give_lock();
     settings_save();
     return true;
 }

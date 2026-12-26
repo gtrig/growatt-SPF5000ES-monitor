@@ -18,11 +18,14 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.4` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.5` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.4 (P1-1) adds header-scan / TX-echo discard
+  [ota.md](ota.md). v1.1.5 (P1-2) locks `g_state` in httpd handlers and
+  snapshots it in `settings_save_*()` under `app_state_lock()`, and
+  protects `s_write_pending`/`done`/`async` with a single `s_write_mutex`.
+  v1.1.4 (P1-1) adds header-scan / TX-echo discard
   protection to `modbus_write_single_register()`, a global 900 ms
   `MIN_COMMAND_GAP_MS` gap tracked in `modbus_client_t.last_request_tick`
   (first read, writes after reads, reads after writes), and
@@ -38,9 +41,12 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.13`
+- Display firmware: `DISPLAY_VERSION` `1.1.14`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
+  v1.1.14 (P1-2) locks `s_cfg` with a settings mutex: `settings_save()`
+  snapshots `s_cfg` under the mutex, `ui_setup.c` guards `entry_done()`
+  and other `settings_get()` writes, and `load_str()` truncates safely.
   Display bootloader rollback is now enabled (v1.1.11, `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
   in `display/sdkconfig.defaults`); it was not enabled before v1.1.11.
   The LVGL adapter task moves to PSRAM, freeing 16 KiB of internal heap

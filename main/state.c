@@ -27,6 +27,12 @@ uint64_t app_now_ms(void)
 app_state_t *g_state = &s_state;
 
 static SemaphoreHandle_t s_write_mutex;
+/* s_write_pending / s_write_done / s_write_async are guarded by
+ * s_write_mutex (single lock) in every flag update in
+ * inverter_write_holding(), inverter_write_holding_async() and
+ * inverter_write_service(). Volatile flags are only read under the lock
+ * or via a lock-protected snapshot; the Modbus write itself is done
+ * outside the lock, after unlocking. */
 static volatile bool s_write_pending = false;
 static volatile bool s_write_done = false;
 static volatile bool s_write_async = false;
@@ -34,13 +40,44 @@ static uint16_t s_write_addr = 0;
 static uint16_t s_write_value = 0;
 static modbus_result_t s_write_result = MB_ERR_TIMEOUT;
 
+static bool write_lock(void)
+{
+    if (!s_write_mutex) return false;
+    return xSemaphoreTake(s_write_mutex, portMAX_DELAY) == pdTRUE;
+}
+
+static void write_unlock(void)
+{
+    if (s_write_mutex) xSemaphoreGive(s_write_mutex);
+}
+
+static bool write_is_pending(void)
+{
+    if (!s_write_mutex) return s_write_pending;
+    if (xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(10)) != pdTRUE) return s_write_pending;
+    bool pending = s_write_pending;
+    xSemaphoreGive(s_write_mutex);
+    return pending;
+}
+
+static bool write_is_done(void)
+{
+    if (!s_write_mutex) return s_write_done;
+    if (xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(10)) != pdTRUE) return s_write_done;
+    bool done = s_write_done;
+    xSemaphoreGive(s_write_mutex);
+    return done;
+}
+
 void polling_start(void)
 {
     if (s_polling_paused) {
         app_state_log("Polling start ignored while UART is paused");
         return;
     }
+    app_state_take_lock();
     s_polling_enabled = true;
+    app_state_give_lock();
     settings_save_polling();
     app_state_log("Polling started");
 }
@@ -51,7 +88,9 @@ void polling_stop(void)
         app_state_log("Polling stop ignored while UART is paused");
         return;
     }
+    app_state_take_lock();
     s_polling_enabled = false;
+    app_state_give_lock();
     settings_save_polling();
     app_state_log("Polling stopped");
 }
@@ -108,44 +147,65 @@ void inverter_write_service(void)
     if (s_polling_paused) {
         return;
     }
+    if (!s_write_mutex) {
+        return;
+    }
     if (!ENABLE_WRITE_TEST) {
+        if (!write_lock()) return;
         if (s_write_pending) {
-            app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", s_write_addr, s_write_value);
+            uint16_t addr = s_write_addr;
+            uint16_t value = s_write_value;
+            bool async = s_write_async;
             s_write_result = MB_ERR_INVALID_PARAMS;
             s_write_done = true;
-            if (s_write_async) {
+            if (async) {
                 s_write_pending = false;
                 s_write_done = false;
                 s_write_async = false;
             }
+            write_unlock();
+            app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        } else {
+            write_unlock();
         }
         return;
     }
+    /* Capture pending state under the lock, then do the Modbus write
+     * outside the lock so the waiting writer can re-acquire it. */
+    uint16_t addr = 0;
+    uint16_t value = 0;
+    if (!write_lock()) return;
     if (s_write_pending && s_write_done && s_write_async) {
         s_write_pending = false;
         s_write_done = false;
         s_write_async = false;
+        write_unlock();
         return;
     }
     if (!s_write_pending || s_write_done) {
+        write_unlock();
         return;
     }
+    addr = s_write_addr;
+    value = s_write_value;
+    write_unlock();
     /* Wait for the global 900 ms gap since the last Modbus request
      * (polls or a previous write) instead of an unconditional fixed delay.
      * modbus_write_holding_register() itself also waits and records the
      * request, so the next poll waits for this write. */
     modbus_wait_for_gap(&g_state->modbus);
-    modbus_result_t result = modbus_write_holding_register(&g_state->modbus, s_write_addr, s_write_value);
+    modbus_result_t result = modbus_write_holding_register(&g_state->modbus, addr, value);
     if (result == MB_OK) {
         app_state_take_lock();
-        if (s_write_addr < GROWATT_HOLDING_COUNT) {
-            g_state->growatt.holding[s_write_addr] = s_write_value;
+        if (addr < GROWATT_HOLDING_COUNT) {
+            g_state->growatt.holding[addr] = value;
         }
         app_state_give_lock();
-        app_state_log("Write holding %u = %u OK", s_write_addr, s_write_value);
+        app_state_log("Write holding %u = %u OK", addr, value);
     } else {
-        app_state_log("Write holding %u = %u failed: %s", s_write_addr, s_write_value, g_state->modbus.last_error);
+        app_state_log("Write holding %u = %u failed: %s", addr, value, g_state->modbus.last_error);
     }
+    write_lock();
     s_write_result = result;
     s_write_done = true;
     if (s_write_async) {
@@ -153,6 +213,7 @@ void inverter_write_service(void)
         s_write_done = false;
         s_write_async = false;
     }
+    write_unlock();
 }
 
 bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result)
@@ -168,21 +229,17 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
     if (!s_write_mutex) {
         return false;
     }
-    if (xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
-        return false;
-    }
     uint32_t waited = 0;
-    while (s_write_pending && waited < timeout_ms) {
-        xSemaphoreGive(s_write_mutex);
+    /* Wait for any in-flight async write to clear, releasing the lock
+     * between checks so inverter_write_service() can take it. */
+    while (write_is_pending() && waited < timeout_ms) {
         vTaskDelay(pdMS_TO_TICKS(50));
         waited += 50;
-        uint32_t remain = timeout_ms > waited ? timeout_ms - waited : 0;
-        if (remain == 0 || xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(remain)) != pdTRUE) {
-            return false;
-        }
     }
-    if (s_write_pending) {
-        xSemaphoreGive(s_write_mutex);
+    if (write_is_pending()) {
+        return false;
+    }
+    if (!write_lock()) {
         return false;
     }
     s_write_addr = addr;
@@ -191,29 +248,35 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
     s_write_done = false;
     s_write_async = false;
     s_write_pending = true;
+    write_unlock();
 
     waited = 0;
-    while (!s_write_done && waited < timeout_ms) {
+    while (!write_is_done() && waited < timeout_ms) {
         vTaskDelay(pdMS_TO_TICKS(50));
         waited += 50;
     }
     /* Keep the bus reserved until the polling task finishes a late write. */
-    while (!s_write_done && waited < timeout_ms + 5000) {
+    while (!write_is_done() && waited < timeout_ms + 5000) {
         vTaskDelay(pdMS_TO_TICKS(50));
         waited += 50;
     }
-    bool finished = s_write_done;
-    if (finished && result) {
-        *result = s_write_result;
+    bool finished = false;
+    modbus_result_t result_copy = MB_ERR_TIMEOUT;
+    if (write_lock()) {
+        finished = s_write_done;
+        result_copy = s_write_result;
+        if (finished) {
+            s_write_pending = false;
+            s_write_done = false;
+            if (result) {
+                *result = result_copy;
+            }
+        } else {
+            /* The polling task may still run this write. Leave it queued. */
+            s_write_async = true;
+        }
+        write_unlock();
     }
-    if (finished) {
-        s_write_pending = false;
-        s_write_done = false;
-    } else {
-        /* The polling task may still run this write. Leave it queued. */
-        s_write_async = true;
-    }
-    xSemaphoreGive(s_write_mutex);
     return finished;
 }
 
@@ -227,11 +290,11 @@ bool inverter_write_holding_async(uint16_t addr, uint16_t value)
     if (!s_write_mutex) {
         return false;
     }
-    if (xSemaphoreTake(s_write_mutex, 0) != pdTRUE) {
+    if (!write_lock()) {
         return false;
     }
     if (s_write_pending) {
-        xSemaphoreGive(s_write_mutex);
+        write_unlock();
         return false;
     }
     s_write_addr = addr;
@@ -240,7 +303,7 @@ bool inverter_write_holding_async(uint16_t addr, uint16_t value)
     s_write_done = false;
     s_write_async = true;
     s_write_pending = true;
-    xSemaphoreGive(s_write_mutex);
+    write_unlock();
     return true;
 }
 
@@ -272,22 +335,37 @@ void app_state_init(void)
     memset(s_state.device_pin, 0, sizeof(s_state.device_pin));
     settings_load();
     s_state.mutex = xSemaphoreCreateMutex();
+    if (!s_state.mutex) {
+        ESP_LOGE(TAG, "Failed to create app_state mutex");
+    }
     s_write_mutex = xSemaphoreCreateMutex();
+    if (!s_write_mutex) {
+        ESP_LOGE(TAG, "Failed to create write mutex");
+    }
     s_state.log_head = 0;
     s_state.log_count = 0;
 }
 
 bool device_pin_is_set(void)
 {
-    return g_state && g_state->device_pin[0] != '\0';
+    if (!g_state) return false;
+    app_state_take_lock();
+    bool set = g_state->device_pin[0] != '\0';
+    app_state_give_lock();
+    return set;
 }
 
 bool device_pin_matches(const char *pin)
 {
-    if (!device_pin_is_set() || !pin) {
+    if (!g_state || !pin) {
         return false;
     }
-    return strcmp(g_state->device_pin, pin) == 0;
+    char stored[sizeof(g_state->device_pin)] = {0};
+    app_state_take_lock();
+    strncpy(stored, g_state->device_pin, sizeof(stored) - 1);
+    stored[sizeof(stored) - 1] = '\0';
+    app_state_give_lock();
+    return stored[0] != '\0' && strcmp(stored, pin) == 0;
 }
 
 bool device_pin_store(const char *pin)
@@ -299,8 +377,10 @@ bool device_pin_store(const char *pin)
     if (len < 4 || len >= sizeof(g_state->device_pin)) {
         return false;
     }
+    app_state_take_lock();
     memset(g_state->device_pin, 0, sizeof(g_state->device_pin));
     memcpy(g_state->device_pin, pin, len);
+    app_state_give_lock();
     settings_save_pin();
     return true;
 }

@@ -120,33 +120,42 @@ void settings_load(void)
 static void settings_save_internal(void)
 {
     if (!g_state) return;
+    /* Snapshot g_state under app_state_lock, then release before NVS I/O.
+     * Callers that mutate g_state must release the lock before calling
+     * settings_save_*(), so save takes the lock itself and never deadlocks. */
+    app_state_t snapshot;
+    bool polling_enabled;
+    app_state_take_lock();
+    memcpy(&snapshot, g_state, sizeof(snapshot));
+    polling_enabled = s_polling_enabled;
+    app_state_give_lock();
     nvs_handle_t handle = 0;
     if (nvs_open(NS, NVS_READWRITE, &handle) != ESP_OK) {
         ESP_LOGE(TAG, "NVS open (write) failed");
         return;
     }
-    settings_set_str(handle, "wifi_ssid", g_state->wifi_ssid);
-    settings_set_str(handle, "wifi_password", g_state->wifi_password);
-    nvs_set_i32(handle, "wifi_channel", g_state->wifi_channel);
-    nvs_set_i32(handle, "wifi_max_sta", g_state->wifi_max_sta);
-    nvs_set_u8(handle, "wifi_enabled", g_state->wifi_enabled ? 1 : 0);
+    settings_set_str(handle, "wifi_ssid", snapshot.wifi_ssid);
+    settings_set_str(handle, "wifi_password", snapshot.wifi_password);
+    nvs_set_i32(handle, "wifi_channel", snapshot.wifi_channel);
+    nvs_set_i32(handle, "wifi_max_sta", snapshot.wifi_max_sta);
+    nvs_set_u8(handle, "wifi_enabled", snapshot.wifi_enabled ? 1 : 0);
 
-    settings_set_str(handle, "mqtt_host", g_state->mqtt_host);
-    settings_set_str(handle, "mqtt_user", g_state->mqtt_user);
-    settings_set_str(handle, "mqtt_password", g_state->mqtt_password);
-    settings_set_str(handle, "mqtt_topic", g_state->mqtt_topic);
-    nvs_set_i32(handle, "mqtt_port", g_state->mqtt_client.port);
-    nvs_set_u8(handle, "mqtt_enabled", g_state->mqtt_enabled ? 1 : 0);
-    nvs_set_u8(handle, "mqtt_use_tls", g_state->mqtt_client.use_tls ? 1 : 0);
+    settings_set_str(handle, "mqtt_host", snapshot.mqtt_host);
+    settings_set_str(handle, "mqtt_user", snapshot.mqtt_user);
+    settings_set_str(handle, "mqtt_password", snapshot.mqtt_password);
+    settings_set_str(handle, "mqtt_topic", snapshot.mqtt_topic);
+    nvs_set_i32(handle, "mqtt_port", snapshot.mqtt_client.port);
+    nvs_set_u8(handle, "mqtt_enabled", snapshot.mqtt_enabled ? 1 : 0);
+    nvs_set_u8(handle, "mqtt_use_tls", snapshot.mqtt_client.use_tls ? 1 : 0);
 
-    settings_set_str(handle, "jk_bms_mac", g_state->jk_bms.mac);
-    settings_set_str(handle, "jk_bms_topic", g_state->jk_bms_topic);
-    nvs_set_u8(handle, "jk_bms_enabled", g_state->jk_bms.enabled ? 1 : 0);
+    settings_set_str(handle, "jk_bms_mac", snapshot.jk_bms.mac);
+    settings_set_str(handle, "jk_bms_topic", snapshot.jk_bms_topic);
+    nvs_set_u8(handle, "jk_bms_enabled", snapshot.jk_bms.enabled ? 1 : 0);
 
-    nvs_set_u8(handle, "polling_enabled", s_polling_enabled ? 1 : 0);
-    nvs_set_u32(handle, "poll_interval_ms", g_state->poll_interval_ms);
-    settings_set_str(handle, "device_id", g_state->device_id);
-    settings_set_str(handle, "device_pin", g_state->device_pin);
+    nvs_set_u8(handle, "polling_enabled", polling_enabled ? 1 : 0);
+    nvs_set_u32(handle, "poll_interval_ms", snapshot.poll_interval_ms);
+    settings_set_str(handle, "device_id", snapshot.device_id);
+    settings_set_str(handle, "device_pin", snapshot.device_pin);
 
     nvs_commit(handle);
     nvs_close(handle);

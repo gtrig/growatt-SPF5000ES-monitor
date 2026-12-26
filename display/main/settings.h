@@ -38,6 +38,12 @@ typedef struct {
 
 /* Loads settings from NVS (with defaults) into the global config. */
 void settings_init(void);
+/* Takes the settings mutex (no-op if not yet created). Only the LVGL
+ * task may mutate settings_get(); non-LVGL tasks must use settings_save()
+ * / settings_set_home_count() or read a snapshot under the lock. */
+void settings_take_lock(void);
+/* Releases the settings mutex. */
+void settings_give_lock(void);
 /* Returns a pointer to the global settings. */
 display_settings_t *settings_get(void);
 /* Writes all settings to NVS and commits. */
