@@ -108,6 +108,19 @@ void inverter_write_service(void)
     if (s_polling_paused) {
         return;
     }
+    if (!ENABLE_WRITE_TEST) {
+        if (s_write_pending) {
+            app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", s_write_addr, s_write_value);
+            s_write_result = MB_ERR_INVALID_PARAMS;
+            s_write_done = true;
+            if (s_write_async) {
+                s_write_pending = false;
+                s_write_done = false;
+                s_write_async = false;
+            }
+        }
+        return;
+    }
     if (s_write_pending && s_write_done && s_write_async) {
         s_write_pending = false;
         s_write_done = false;
@@ -140,6 +153,14 @@ void inverter_write_service(void)
 
 bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result)
 {
+    if (!ENABLE_WRITE_TEST) {
+        app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        ESP_LOGW(TAG, "Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        if (result) {
+            *result = MB_ERR_INVALID_PARAMS;
+        }
+        return false;
+    }
     if (!s_write_mutex) {
         return false;
     }
@@ -194,6 +215,11 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
 
 bool inverter_write_holding_async(uint16_t addr, uint16_t value)
 {
+    if (!ENABLE_WRITE_TEST) {
+        app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        ESP_LOGW(TAG, "Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        return false;
+    }
     if (!s_write_mutex) {
         return false;
     }

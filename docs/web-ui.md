@@ -15,14 +15,14 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/status.json` | GET | Polling state, input 0-97, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log, `device_time`, and `error_log` with the last 5 inverter and JK-BMS errors. Returns 500 if the JSON would truncate. |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
-| `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`) |
+| `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). Blocked unless `ENABLE_WRITE_TEST=1` (v1.1.2, P0-4) — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.1.1", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.1.2", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
 | `/raw_all` / `/raw_baud_all` | POST | Exhaustive raw capture |
-| `/write` | POST | `?addr=&value=` holding register write (polling enabled). Standby-only and lithium rules are enforced. |
+| `/write` | POST | `?addr=&value=` holding register write (polling enabled, device PIN required). Standby-only and lithium rules are enforced, and the write is blocked unless `ENABLE_WRITE_TEST=1` (v1.1.2, P0-4 — `write_holding_setting()` returns 503 when disabled). |
 | `/jk_bms` | GET | JK-BMS JSON state, including settings used by the configuration form. `online` is true only if the last update is under 15 s. |
 | `/jk_bms_connect` | POST | `?mac=AA:BB:CC:DD:EE:FF` — connect, enable, persist MAC |
 | `/jk_bms_disconnect` | POST | Disconnect JK-BMS, persist disabled, stop auto-reconnect |
@@ -65,3 +65,5 @@ both exist — a trailing `%` is left untouched instead of reading past the
 string end. The OTA handler's dead `received != expected` check after the
 receive loop was removed, and `esp_ota_end()` failure does not call
 `esp_ota_abort()` again (the handle is already freed).
+`write_holding_setting()` (v1.1.2, P0-4) returns 503 when
+`ENABLE_WRITE_TEST` is 0, before calling `inverter_write_holding()`.

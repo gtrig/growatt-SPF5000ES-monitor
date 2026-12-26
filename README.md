@@ -42,8 +42,12 @@ commands.
 
 ## Build
 
-Current inverter version: `ESPGROWATT_VERSION` `1.1.1` in `main/config.h`
+Current inverter version: `ESPGROWATT_VERSION` `1.1.2` in `main/config.h`
 (shown in the web page footers and returned as `ui` by `GET /version`).
+v1.1.2 (P0-4) enforces `ENABLE_WRITE_TEST`: holding writes via
+`inverter_write_holding*()`, MQTT `command/toggle` / `command/output`, and
+`modbus_write_*()` / `modbus_set_*()` helpers are blocked unless
+`ENABLE_WRITE_TEST=1` — PIN gating still applies when enabled.
 v1.1.1 (P0-3) bounds-checks `modbus_transaction()` (count 1..48,
 `byte_count == count*2`), fixes `url_decode_inplace()` OOB reads, and
 removes a dead OTA `received != expected` check — inverter only, no

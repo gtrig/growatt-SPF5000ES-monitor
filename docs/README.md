@@ -18,11 +18,15 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.1` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.2` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md).
+  [ota.md](ota.md). v1.1.2 (P0-4) enforces `ENABLE_WRITE_TEST`: holding
+  writes via `inverter_write_holding*()`, MQTT `command/toggle` /
+  `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
+  blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
+  enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
 - Display firmware: `DISPLAY_VERSION` `1.1.12`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
@@ -73,7 +77,8 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   inverter's JK-BMS `online` flag still uses 15 s). See
   [../display/README.md](../display/README.md) and [ota.md](ota.md).
 - Polling reads input 0-97 and holding 0-112. Live writes go through
-  `POST /write` behind the device PIN. See [modbus.md](modbus.md) and
+  `POST /write` behind the device PIN, but are blocked unless
+  `ENABLE_WRITE_TEST=1` (v1.1.2, P0-4). See [modbus.md](modbus.md) and
   [web-ui.md](web-ui.md).
 - MQTT: publishes `growatt/status` + `growatt/metrics` (replicating legacy
   octal-ip payload) and JK-BMS HA-style state topics under configurable

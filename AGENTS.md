@@ -258,10 +258,22 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.1`). It is also stamped into all six page footers in
+  (currently `1.1.2`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P0-4 (v1.1.2, inverter only):** `ENABLE_WRITE_TEST` is now enforced.
+  `inverter_write_holding()` / `inverter_write_holding_async()` in
+  `main/state.c` and the MQTT `command/toggle` / `command/output` paths in
+  `main/mqtt_client_app.c` check `ENABLE_WRITE_TEST`; when 0, writes are
+  blocked and logged clearly, and when 1 they are allowed (PIN still
+  required for HTTP via `write_holding_setting()`, PIN token still required
+  for MQTT). `modbus_write_single_register()`, `modbus_write_holding_register()`,
+  `modbus_write_multiple_registers()` and all `modbus_set_*()` helpers in
+  `main/growatt_modbus.c` also return `MB_ERR_INVALID_PARAMS` when
+  `ENABLE_WRITE_TEST` is 0, so writes are blocked unless
+  `ENABLE_WRITE_TEST=1`. This is an inverter-only change — it does not touch
+  the display firmware or `DISPLAY_VERSION`.
   **P0-3 (v1.1.1, inverter only):** `modbus_transaction()` in
   `main/growatt_modbus.c` now validates `client`/`out` and `count` (1..48)
   and checks `byte_count == count*2` (and `<=96`) before reading data into

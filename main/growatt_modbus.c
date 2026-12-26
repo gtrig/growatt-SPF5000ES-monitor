@@ -297,8 +297,30 @@ modbus_result_t modbus_read_holding_registers(modbus_client_t *client, uint16_t 
     return modbus_transaction(client, 0x03, start, count, out);
 }
 
+/* Guard for all Modbus write paths. When ENABLE_WRITE_TEST is 0, writes
+ * are blocked (PIN gating alone is not sufficient) and MB_ERR_INVALID_PARAMS
+ * is returned without transmitting a request. */
+static modbus_result_t check_write_enabled(modbus_client_t *client, const char *caller)
+{
+    if (!ENABLE_WRITE_TEST) {
+        if (client) {
+            snprintf(client->last_error, sizeof(client->last_error),
+                     "Write disabled: ENABLE_WRITE_TEST=0 (%s)", caller);
+        }
+        ESP_LOGW(TAG, "Write blocked: ENABLE_WRITE_TEST=0 (%s)", caller);
+        return MB_ERR_INVALID_PARAMS;
+    }
+    return MB_OK;
+}
+
 modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t address, uint16_t value)
 {
+    if (!client) {
+        return MB_ERR_INVALID_PARAMS;
+    }
+    if (check_write_enabled(client, "modbus_write_single_register") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     uint8_t request[8];
     request[0] = client->slave_id;
     request[1] = 0x06;
@@ -400,6 +422,9 @@ int modbus_raw_capture_baud_ex(modbus_client_t *client, uint32_t baud, uint8_t s
 
 modbus_result_t modbus_write_holding_register(modbus_client_t *client, uint16_t address, uint16_t value)
 {
+    if (check_write_enabled(client, "modbus_write_holding_register") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_single_register(client, address, value);
 }
 
@@ -415,6 +440,15 @@ modbus_result_t modbus_read_holding_registers_ex(modbus_client_t *client, uint16
 
 modbus_result_t modbus_write_multiple_registers(modbus_client_t *client, uint16_t start, uint16_t count, const uint16_t *values)
 {
+    if (!client || !values || count == 0) {
+        if (client) {
+            snprintf(client->last_error, sizeof(client->last_error), "Invalid write: count=%u", (unsigned)count);
+        }
+        return MB_ERR_INVALID_PARAMS;
+    }
+    if (check_write_enabled(client, "modbus_write_multiple_registers") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     if (count == 1) {
         return modbus_write_single_register(client, start, values[0]);
     }
@@ -433,46 +467,73 @@ modbus_result_t modbus_write_multiple_registers(modbus_client_t *client, uint16_
 
 modbus_result_t modbus_set_output_config(modbus_client_t *client, uint16_t value)
 {
+    if (check_write_enabled(client, "modbus_set_output_config") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 1, value);
 }
 
 modbus_result_t modbus_set_charge_config(modbus_client_t *client, uint16_t value)
 {
+    if (check_write_enabled(client, "modbus_set_charge_config") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 2, value);
 }
 
 modbus_result_t modbus_set_max_charge_current(modbus_client_t *client, uint16_t amps)
 {
+    if (check_write_enabled(client, "modbus_set_max_charge_current") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 34, amps);
 }
 
 modbus_result_t modbus_set_bulk_charge_voltage(modbus_client_t *client, uint16_t decivolts)
 {
+    if (check_write_enabled(client, "modbus_set_bulk_charge_voltage") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 35, decivolts);
 }
 
 modbus_result_t modbus_set_float_charge_voltage(modbus_client_t *client, uint16_t decivolts)
 {
+    if (check_write_enabled(client, "modbus_set_float_charge_voltage") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 36, decivolts);
 }
 
 modbus_result_t modbus_set_bat_low_to_uti_voltage(modbus_client_t *client, uint16_t decivolts)
 {
+    if (check_write_enabled(client, "modbus_set_bat_low_to_uti_voltage") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 37, decivolts);
 }
 
 modbus_result_t modbus_set_ac_charge_current(modbus_client_t *client, uint16_t amps)
 {
+    if (check_write_enabled(client, "modbus_set_ac_charge_current") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 38, amps);
 }
 
 modbus_result_t modbus_set_battery_type(modbus_client_t *client, uint16_t type)
 {
+    if (check_write_enabled(client, "modbus_set_battery_type") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 39, type);
 }
 
 modbus_result_t modbus_set_com_address(modbus_client_t *client, uint16_t addr)
 {
+    if (check_write_enabled(client, "modbus_set_com_address") != MB_OK) {
+        return MB_ERR_INVALID_PARAMS;
+    }
     return modbus_write_holding_register(client, 30, addr);
 }
 

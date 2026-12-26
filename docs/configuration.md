@@ -16,12 +16,12 @@
 | `MODBUS_RESPONSE_TIMEOUT_MS` | 1000 | Response timeout |
 | `MIN_COMMAND_GAP_MS` | 900 | Minimum gap between commands |
 | `POLL_INTERVAL_MS` | 5000 | Default poll interval (persisted via `poll_interval_ms`) |
-| `ENABLE_WRITE_TEST` | 0 | Unused. Holding writes go through `POST /write` behind the device PIN |
+| `ENABLE_WRITE_TEST` | 0 | Enforced (v1.1.2, P0-4): holding writes are blocked unless `ENABLE_WRITE_TEST=1`. `inverter_write_holding()` / `inverter_write_holding_async()` in `main/state.c`, the MQTT `command/toggle` / `command/output` paths in `main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers in `main/growatt_modbus.c` return / block with a clear log when 0. When 1, writes are allowed; HTTP writes still require the device PIN and MQTT writes still require a PIN token. |
 | `WEB_PORT` | 80 | HTTP port |
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.1` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.2` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -33,6 +33,20 @@
 - `main/CMakeLists.txt`: `REQUIRES` includes `bt`, `mqtt`, and `mbedtls`.
   Sources include `settings.c`, `jk_bms_ble.c`, `mqtt_client_app.c`,
   `growatt_modbus.c`, `web_ui.c`, `wifi_scan.c`, and `error_log.c`.
+
+## P0-4 write-test enforcement (v1.1.2, inverter only)
+
+`ENABLE_WRITE_TEST` is now enforced. `inverter_write_holding()` /
+`inverter_write_holding_async()` in `main/state.c` and the MQTT
+`command/toggle` / `command/output` paths in `main/mqtt_client_app.c` check
+`ENABLE_WRITE_TEST`; when 0, writes are blocked and logged clearly, and
+when 1 they are allowed (PIN still required for HTTP, PIN token still
+required for MQTT). `modbus_write_single_register()`,
+`modbus_write_holding_register()`, `modbus_write_multiple_registers()`, and
+all `modbus_set_*()` helpers in `main/growatt_modbus.c` also return
+`MB_ERR_INVALID_PARAMS` when `ENABLE_WRITE_TEST` is 0. Writes are blocked
+unless `ENABLE_WRITE_TEST=1`. This is an inverter-only change — it does not
+touch the display firmware.
 
 ## P0-3 safety fixes (v1.1.1, inverter only)
 

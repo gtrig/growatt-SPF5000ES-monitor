@@ -1,4 +1,5 @@
 #include "mqtt_client_app.h"
+#include "config.h"
 #include "state.h"
 #include "jk_bms_ble.h"
 #include "error_log.h"
@@ -513,6 +514,10 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
     }
     snprintf(expect, sizeof(expect), "%s/command/toggle", s_mqtt->topic_base);
     if (strcmp(topic, expect) == 0) {
+        if (!ENABLE_WRITE_TEST) {
+            ESP_LOGW(TAG, "MQTT toggle ignored: ENABLE_WRITE_TEST=0");
+            return;
+        }
         if (strcmp(command, "on") == 0) {
             if (!inverter_write_holding_async(0, 0x0000)) {
                 ESP_LOGW(TAG, "Toggle on ignored, inverter write busy");
@@ -531,6 +536,10 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
     }
     snprintf(expect, sizeof(expect), "%s/command/output", s_mqtt->topic_base);
     if (strcmp(topic, expect) == 0) {
+        if (!ENABLE_WRITE_TEST) {
+            ESP_LOGW(TAG, "MQTT output ignored: ENABLE_WRITE_TEST=0");
+            return;
+        }
         int value = -1;
         if (strcmp(command, "sbu") == 0 || strcmp(command, "0") == 0) value = 0;
         else if (strcmp(command, "solar") == 0 || strcmp(command, "1") == 0) value = 1;
