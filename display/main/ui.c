@@ -103,6 +103,7 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
         lv_obj_add_event_cb(back, device ? go_home : go_back, LV_EVENT_CLICKED, NULL);
     } else {
         label(hdr, "ESPGrowatt", &lv_font_montserrat_16, COL_ACCENT);
+        label(hdr, "v" DISPLAY_VERSION, &lv_font_montserrat_16, COL_MUTED);
     }
     lv_obj_t *ttl = label(hdr, title, &lv_font_montserrat_20, COL_TEXT);
     lv_obj_set_style_max_width(ttl, 220, 0);

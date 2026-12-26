@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "waveshare_rgb_lcd_port.h"
 #include "wifi_app.h"
+#include "ui_common.h"
 
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
@@ -77,5 +78,5 @@ void app_main(void)
 
     wifi_app_start();
     xTaskCreate(net_task, "net", 16384, NULL, 5, NULL);
-    ESP_LOGI(TAG, "LCD monitor ready");
+    ESP_LOGI(TAG, "LCD monitor v%s ready", DISPLAY_VERSION);
 }

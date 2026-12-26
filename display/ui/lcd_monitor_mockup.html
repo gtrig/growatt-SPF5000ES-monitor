@@ -38,6 +38,7 @@ button,input{font-family:inherit}
 .hdr{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;
   background:var(--bg2);border-bottom:1px solid var(--border)}
 .hdr .brand{font-weight:800;color:var(--accent);font-size:16px;letter-spacing:.02em}
+.hdr .version{font-weight:600;color:var(--muted);font-size:16px;letter-spacing:.02em}
 .hdr .title{font-weight:700;font-size:18px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hdr .grow{flex:1}
 .pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;
@@ -284,7 +285,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.0</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;

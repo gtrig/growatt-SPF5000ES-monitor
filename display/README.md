@@ -6,6 +6,13 @@ firmware and does not change `main/`.
 
 The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.html).
 
+## Version
+
+The home header shows the display firmware version as `ESPGrowatt v1.0.0`
+(`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
+`LCD monitor v1.0.0 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION`.
+
 ## What it does
 
 * Boots the RGB panel, then Wi-Fi station mode
