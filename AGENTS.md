@@ -3,6 +3,24 @@
 Load this before any work in this repo or when flashing, verifying, or
 diagnosing either device.
 
+## Role: Project Manager
+
+- Act as a project manager assigning tasks to subagents. Create subagents
+  with expertise appropriate to the task — for example, a UI/UX expert,
+  a senior embedded developer expert, a senior ESP-IDF / firmware expert,
+  a senior embedded C expert, a senior MQTT / networking expert, or a
+  senior documentation expert (responsible for keeping `AGENTS.md`,
+  `display/README.md`, `docs/*.md`, and UI mockups accurate and up to
+  date after every change).
+- When receiving a message, delegate it to an expert subagent accordingly
+  (do not do the implementation yourself unless the message is a direct
+  question or a trivial, low-risk edit). Give the subagent the relevant
+  context from this file and the current `git status` / diff, and let it
+  report back with changes and verification.
+- Keep documentation up to date whenever a change is made (see
+  ## Documentation — mandatory below), and never commit automatically —
+  ask the user before committing.
+
 ## Layout
 
 Two independent ESP-IDF 5.5.6 projects in one repo:
@@ -16,6 +34,25 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `ttyACM0` — the display is the device on `ttyACM0`.
 - **`docs/`** documents each part of the implementation. Update docs on
   every change.
+
+## Documentation — mandatory
+
+- **Every code change must be accompanied by updating the relevant
+  documentation in the same change.** Documentation is part of the change,
+  not a follow-up: no code-only changes without docs.
+- Update, as appropriate: `display/README.md`, `docs/*.md`, `AGENTS.md`
+  itself, `README.md`, and the UI mockups (`ui/` and
+  `display/ui/lcd_monitor_mockup.html`).
+- **Documentation must never go stale after a change.** Before finishing,
+  re-check the touched docs against the current code (versions, endpoints,
+  partitions, stale thresholds, settings flow, home-screen views, Wi-Fi
+  behaviour, build/flash workflow). If a claim in a doc contradicts the
+  code, fix the doc in the same change; do not invent features that are
+  not in code.
+- Version bumps (`ESPGROWATT_VERSION` in `main/config.h`,
+  `DISPLAY_VERSION` in `display/main/ui_common.h`) must be reflected in
+  `docs/configuration.md`, `docs/web-ui.md`, `display/README.md`, and
+  `AGENTS.md` in the same change.
 
 ## Inverter devices
 
@@ -46,17 +83,26 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_pass`/`mqtt_tls`, `dN_*` (up to
   4 device slots: name, Growatt prefix, JK-BMS prefix, PIN, enabled).
   Enabled Growatt prefixes and JK prefixes must be unique.
-- Subscribes to `<growatt>/#` and `<jk>/#` per enabled device; Growatt data
-  older than 20 s is stale, JK data older than 15 s is stale. Controls send
-  PIN-protected MQTT commands.
+- Subscribes to `<growatt>/#` and `<jk>/#` per enabled device; Growatt
+  metrics older than 60 s (`METRICS_STALE_MS`) and JK data older than
+  60 s (`JK_FRESH_MS`) are stale on the display. (The inverter's own
+  JK-BMS `online` flag still uses 15 s.) Controls send PIN-protected
+  MQTT commands.
 - Build and flash **only** from `display/`: `cd display && idf.py build &&
   idf.py -p /dev/ttyACM0 flash`. Display partitions: `nvs` 0x9000/0x6000,
   `phy_init` 0xf000/0x1000, `factory` 0x10000/6M. No OTA — there is no
   `/ota` on the display.
-- The home header shows the display version as `ESPGrowatt v1.0.1`
+- The home header shows the display version as `ESPGrowatt v1.0.7`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.0.1 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.0.7 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- Single-device home (view 1, `home_fill_card`/`refresh_home`): SOLAR/LOAD/
+  BATTERY metrics, SOLAR TODAY/LOAD TODAY/BATTERY power, AVG CELL/CELL
+  DIFF/MIN-MAX, and GRID/INVERTER/ENERGY TOTAL rows, plus info (inverter
+  temperature) and more (output/charge/BMS age) as single-line CLIP rows.
+  The green flow-story and bottom status lines were removed in v1.0.7; the
+  extra/health/detail rows flex-grow to absorb the freed space, with the
+  bottom margin internal to the card. Views 2/3 keep their flow/note rows.
 
 ## Versioning
 
@@ -103,12 +149,15 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 
 ## Wi-Fi
 
-- Dual-mode: if STA config is enabled with non-empty SSID/password, try STA
-  **once** and never retry from the event handler (retries flap the AP
-  profile: `wifi:new:<1,0> / <1,1>`). On disconnect without IP,
-  `wifi_monitor_task` switches to AP. If no STA setup, start AP.
-  `POST /wifi_config` sets STA SSID/password + `enabled` and reboots;
-  `GET /wifi_status` reports mode/STA state/IP.
+- Dual-mode: if STA config is enabled with non-empty SSID/password,
+  `wifi_monitor_task` retries STA up to `STA_RECONNECT_MAX` (8) times
+  every `STA_RECONNECT_GAP_MS` (2000 ms) before falling back to the
+  recovery AP. A later disconnect after a successful join is retried the
+  same way. After the AP fallback, the device reboots after
+  `AP_STA_RETRY_REBOOT_MS` (30 minutes) to try the configured Wi-Fi again
+  (intentional AP mode with no STA config does not reboot). If no STA
+  setup, start AP. `POST /wifi_config` sets STA SSID/password +
+  `enabled` and reboots; `GET /wifi_status` reports mode/STA state/IP.
 
 ## Build / flash workflow
 

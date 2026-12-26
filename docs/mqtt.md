@@ -130,7 +130,9 @@ The HTTP Controls page uses `/controls.json`, which returns holding 0-112.
 
 Published from `mqtt_client_publish_jk_bms()` on every poll cycle
 when the BMS is online. Online means the last BLE update is newer than
-15 seconds. Prefix is the configurable `jk_bms_topic`
+15 seconds (inverter-side threshold; the display treats JK data as
+stale after 60 s — see `display/main/logic.h` `JK_FRESH_MS`).
+Prefix is the configurable `jk_bms_topic`
 (default `jk-bms`):
 
 | Topic | Payload | Retained |

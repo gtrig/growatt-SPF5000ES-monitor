@@ -16,9 +16,21 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [configuration.md](configuration.md) | `config.h`, `sdkconfig.defaults`, partitions, build/flash |
 | [../display/README.md](../display/README.md) | Waveshare 800×480 MQTT monitor, setup, and flash |
 
-## Current status (2026-12-25)
+## Current status (2026-12-26, uncommitted display changes included)
 
-- Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.0` (`main/config.h`).
+  Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
+  Production devices `.231` and `.232` are updated via OTA only — do not
+  flash the root build to `ttyACM0` (that device is the display). See
+  [ota.md](ota.md).
+- Display firmware: `DISPLAY_VERSION` `1.0.7`
+  (`display/main/ui_common.h`), flashed only from `display/` to
+  `ttyACM0`. Home views are 1 (single), 2 (dual), and 3 (grid for three
+  or four devices); view 1 lost its flow-story / bottom-status lines in
+  v1.0.7. Post-setup Settings open the `SETUP_MAIN` landing page. The
+  display treats Growatt and JK data as stale after 60 s (the inverter's
+  JK-BMS `online` flag still uses 15 s). See
+  [../display/README.md](../display/README.md).
 - Polling reads input 0-97 and holding 0-112. Live writes go through
   `POST /write` behind the device PIN. See [modbus.md](modbus.md) and
   [web-ui.md](web-ui.md).

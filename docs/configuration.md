@@ -40,12 +40,13 @@
 source /home/gtrig/esp/esp-idf/export.sh
 cd /home/gtrig/Projects/Personal/Arduino/ESPGrowatt
 idf.py build
-idf.py flash -p /dev/ttyACM0   # COM port (USB-to-UART, GPIO 43/44); console logs on COM, not ttyACM0 alone
+# Inverters (.231/.232): OTA only — POST /ota with the device PIN.
+# Do not flash the root build to /dev/ttyACM0 (that is the display project).
 ```
 
-After flashing, disconnect USB. If home Wi-Fi is configured, open the
-device on that network. If the recovery AP is up, join `ESPGrowatt-Test`
-and browse to `http://192.168.4.1`.
+After an OTA update, verify with `GET /version`. If home Wi-Fi is
+configured, open the device on that network. If the recovery AP is up,
+join `ESPGrowatt-Test` and browse to `http://192.168.4.1`.
 
 ## Runtime config (persisted)
 

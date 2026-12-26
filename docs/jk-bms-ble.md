@@ -65,7 +65,8 @@ accepted for software 11 and newer.
   MOSFETs, cell voltages, grouped settings and controls, supported
   command mask, voltage/current/temperature limits, nominal capacity,
   last_update_ms. `online` is true only while the last update is under
-  15 seconds. The dashboard reads this JSON for the BMS section.
+  15 seconds (inverter-side threshold; the display treats JK data as
+  stale after 60 s). The dashboard reads this JSON for the BMS section.
   The dashboard and JK-BMS page decode the `errors` mask into JK02 names
   and still show the hex value. MQTT publishes the same names on
   `<jk>/sensor/jk-bms_errors/state`, or `None` when the mask is 0.

@@ -51,15 +51,17 @@ idf.py build
 The Waveshare 800×480 MQTT monitor is a separate project in `display/`.
 Build and flash it from that folder. See [display/README.md](display/README.md).
 
-## Flash
+## Flash / update
 
-```bash
-idf.py flash -p /dev/ttyACM0
-```
+The production inverters `.231` and `.232` are updated via OTA only
+(`POST /ota` with the device PIN — see [docs/ota.md](docs/ota.md) and
+[AGENTS.md](AGENTS.md)). Do not flash the root build to `/dev/ttyACM0` —
+that port belongs to the separate Waveshare display project in
+`display/` (see [display/README.md](display/README.md)).
 
-After flashing, disconnect the USB cable. If home Wi-Fi is configured,
-open the device on that network. If the recovery AP is up, join
-`ESPGrowatt-Test` and browse to http://192.168.4.1
+If home Wi-Fi is configured, open the device on that network. If the
+recovery AP is up, join `ESPGrowatt-Test` and browse to
+http://192.168.4.1
 
 ## Verify
 
