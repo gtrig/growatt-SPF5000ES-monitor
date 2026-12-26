@@ -16,14 +16,14 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [configuration.md](configuration.md) | `config.h`, `sdkconfig.defaults`, partitions, build/flash |
 | [../display/README.md](../display/README.md) | Waveshare 800×480 MQTT monitor, setup, and flash |
 
-## Current status (2026-12-26, uncommitted display changes included, display v1.0.9 OTA)
+## Current status (2026-12-26, uncommitted display changes included, display v1.0.11)
 
 - Inverter firmware: `ESPGROWATT_VERSION` `1.1.0` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
   [ota.md](ota.md).
-- Display firmware: `DISPLAY_VERSION` `1.0.9`
+- Display firmware: `DISPLAY_VERSION` `1.0.11`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
   Home views are 1 (single), 2 (dual), and 3 (grid for three
@@ -31,8 +31,9 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   v1.0.7 and in v1.0.8 reserves explicit height for the detail row's
   sub-labels and the info/more rows so they no longer clip at the card
   bottom. Post-setup Settings open the `SETUP_MAIN` landing page, which
-  shows the assigned STA IP (`wifi_app_ip()`) as `Wi-Fi: <SSID> — <IP>`
-  when connected, `No IP` when not. The display treats Growatt and JK
+  shows the assigned STA IP (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>`
+  (plain ASCII hyphen; the em dash U+2014 is not in the Montserrat 14
+  glyph range) when connected, `No IP` when not. The display treats Growatt and JK
   data as stale after 60 s (the inverter's JK-BMS `online` flag still
   uses 15 s). See [../display/README.md](../display/README.md) and
   [ota.md](ota.md).

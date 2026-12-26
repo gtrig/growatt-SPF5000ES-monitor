@@ -14,6 +14,7 @@
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 
 static const char *TAG = "ota_http";
 static httpd_handle_t s_server = NULL;
@@ -137,26 +138,38 @@ void ota_http_start(void)
     if (s_server) return;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.stack_size = 16384;
+    /* 32768 matches main/web_ui.c, but the httpd task stack must live in
+     * PSRAM: at boot free_internal heap is only ~15 KiB (below even a
+     * 16 KiB internal stack), so xTaskCreatePinnedToCoreWithCaps with
+     * MALLOC_CAP_INTERNAL fails with ESP_ERR_HTTPD_TASK and httpd_start
+     * failed every boot, leaving /version and /ota unreachable. */
+    config.stack_size = 32768;
+    config.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the LAN */
     config.send_wait_timeout = 120;
     config.task_priority = 3;
-    if (httpd_start(&s_server, &config) != ESP_OK) {
-        ESP_LOGE(TAG, "httpd_start failed");
+    ESP_LOGI(TAG, "httpd_start: free_heap=%d free_internal=%d stack=%d prio=%d",
+             (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
+             (int)config.stack_size, (int)config.task_priority);
+    esp_err_t start_err = httpd_start(&s_server, &config);
+    if (start_err != ESP_OK) {
+        ESP_LOGE(TAG, "httpd_start failed: %d (%s)", (int)start_err, esp_err_to_name(start_err));
         return;
     }
     if (!s_server) {
-        ESP_LOGE(TAG, "httpd_start failed");
+        ESP_LOGE(TAG, "httpd_start returned ESP_OK but server handle is NULL");
         return;
     }
     httpd_uri_t version = { .uri = "/version", .method = HTTP_GET, .handler = version_handler };
-    if (httpd_register_uri_handler(s_server, &version) != ESP_OK) {
-        ESP_LOGE(TAG, "register /version failed");
+    esp_err_t version_err = httpd_register_uri_handler(s_server, &version);
+    if (version_err != ESP_OK) {
+        ESP_LOGE(TAG, "register /version failed: %d (%s)", (int)version_err, esp_err_to_name(version_err));
         return;
     }
     httpd_uri_t ota = { .uri = "/ota", .method = HTTP_POST, .handler = ota_handler };
-    if (httpd_register_uri_handler(s_server, &ota) != ESP_OK) {
-        ESP_LOGE(TAG, "register /ota failed");
+    esp_err_t ota_err = httpd_register_uri_handler(s_server, &ota);
+    if (ota_err != ESP_OK) {
+        ESP_LOGE(TAG, "register /ota failed: %d (%s)", (int)ota_err, esp_err_to_name(ota_err));
         return;
     }
     ESP_LOGI(TAG, "OTA HTTP server started on port 80");

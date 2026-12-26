@@ -2,7 +2,9 @@
 
 #include <stdbool.h>
 
-/* Initialises MQTT monitor state. */
+/* Initialises MQTT monitor state. MQTT connection failures are logged
+ * (MQTT_EVENT_ERROR / DISCONNECTED / esp_mqtt_client_init/start failures)
+ * in mqtt_mon.c so connectivity is diagnosable from serial logs. */
 void mqtt_mon_init(void);
 /* Releases the client and resets all devices (called on settings save). */
 void mqtt_mon_apply(void);

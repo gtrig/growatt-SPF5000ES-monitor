@@ -10,6 +10,7 @@
 #include <string.h>
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
+#include "esp_err.h"
 #include "esp_mac.h"
 #include "mqtt_client.h"
 
@@ -72,19 +73,37 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     esp_mqtt_event_handle_t event = data;
     switch ((esp_mqtt_event_id_t)id) {
+        case MQTT_EVENT_BEFORE_CONNECT:
+            ESP_LOGI(TAG, "MQTT before_connect (protocol_ver=%d)", (int)event->protocol_ver);
+            /* Broker detail is logged in start_client(); this confirms the
+             * client is about to attempt a connection. */
+            break;
         case MQTT_EVENT_CONNECTED:
             s_connected = true;
             s_error[0] = '\0';
-            ESP_LOGI(TAG, "connected");
+            ESP_LOGI(TAG, "MQTT connected (session_present=%d)", event->session_present);
             subscribe_all(event->client);
             break;
         case MQTT_EVENT_DISCONNECTED:
             s_connected = false;
+            ESP_LOGW(TAG, "MQTT disconnected");
             strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
             break;
-        case MQTT_EVENT_ERROR:
+        case MQTT_EVENT_ERROR: {
+            if (event->error_handle) {
+                ESP_LOGE(TAG, "MQTT error: error_type=%d connect_return_code=%d esp_tls_last_esp_err=%d (%s) tls_stack_err=%d sock_errno=%d",
+                         (int)event->error_handle->error_type,
+                         (int)event->error_handle->connect_return_code,
+                         (int)event->error_handle->esp_tls_last_esp_err,
+                         esp_err_to_name(event->error_handle->esp_tls_last_esp_err),
+                         event->error_handle->esp_tls_stack_err,
+                         event->error_handle->esp_transport_sock_errno);
+            } else {
+                ESP_LOGE(TAG, "MQTT error: no error_handle (event_id=%d)", (int)id);
+            }
             strncpy(s_error, "MQTT connection error", sizeof(s_error) - 1);
             break;
+        }
         case MQTT_EVENT_DATA: {
             if (event->current_data_offset == 0) {
                 s_topic_len = event->topic_len;
@@ -114,7 +133,14 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 static void start_client(void)
 {
     display_settings_t *cfg = settings_get();
-    if (!cfg->mqtt_host[0] || !wifi_app_connected()) return;
+    if (!cfg->mqtt_host[0]) {
+        ESP_LOGW(TAG, "start_client: no broker host configured");
+        return;
+    }
+    if (!wifi_app_connected()) {
+        ESP_LOGW(TAG, "start_client: Wi-Fi not connected yet");
+        return;
+    }
     release_client();
     esp_mqtt_client_config_t config = {0};
     config.broker.address.hostname = cfg->mqtt_host;
@@ -131,13 +157,24 @@ static void start_client(void)
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     config.buffer.size = 8192;
     config.buffer.out_size = 1024;
+    ESP_LOGI(TAG, "MQTT starting client_id=%s broker=%s:%d tls=%d user=%s",
+             s_client_id, cfg->mqtt_host,
+             cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883,
+             cfg->mqtt_tls, cfg->mqtt_user[0] ? cfg->mqtt_user : "(none)");
     s_client = esp_mqtt_client_init(&config);
     if (!s_client) {
+        ESP_LOGE(TAG, "esp_mqtt_client_init failed for broker=%s:%d",
+                 cfg->mqtt_host, cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883);
         strncpy(s_error, "MQTT init failed", sizeof(s_error) - 1);
         return;
     }
-    esp_mqtt_client_register_event(s_client, MQTT_EVENT_ANY, on_mqtt, NULL);
-    if (esp_mqtt_client_start(s_client) != ESP_OK) {
+    esp_err_t reg_err = esp_mqtt_client_register_event(s_client, MQTT_EVENT_ANY, on_mqtt, NULL);
+    if (reg_err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_mqtt_client_register_event failed: %d (%s)", (int)reg_err, esp_err_to_name(reg_err));
+    }
+    esp_err_t start_err = esp_mqtt_client_start(s_client);
+    if (start_err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_mqtt_client_start failed: %d (%s)", (int)start_err, esp_err_to_name(start_err));
         strncpy(s_error, "MQTT start failed", sizeof(s_error) - 1);
         release_client();
         return;
@@ -184,8 +221,13 @@ void mqtt_mon_poll(void)
     display_settings_t *cfg = settings_get();
     if (!wifi_app_connected() || !cfg->mqtt_host[0]) {
         if (s_started) release_client();
-        if (!cfg->mqtt_host[0]) strncpy(s_error, "Broker not set", sizeof(s_error) - 1);
-        else if (!wifi_app_connected()) strncpy(s_error, "Waiting for Wi-Fi", sizeof(s_error) - 1);
+        if (!cfg->mqtt_host[0]) {
+            ESP_LOGW(TAG, "mqtt_mon_poll: broker not set");
+            strncpy(s_error, "Broker not set", sizeof(s_error) - 1);
+        } else if (!wifi_app_connected()) {
+            ESP_LOGW(TAG, "mqtt_mon_poll: waiting for Wi-Fi");
+            strncpy(s_error, "Waiting for Wi-Fi", sizeof(s_error) - 1);
+        }
         return;
     }
     if (!s_started) start_client();
@@ -215,7 +257,10 @@ static bool mqtt_mon_publish_cmd(int device_index, const char *prefix, const cha
     snprintf(topic, sizeof(topic), "%s/command/%s", prefix, leaf);
     snprintf(payload, sizeof(payload), "%s %s", dev->pin, command);
     int id = esp_mqtt_client_publish(s_client, topic, payload, 0, 1, 0);
-    if (id < 0) return false;
+    if (id < 0) {
+        ESP_LOGW(TAG, "MQTT publish failed for topic=%s (id=%d)", topic, id);
+        return false;
+    }
     model_lock();
     device_live_t *live = model_device(device_index);
     if (live) {

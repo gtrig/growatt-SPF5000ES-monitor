@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.0.9`
+The home header shows the display firmware version as `ESPGrowatt v1.0.11`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.0.9 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.0.11 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -59,10 +59,23 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   emergency mode.
 * Wi-Fi, broker, devices, and PINs are stored in NVS namespace `lcdmon`
 * The `SETUP_MAIN` Settings landing page shows the assigned STA IP
-  (`wifi_app_ip()`) as `Wi-Fi: <SSID> — <IP>` when connected, and
+  (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>` when connected (plain ASCII
+  hyphen; the em dash U+2014 is not in the Montserrat 14 glyph range), and
   `No IP` when not connected. The inverter Settings page likewise shows
   `wifi-current`/`wifi-sta` with the assigned IP in STA and AP modes.
-* Dual OTA partitions (v1.0.9): `nvs` 0x9000/0x4000 (shrunk from
+* In v1.0.11, `ota_http.c` increased the httpd task stack to 32768 (matching
+  `main/web_ui.c`) and allocated it in PSRAM (`MALLOC_CAP_SPIRAM`), since
+  the `net_task` stack was likewise allocated in PSRAM in `main.c` for the
+  same internal-heap reason, fixing `net_task` never running and hence no
+  MQTT polling.
+  free internal heap at boot is only ~15 KiB — below even a 16 KiB internal
+  stack — so the default internal allocation failed with
+  `ESP_ERR_HTTPD_TASK` and `httpd_start` failed every boot, leaving
+  `GET /version`/`POST /ota` unreachable. It also logs the `esp_err_t` from
+  `httpd_start()` and URI registration.
+  MQTT `ERROR`/`DISCONNECTED`/init/start failures are likewise logged in
+  `mqtt_mon.c` for serial diagnosis.
+* Dual OTA partitions (introduced in v1.0.9): `nvs` 0x9000/0x4000 (shrunk from
   0x6000 to fit `otadata` before `phy_init`), `phy_init` 0xf000/0x1000,
   `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000 and
   `ota_1` 0x310000/0x300000 (3 MB each, `ota_0`/`ota_1` aligned to

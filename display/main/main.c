@@ -10,6 +10,7 @@
 #include "ui_common.h"
 
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_lv_adapter.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -87,7 +88,16 @@ void app_main(void)
 
     wifi_app_start();
     ota_http_start();
-    xTaskCreate(net_task, "net", 16384, NULL, 5, NULL);
+    /* net_task stack must also live in PSRAM: free internal heap at boot
+     * is only ~15 KiB, below a 16 KiB internal task stack. */
+    BaseType_t net_ret = xTaskCreateWithCaps(net_task, "net", 16384, NULL, 5, NULL,
+                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (net_ret != pdPASS) {
+        ESP_LOGE(TAG, "net_task creation failed: %d (free_internal=%d)",
+                 (int)net_ret, (int)esp_get_free_internal_heap_size());
+    } else {
+        ESP_LOGI(TAG, "net_task created");
+    }
     /* Confirm this firmware boots only after startup finished, so a crash
      * during init can still roll back to the previous OTA image. */
     esp_ota_mark_app_valid_cancel_rollback();

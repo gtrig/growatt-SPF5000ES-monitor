@@ -335,14 +335,17 @@ void build_settings_main(void)
     label(body, "Wi-Fi", &lv_font_montserrat_16, COL_TEXT);
     char wifi_line[96];
     const char *ip = wifi_app_ip();
+    /* Use a plain ASCII hyphen: the em dash (U+2014) is not in the
+     * Montserrat 14 glyph range (0x20-0x7F, 0xB0, 0x2022), so LVGL
+     * renders it blank. */
     if (wifi_app_connected() && ip[0]) {
-        snprintf(wifi_line, sizeof(wifi_line), "%s — %s",
+        snprintf(wifi_line, sizeof(wifi_line), "%s - %s",
                   cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set", ip);
     } else if (wifi_app_connected()) {
         snprintf(wifi_line, sizeof(wifi_line), "%s  Connected",
                   cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set");
     } else {
-        snprintf(wifi_line, sizeof(wifi_line), "%s — No IP",
+        snprintf(wifi_line, sizeof(wifi_line), "%s - No IP",
                   cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set");
     }
     label(body, wifi_line, &lv_font_montserrat_14, wifi_app_connected() ? COL_OK : COL_MUTED);

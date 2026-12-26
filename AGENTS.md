@@ -104,19 +104,25 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   global device PIN — LAN only; stops MQTT polling before
   `esp_ota_begin()`, then `esp_ota_end()` / `esp_ota_set_boot_partition()`
   and reboots; `GET /version` returns `version`/`ui`/`partition`/`offset`/
-  `size`). Display partitions (v1.0.9): `nvs` 0x9000/0x4000 (shrunk
+  `size`). Display partitions (introduced in v1.0.9): `nvs` 0x9000/0x4000 (shrunk
   from 0x6000 to fit `otadata` before `phy_init`), `phy_init`
   0xf000/0x1000, `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000,
   `ota_1` 0x310000/0x300000 (3 MB each, total ≤ 8 MB; ~1.6 MB firmware
   fits). Do not flash the root build to `ttyACM0` and do not OTA the
   display from a different project.
-- The home header shows the display version as `ESPGrowatt v1.0.9`
+- The home header shows the display version as `ESPGrowatt v1.0.11`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.0.9 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.0.11 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- In v1.0.11, `display/main/ota_http.c` increased the httpd task stack from
+  16384 to 32768 (matching `main/web_ui.c`) and logs the `esp_err_t` from
+  `httpd_start()`/URI registration; `display/main/mqtt_mon.c` logs
+  `MQTT_EVENT_ERROR`/`DISCONNECTED` and `esp_mqtt_client_init()`/`start()`
+  failures, so `httpd_start` / MQTT failures are diagnosable from serial logs.
 - `SETUP_MAIN` (Settings landing page) shows the assigned STA IP via
-  `wifi_app_ip()`: `Wi-Fi: <SSID> — <IP>` when connected, `No IP` when
-  not connected.
+  `wifi_app_ip()`: `Wi-Fi: <SSID> - <IP>` when connected (plain ASCII
+  hyphen, since the em dash U+2014 is not in the Montserrat 14 glyph
+  range 0x20-0x7F/0xB0/0x2022), `No IP` when not connected.
 - Single-device home (view 1, `home_fill_card`/`refresh_home`): SOLAR/LOAD/
   BATTERY metrics, SOLAR TODAY/LOAD TODAY/BATTERY power, AVG CELL/CELL
   DIFF/MIN-MAX, and GRID/INVERTER/ENERGY TOTAL rows, plus info (inverter

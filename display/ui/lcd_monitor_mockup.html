@@ -292,7 +292,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.9</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.11</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
@@ -559,11 +559,11 @@ function dialogHtml(){
 }
 
 function mainBody(){
-  /* SETUP_MAIN landing page (v1.0.9): shows the assigned STA IP when connected. */
+  /* SETUP_MAIN landing page (v1.0.11): shows the assigned STA IP when connected, using a plain hyphen separator. */
   const ssid = ui.wifiSsid || 'Home-Solar';
   const ip = ui.wifiIp || '192.168.8.50';
   return `<div class="setup">
-    <div class="field"><label>Wi-Fi</label><div class="fakein">${ssid} — ${ip}</div></div>
+    <div class="field"><label>Wi-Fi</label><div class="fakein">${ssid} - ${ip}</div></div>
     <button class="btn" data-setup="wifi">Change Wi-Fi</button>
     <div class="field"><label>MQTT Broker</label><div class="fakein">${ui.mqttHost || '192.168.8.200'}:${ui.mqttPort || '1883'}${ui.mqttTls ? '  TLS' : ''}</div></div>
     <button class="btn" data-setup="mqtt">Change broker</button>
