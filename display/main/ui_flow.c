@@ -339,12 +339,12 @@ void update_flow(void)
     set_border_if(flow_state.orb[0], &flow_state.orb_color[0], f.pv ? COL_PV : COL_BORDER);
     set_border_if(flow_state.orb[1], &flow_state.orb_color[1], f.grid ? COL_GRID : COL_BORDER);
     set_border_if(flow_state.orb[3], &flow_state.orb_color[3], f.load ? COL_OK : COL_BORDER);
-    set_border_if(flow_state.orb[4], &flow_state.orb_color[4], (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_BORDER);
+    set_border_if(flow_state.orb[4], &flow_state.orb_color[4], f.inv_to_batt ? COL_OK : f.batt_to_inv ? COL_BAD : (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_BORDER);
     tint_icon(0, f.pv ? COL_PV : COL_MUTED);
     tint_icon(1, f.grid ? COL_GRID : COL_MUTED);
     tint_icon(2, hub);
     tint_icon(3, f.load ? COL_OK : COL_MUTED);
-    tint_icon(4, (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_MUTED);
+    tint_icon(4, f.inv_to_batt ? COL_OK : f.batt_to_inv ? COL_BAD : (f.batt_to_inv || f.inv_to_batt) ? COL_BATT : COL_MUTED);
 
     /* Geometry is fixed by node size/alignment. Re-measuring orb centres
      * on every 400 ms refresh caused lines to jump whenever the banner
@@ -369,12 +369,12 @@ void update_flow(void)
     bool moving = st == DEV_VIEW_LIVE;
     set_flow_line(0, 0, 2, f.pv, COL_PV);
     set_flow_line(1, 1, 2, f.grid, COL_GRID);
-    if (f.inv_to_batt) set_flow_line(2, 2, 4, true, COL_BATT);
-    else set_flow_line(2, 4, 2, f.batt_to_inv, COL_BATT);
+    if (f.inv_to_batt) set_flow_line(2, 2, 4, true, COL_OK);
+    else set_flow_line(2, 4, 2, f.batt_to_inv, COL_BAD);
     set_flow_line(3, 2, 3, f.load, f.bypass ? COL_GRID : COL_OK);
 
     bool active[4] = {f.pv, f.grid, f.inv_to_batt || f.batt_to_inv, f.load};
-    uint32_t colors[4] = {COL_PV, COL_GRID, COL_BATT, f.bypass ? COL_GRID : COL_OK};
+    uint32_t colors[4] = {COL_PV, COL_GRID, f.inv_to_batt ? COL_OK : f.batt_to_inv ? COL_BAD : COL_BATT, f.bypass ? COL_GRID : COL_OK};
     for (int i = 0; i < 4; i++) {
         if (!flow_state.dot[i]) continue;
         bool show = active[i] && moving;

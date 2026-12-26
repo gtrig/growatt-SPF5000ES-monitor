@@ -26,7 +26,7 @@
 #define COL_DARK_TEXT 0x111111
 
 /* Display firmware version, shown in the home header next to the brand. */
-#define DISPLAY_VERSION "1.0.0"
+#define DISPLAY_VERSION "1.0.1"
 
 /* Screen / layout geometry. All screen builds derive from these. */
 #define SCREEN_W 800

@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.0.0`
+The home header shows the display firmware version as `ESPGrowatt v1.0.1`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.0.0 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.0.1 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -27,7 +27,8 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   for one device, two tall columns for two devices, and a filled grid for
   three or four devices.
 * Overview uses the same solar / grid / inverter / load / battery power-flow
-  map as the web dashboard
+  map as the web dashboard. The battery node, home battery power, and the
+  Battery tab use green for charging and red for discharging.
 * Growatt metrics older than 20 seconds are stale. JK-BMS data older than
   15 seconds is stale.
 * Controls send PIN-protected MQTT commands to the selected device:

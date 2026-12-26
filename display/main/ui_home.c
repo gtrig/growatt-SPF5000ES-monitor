@@ -453,8 +453,8 @@ void refresh_home(void)
             }
             if (home_state.batt_nub[i]) {
                 lv_obj_set_style_bg_color(home_state.batt_nub[i],
-                    lv_color_hex(battery_is_charging(&snap) ? COL_ACCENT :
-                                  battery_is_discharging(&snap) ? COL_PV : COL_BATT_FILL), 0);
+                    lv_color_hex(battery_is_charging(&snap) ? COL_OK :
+                                  battery_is_discharging(&snap) ? COL_BAD : COL_BATT_FILL), 0);
             }
         } else if (cfg->devices[i].jk[0] && home_state.last_soc_valid[i]) {
             /* Stale BMS: retain the last good SOC, greyed, instead of
@@ -517,13 +517,18 @@ void refresh_home(void)
             else set_text_if(home_state.load_today[i], "-");
         }
         if (home_state.batt_pwr[i]) {
-            if (!bms) set_text_if(home_state.batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-            else {
+            if (!bms) {
+                set_text_if(home_state.batt_pwr[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
+                lv_obj_set_style_text_color(home_state.batt_pwr[i], lv_color_hex(COL_MUTED), 0);
+            } else {
                 /* Short codes fit the narrow BATTERY column: "2738 W charging" clipped to "2738 W ch:".
                  * Derive from current sign when the flags conflict. */
                 const char *mode = battery_is_charging(&snap) ? "CHG" :
                                    battery_is_discharging(&snap) ? "DIS" : "IDLE";
                 set_fmt_if(home_state.batt_pwr[i], "%d W  %s", (int)lroundf(fabsf(snap.batt_w)), mode);
+                lv_obj_set_style_text_color(home_state.batt_pwr[i],
+                    lv_color_hex(battery_is_charging(&snap) ? COL_OK :
+                                  battery_is_discharging(&snap) ? COL_BAD : COL_BATT), 0);
             }
         }
         if (home_state.flow[i]) {

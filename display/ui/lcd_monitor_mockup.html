@@ -74,6 +74,8 @@ button,input{font-family:inherit}
 .v{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
 .v small{font-size:14px;color:var(--muted);font-weight:700}
 .sub{color:var(--muted);font-size:13px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sub.chg{color:var(--ok)}
+.tile .sub.dis{color:var(--bad)}
 .note{margin-top:auto;padding-top:8px;font-size:13px;font-weight:700}
 .note.bad{color:var(--bad)} .note.warn{color:var(--warn)} .note.ok{color:var(--ok)}
 .banner{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:10px;
@@ -105,10 +107,14 @@ button,input{font-family:inherit}
 .flow-node.active.pv .orb{border-color:var(--pv);color:var(--pv);box-shadow:0 0 0 5px rgba(255,183,77,.14),0 0 18px rgba(255,183,77,.34)}
 .flow-node.active.gridn .orb{border-color:var(--grid);color:var(--grid);box-shadow:0 0 0 5px rgba(33,150,243,.14),0 0 18px rgba(33,150,243,.34)}
 .flow-node.active.battn .orb{border-color:var(--batt);color:var(--batt);box-shadow:0 0 0 5px rgba(0,210,170,.14),0 0 18px rgba(0,210,170,.34)}
+.flow-node.active.battn.chg .orb{border-color:var(--ok);color:var(--ok);box-shadow:0 0 0 5px rgba(76,175,80,.14),0 0 18px rgba(76,175,80,.34)}
+.flow-node.active.battn.dis .orb{border-color:var(--bad);color:var(--bad);box-shadow:0 0 0 5px rgba(244,67,54,.14),0 0 18px rgba(244,67,54,.34)}
 .flow-node.active.loadn .orb{border-color:var(--out);color:var(--out);box-shadow:0 0 0 5px rgba(76,175,80,.14),0 0 18px rgba(76,175,80,.34)}
 .flow-node.active.pv .watts{color:var(--pv)}
 .flow-node.active.gridn .watts{color:#64b5f6}
 .flow-node.active.battn .watts{color:var(--batt)}
+.flow-node.active.battn.chg .watts{color:var(--ok)}
+.flow-node.active.battn.dis .watts{color:var(--bad)}
 .flow-node.active.loadn .watts{color:#81c784}
 .flow-node.hub{width:150px}
 .flow-node.hub .orb{width:56px;height:56px;border-color:var(--accent);color:var(--accent);background:#1a2230;box-shadow:0 0 0 5px rgba(255,204,0,.12),0 0 18px rgba(255,204,0,.22)}
@@ -285,7 +291,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.0</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.1</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
@@ -366,7 +372,7 @@ function deviceScreen(){
 }
 
 const FLOW_W = 15;
-const FLOW_COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3'};
+const FLOW_COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3', ok:'#4caf50', bad:'#f44336'};
 const SOC_CIRC = 2 * Math.PI * 29;
 
 function flowsFor(d){
@@ -417,7 +423,7 @@ function overviewBody(d){
           <div class="flow-node n-grid ${nodeClass(f.grid,'gridn')}" id="node-grid"><div class="orb" id="orb-grid"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M8 21h8M7 8l5-3 5 3M6 13l6-3 6 3M5 18l7-3 7 3"></path></svg></div><div class="name">Grid</div><div class="watts">${d.acIn==null?'—':watts(d.acIn)+' W'}</div><div class="sub">${fmt(d.gridV,1)} V · charge ${watts(d.acW)} W</div></div>
           <div class="flow-node hub n-inv ${hub}" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill ${f.bypass && d.state!=='offline'?'on':''}">BYPASS</span></div><div class="name">Inverter</div><div class="watts">${d.state==='offline'?'Waiting':d.status}</div><div class="sub">Out ${fmt(d.outV,1)} V</div></div>
           <div class="flow-node n-load ${nodeClass(f.load,'loadn')}" id="node-load"><div class="orb" id="orb-load"><svg class="icon" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg></div><div class="name">Load</div><div class="watts">${d.loadW==null?'—':watts(d.loadW)+' W'}</div><div class="sub">${fmt(d.loadPct,0)}% · ${f.load?f.loadFrom:'idle'}</div></div>
-          <div class="flow-node n-batt ${nodeClass(f.battToInv||f.invToBatt,'battn')}" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 64 64"><circle class="track" cx="32" cy="32" r="29"></circle><circle class="fill" cx="32" cy="32" r="29" stroke-dasharray="${SOC_CIRC.toFixed(1)}" stroke-dashoffset="${socOff.toFixed(1)}"></circle></svg><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name">Battery</div><div class="watts">${d.soc==null?'—':d.soc+'%'}</div><div class="sub">${battW} · ${f.batt}</div></div>
+          <div class="flow-node n-batt ${f.invToBatt ? 'active battn chg' : f.battToInv ? 'active battn dis' : 'idle'}" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 64 64"><circle class="track" cx="32" cy="32" r="29"></circle><circle class="fill" cx="32" cy="32" r="29" stroke-dasharray="${SOC_CIRC.toFixed(1)}" stroke-dashoffset="${socOff.toFixed(1)}"></circle></svg><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name">Battery</div><div class="watts">${d.soc==null?'—':d.soc+'%'}</div><div class="sub">${battW} · ${f.batt}</div></div>
         </div>
       </div>
     </div>
@@ -470,8 +476,8 @@ function drawLcdFlow(){
   let html = '';
   html += path(solar, inv, f.pv, FLOW_COLOR.pv);
   html += path(grid, inv, f.grid, FLOW_COLOR.grid);
-  if(f.invToBatt) html += path(inv, batt, true, FLOW_COLOR.batt);
-  else if(f.battToInv) html += path(batt, inv, true, FLOW_COLOR.batt);
+  if(f.invToBatt) html += path(inv, batt, true, FLOW_COLOR.ok);
+  else if(f.battToInv) html += path(batt, inv, true, FLOW_COLOR.bad);
   else html += path(inv, batt, false, FLOW_COLOR.batt);
   html += path(inv, load, f.load, f.bypass ? FLOW_COLOR.bypass : FLOW_COLOR.load);
   svg.innerHTML = html;
@@ -504,7 +510,7 @@ function batteryBody(d){
     return `<div class="cell ${cls}"><div class="n">${i+1}</div><div class="cv">${v.toFixed(3)}</div></div>`;
   }).join('');
   return `<div class="device-body"><div class="tiles">
-      <div class="tile batt"><div class="k">SOC</div><div class="v">${d.soc}<small>%</small></div><div class="sub">${d.flow}</div></div>
+      <div class="tile batt"><div class="k">SOC</div><div class="v">${d.soc}<small>%</small></div><div class="sub ${d.flow==='Charging' ? 'chg' : d.flow==='Discharging' ? 'dis' : ''}">${d.flow}</div></div>
       <div class="tile batt"><div class="k">Pack</div><div class="v">${fmt(d.battV,2)}<small> V</small></div><div class="sub">${fmt(d.battA,1)} A · ${fmt(d.battW,0)} W</div></div>
       <div class="tile"><div class="k">Cells</div><div class="v">${fmt(d.avg,3)}<small> V</small></div><div class="sub">Δ ${fmt(d.delta,3)} V</div></div>
       <div class="tile"><div class="k">MOSFET</div><div class="v">${fmt(d.mos,1)}<small> °C</small></div><div class="sub">Updated ${d.age}</div></div>

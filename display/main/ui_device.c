@@ -399,6 +399,10 @@ void refresh_device(void)
         else set_text_if(device_state.bat_soc, "-");
         set_text_if(device_state.bat_sub,
             battery_is_charging(&snap) ? "Charging" : battery_is_discharging(&snap) ? "Discharging" : "Idle");
+        if (device_state.bat_sub)
+            lv_obj_set_style_text_color(device_state.bat_sub,
+                lv_color_hex(battery_is_charging(&snap) ? COL_OK :
+                              battery_is_discharging(&snap) ? COL_BAD : COL_MUTED), 0);
         set_fmt_if(device_state.bat_pack, "%.2f V", snap.batt_v);
         set_fmt_if(device_state.bat_delta, "%.1f A | %d W", snap.batt_a, (int)lroundf(snap.batt_w));
         set_fmt_if(device_state.bat_cells, "%.3f V", snap.avg_cell);

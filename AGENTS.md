@@ -53,9 +53,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   idf.py -p /dev/ttyACM0 flash`. Display partitions: `nvs` 0x9000/0x6000,
   `phy_init` 0xf000/0x1000, `factory` 0x10000/6M. No OTA — there is no
   `/ota` on the display.
-- The home header shows the display version as `ESPGrowatt v1.0.0`
+- The home header shows the display version as `ESPGrowatt v1.0.1`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.0.0 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.0.1 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## Versioning
