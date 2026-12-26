@@ -8,16 +8,23 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.0.1`
+The home header shows the display firmware version as `ESPGrowatt v1.0.7`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.0.1 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.0.7 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
 
 * Boots the RGB panel, then Wi-Fi station mode
-* On first boot, walks through Wi-Fi, one shared MQTT broker, and up to
-  four saved devices
+* On first boot (`first_boot` = no saved Wi-Fi SSID or no saved MQTT host),
+  walks through Wi-Fi (scan), one shared MQTT broker, and up to four saved
+  devices. After setup, the Settings gear opens the `SETUP_MAIN` landing
+  page showing the current Wi-Fi, broker, and device count; each can be
+  edited directly without re-running the first-setup wizard and without a
+  Wi-Fi scan. Broker edits commit only on “Save broker” and Wi-Fi edits
+  commit only on “Join network”; in first-boot mode those actions advance
+  to the next wizard step (MQTT / devices), and in post-setup mode they
+  return to `SETUP_MAIN`. Back from `SETUP_MAIN` returns to Home.
 * Each device has a name, Growatt prefix, optional JK-BMS prefix, command
   PIN, and an enabled flag. Enabled Growatt prefixes must be unique, and
   enabled JK prefixes must be unique. An empty JK prefix means no BMS.
@@ -29,8 +36,19 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
 * Overview uses the same solar / grid / inverter / load / battery power-flow
   map as the web dashboard. The battery node, home battery power, and the
   Battery tab use green for charging and red for discharging.
-* Growatt metrics older than 20 seconds are stale. JK-BMS data older than
-  15 seconds is stale.
+* Home views are selected by the number of enabled devices: one uses view 1
+  (full-page single card), two use view 2 (two tall columns), and three or
+  four use view 3 (filled grid). View 1 shows SOLAR TODAY / LOAD TODAY /
+  BATTERY, the AVG CELL / CELL DIFF / MIN-MAX health strip, and a GRID /
+  INVERTER / ENERGY TOTAL detail row, plus `info` (inverter temperature)
+  and `more` (output/charge/BMS age) as single-line CLIP rows. The green
+  flow-story and bottom status lines were removed from view 1 in v1.0.7;
+  the extra, health, and detail rows flex-grow to absorb the freed space
+  and the card's 12 px bottom padding is the internal bottom margin.
+  Views 2 and 3 keep their flow/note rows.
+* Growatt metrics older than 60 seconds (`METRICS_STALE_MS`) are stale and
+  JK-BMS data older than 60 seconds (`JK_FRESH_MS`) is stale on the display.
+  The inverter's own JK-BMS `online` flag still uses 15 s.
 * Controls send PIN-protected MQTT commands to the selected device:
   polling start/stop, poll now, output on/off, and reboot. Output and
   reboot ask for a stronger confirm. The Inverter tab sets output source

@@ -49,6 +49,7 @@ void clear_ptrs(void)
 
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         home_state.cards[i] = NULL;
+        home_state.view[i] = 0;
         home_state.name[i] = home_state.badge[i] = home_state.pv[i] = home_state.load[i] = home_state.soc[i] = home_state.note[i] = NULL;
         home_state.batt_icon[i] = home_state.batt_fill[i] = home_state.batt_nub[i] = NULL;
         home_state.batt_fill_max[i] = 0;
@@ -57,5 +58,7 @@ void clear_ptrs(void)
         home_state.pv_sub[i] = home_state.load_sub[i] = home_state.soc_sub[i] = home_state.info[i] = home_state.more[i] = NULL;
         home_state.today[i] = home_state.load_today[i] = home_state.batt_pwr[i] = NULL;
         home_state.flow[i] = home_state.avg_cell[i] = home_state.delta[i] = home_state.minmax[i] = NULL;
+        home_state.grid_w[i] = home_state.grid_sub[i] = home_state.inv_out[i] = home_state.inv_sub[i] = NULL;
+        home_state.energy_total[i] = home_state.energy_sub[i] = NULL;
     }
 }
