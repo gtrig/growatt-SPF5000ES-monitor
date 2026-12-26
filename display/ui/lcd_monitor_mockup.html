@@ -141,7 +141,10 @@ button,input{font-family:inherit}
 .kv{display:flex;justify-content:space-between;gap:8px;font-size:15px;padding:3px 0}
 .kv b{font-variant-numeric:tabular-nums}
 .cells{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
-.cell{background:var(--card2);border-radius:8px;padding:6px 4px;text-align:center}
+/* v1.1.15: cell tiles are 44 px touch targets and unused cells beyond
+ * cell_count are hidden in the live firmware (mockup renders all cells
+ * from d.cellV, which is already truncated to cell_count). */
+.cell{min-height:44px;background:var(--card2);border-radius:8px;padding:6px 4px;text-align:center}
 .cell .n{font-size:11px;color:var(--muted);font-weight:700}
 .cell .cv{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
 .entry{height:100%;display:flex;flex-direction:column;gap:8px}
@@ -300,7 +303,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.1.6</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.1.15</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
@@ -355,7 +358,11 @@ function homeScreen(){
    * extra/health values Montserrat 24). v1.1.5: view-1 font increases
    * using only already-enabled Montserrat sizes (extra/health values
    * 24 -> 28, MIN/MAX 16 -> 20, captions 12 -> 14, metrics subs 14 -> 16);
-   * this mockup keeps its generic metrics3 card rendering. */
+   * this mockup keeps its generic metrics3 card rendering. v1.1.15 (P1-4):
+   * view 3 now reuses view 2's extra/flow/health rows in compact 36 px
+   * form (Montserrat 14 values, 24 px title, 48 px metrics, no
+   * info/more/note tail); the mockup keeps its generic metrics3 card
+   * rendering and does not render the compact view-3 rows. */
    * The view (single/dual/grid) follows the number of cards on the page. */
   const count = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
   const pages = Math.max(1, Math.ceil(list.length / count));

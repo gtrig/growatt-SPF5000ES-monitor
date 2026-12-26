@@ -13,14 +13,18 @@
 int home_device_count(const display_settings_t *cfg);
 /* Creates a clickable device card button (stores it in home_state.cards). */
 lv_obj_t *home_card(lv_obj_t *parent, int index, int pad);
-/* Adds a title row (device name + status badge) to a card. */
-void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font);
+/* Adds a title row (device name + status badge) to a card. height is the
+ * title container height (32 for views 1/2, 24 for the compact view 3 grid). */
+void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font, int height);
 /* Adds SOLAR/LOAD/BATTERY metrics, including the SOC battery icon with fill and nub.
  * caption_font/sub_font let view 1 use larger caption/sub fonts (v1.1.5) while
  * views 2/3 keep Montserrat 12/14. */
 void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height,
                   const lv_font_t *caption_font, const lv_font_t *sub_font);
-/* Fills a home card for the 1/2/4-device layout (view 1/2/3). */
+/* Fills a home card for the 1/2/4-device layout (view 1/2/3). View 3 is
+ * the compact 204 px grid: extra/flow/health rows (36 px, Montserrat 14
+ * values), a 24 px title and a 48 px metrics row, with no info/more/note
+ * tail (the 204 px row cannot fit view 2's 52/56 px rows). */
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view);
 /* Builds the home screen: header plus 1/2/4 device cards, or a no-devices placeholder. */
 void build_home(void);

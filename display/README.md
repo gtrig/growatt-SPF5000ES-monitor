@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.14`
+The home header shows the display firmware version as `ESPGrowatt v1.1.15`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.14 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.15 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -60,14 +60,17 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   / MIN-MAX health strip, plus `info` (inverter temperature) and `more`
   (output/charge/BMS age) as single-line CLIP rows. View 1 has no
   GRID / INVERTER / ENERGY TOTAL detail row and no flow-story / bottom
-  status lines; views 2/3 keep their flow/note rows. Metrics are
-  108 px (120x38 battery icon, captions Montserrat 14, subs Montserrat 16,
-  values Montserrat 28, SOC text Montserrat 16); extra/health values are
-  Montserrat 28, MIN/MAX Montserrat 20, captions Montserrat 14, with 6 px
-  `pad_row` and flex-grow absorbing the remaining space. `info`/`more`
-  (Montserrat 16) stay fixed at 20 px and the card's 12 px bottom padding
-  remains the internal bottom margin. Views 2/3 keep Montserrat 12/14
-  metrics captions/subs.
+  status lines; view 2 keeps its flow/note rows. View 3 (P1-4) is the
+  compact 204 px grid: it reuses view 2's extra/flow/health rows in 36 px
+  form with Montserrat 14 values, a 24 px title and 48 px metrics, and
+  drops the info/more/note tail (the 204 px row cannot fit view 2's 52/56 px
+  rows). Metrics are 108 px (120x38 battery icon, captions Montserrat 14,
+  subs Montserrat 16, values Montserrat 28, SOC text Montserrat 16);
+  extra/health values are Montserrat 28, MIN/MAX Montserrat 20, captions
+  Montserrat 14, with 6 px `pad_row` and flex-grow absorbing the remaining
+  space. `info`/`more` (Montserrat 16) stay fixed at 20 px and the card's
+  12 px bottom padding remains the internal bottom margin. Views 2/3 keep
+  Montserrat 12/14 metrics captions/subs.
 * `POST /ota` shows a centred, non-dismissible OTA popup while the upload
   is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
   no LVGL access from the httpd task) before `esp_ota_begin()`, after
@@ -178,7 +181,13 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   selection/edit-slot state on return home, and `model_enqueue_topic()`
   stores truncated lengths (so `model_apply_topic()` does not drop
   messages) while `model_init()` checks `xSemaphoreCreateMutex()` results.
-  Do not flash the root inverter build to `ttyACM0`.
+  In v1.1.15 (P1-4, UI-1/UI-7/UI-5), view 3 reuses view 2's extra/flow/health
+  rows in compact 36 px form (Montserrat 14 values, 24 px title, 48 px
+  metrics, no info/more/note tail); `update_flow()` retains the last good
+  SOC on stale instead of clearing the arc to 0; Battery cell tiles are
+  44 px and hide tiles beyond `cell_count`; and `go_back()` on Welcome is
+  a no-op (preserving `first_boot`). Do not flash the root inverter build to
+  `ttyACM0`.
 
 ## Build
 

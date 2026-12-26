@@ -28,7 +28,10 @@ void clear_ptrs(void)
     device_state.bat_flags = device_state.bat_minmax = device_state.bat_err = NULL;
     device_state.ctrl_dev = device_state.ctrl_last = device_state.ctrl_pin = NULL;
     device_state.dialog_box = device_state.toast_lbl = NULL;
-    for (int i = 0; i < 16; i++) device_state.cell[i] = NULL;
+    for (int i = 0; i < 16; i++) {
+        device_state.cell[i] = NULL;
+        device_state.cell_tile[i] = NULL;
+    }
 
     flow_state.banner = flow_state.story = flow_state.flow = NULL;
     flow_state.hub_status = flow_state.bypass = flow_state.soc_arc = NULL;
@@ -44,6 +47,8 @@ void clear_ptrs(void)
     flow_state.geom = false;
     flow_state.banner_color = 0;
     flow_state.arc_value = -1;
+    flow_state.last_soc = 0;
+    flow_state.last_soc_valid = false;
     for (int i = 0; i < 4; i++) {
         flow_state.dot[i] = NULL;
         flow_state.dot_color[i] = 0;

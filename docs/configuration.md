@@ -164,8 +164,11 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.1.14 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# v1.1.14 locks `s_cfg`/`settings_get()` (see P1-2 above). v1.1.13 adds a task watchdog (15 s, high-priority heartbeat task,
+# firmware is v1.1.15 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# v1.1.15 (P1-4) adds compact view-3 extra/flow/health rows, Overview SOC
+# retention on stale, 44 px cell tiles hidden beyond `cell_count`, and a
+# no-op Welcome back. v1.1.14 locks `s_cfg`/`settings_get()` (see P1-2 above).
+# v1.1.13 adds a task watchdog (15 s, high-priority heartbeat task,
 # manual init in `display/main.c`); see display/README.md. v1.1.12
 # bounds-checks `g_ui.selected`/`g_ui.edit_slot` before
 # `settings_get()->devices[...]` access in `ui_device.c`/`ui_flow.c`/

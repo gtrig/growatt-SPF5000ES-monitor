@@ -154,9 +154,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
   URI-registration `esp_err_t`s are logged, as are MQTT
   `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.14`
+- The home header shows the display version as `ESPGrowatt v1.1.15`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.14 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.15 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 - **P0-5 (v1.1.13 display, v1.1.3 inverter) task watchdog:** `watchdog_init()`
   in both `main/main.c` and `display/main/main.c` initializes `esp_task_wdt`
@@ -226,8 +226,11 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   is no GRID/INVERTER/ENERGY TOTAL detail row in view 1, and no green
   flow-story or bottom status lines. `info`/`more` are fixed at 20 px, with
   6 px `pad_row` and extra/health flex-grow absorbing remaining space; the
-  12 px card pad-bottom is the internal bottom margin. Views 2/3 keep their
-  flow/note rows and their Montserrat 12/14 metrics captions/subs.
+  12 px card pad-bottom is the internal bottom margin. View 2 keeps its
+  flow/note rows and Montserrat 12/14 metrics captions/subs. View 3 (P1-4)
+  is the compact 204 px grid: extra/flow/health rows in 36 px form with
+  Montserrat 14 values, a 24 px title and 48 px metrics, and no
+  info/more/note tail.
 - **OTA popup and progress:** `POST /ota` shows a centred, non-dismissible
   OTA popup while the upload is in progress. `ota_http.c` sets
   `ui_set_ota_updating(true)` (flag only, no LVGL access from the httpd
@@ -360,10 +363,17 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   This is an inverter-only fix — it does not touch the display firmware
   or `DISPLAY_VERSION`.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
-  (currently `1.1.14`); bump it on every display firmware change and
+  (currently `1.1.15`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
-  `AGENTS.md`. v1.1.14 (P1-2) adds the settings mutex / locked
-  `settings_save()` and `ui_setup.c` guards described above. v1.1.13 (P0-5)
+  `AGENTS.md`. v1.1.15 (P1-4, UI-1/UI-7/UI-5) fixes view 3: it now reuses
+  view 2's extra/flow/health rows in compact form (36 px rows, Montserrat
+  14 values, 24 px title, 48 px metrics, no info/more/note tail — the 204 px
+  grid row cannot fit view 2's 52/56 px rows); `update_flow()` retains the
+  last good SOC on stale instead of clearing the arc to 0; Battery cell
+  tiles are 44 px and hide tiles beyond `cell_count`; and `go_back()` on
+  Welcome is a no-op (preserving `first_boot`). v1.1.14 (P1-2) adds the
+  settings mutex / locked `settings_save()` and `ui_setup.c` guards
+  described above. v1.1.13 (P0-5)
   adds the same 15 s task watchdog as v1.1.3 above (display heartbeat
   priority 11, above `ota_finalize` at 6 and `net_task` at 5).
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in

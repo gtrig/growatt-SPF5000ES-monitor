@@ -65,10 +65,11 @@ void go_devices(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
-/* Event handler: back navigation — entry->setup, first-boot Wi-Fi->welcome, edit->devices, main->home, first-boot previous step, else Settings landing. */
+/* Event handler: back navigation — entry->setup, first-boot Wi-Fi->welcome, edit->devices, main->home, first-boot previous step, else Settings landing. Back on the Welcome screen is a no-op: it must not jump to Home or clear first_boot. */
 void go_back(lv_event_t *e)
 {
     LV_UNUSED(e);
+    if (g_ui.screen == SCR_WELCOME) return;
     if (g_ui.screen == SCR_ENTRY) {
         show_screen(SCR_SETUP);
         return;

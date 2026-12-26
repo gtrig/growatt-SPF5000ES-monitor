@@ -105,6 +105,7 @@ typedef struct {
     lv_obj_t *bat_minmax;
     lv_obj_t *bat_err;
     lv_obj_t *cell[16];
+    lv_obj_t *cell_tile[16]; /* Panel for each cell; hidden beyond cell_count */
     lv_obj_t *ctrl_dev;
     lv_obj_t *ctrl_last;
     lv_obj_t *ctrl_pin;
@@ -139,6 +140,8 @@ typedef struct {
     uint32_t line_color[5];
     int line_width[5];
     int arc_value; /* -1 = uninitialized; only redraws the arc when SOC changes */
+    int last_soc; /* Last good SOC % retained when the SOC topic goes stale */
+    bool last_soc_valid; /* True once a fresh SOC has been seen */
     uint32_t dot_color[4]; /* cached dot colours, 0 = uninitialized */
 } flow_state_t;
 

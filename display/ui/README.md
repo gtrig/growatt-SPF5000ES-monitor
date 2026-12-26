@@ -17,11 +17,16 @@ you would on the touchscreen.
   live / fault / stale / offline states. View 1 shows SOLAR TODAY /
   LOAD TODAY / BATTERY and the AVG CELL / CELL DIFF / MIN-MAX health
   strip; view 1 has no flow-story, bottom status lines, or
-  GRID / INVERTER / ENERGY TOTAL detail row (views 2/3 keep their
-  flow/note rows). Metrics are 108 px, extra/health values Montserrat 28,
-  MIN/MAX Montserrat 20, captions Montserrat 14, metrics subs
-  Montserrat 16, using only already-enabled Montserrat 12/14/16/20/24/28
-  sizes.
+  GRID / INVERTER / ENERGY TOTAL detail row (view 2 keeps its flow/note
+  rows). View 3 (P1-4, v1.1.15) reuses view 2's extra/flow/health rows in
+  compact 36 px form with Montserrat 14 values, a 24 px title and 48 px
+  metrics, and drops the info/more/note tail. Metrics are 108 px,
+  extra/health values Montserrat 28, MIN/MAX Montserrat 20, captions
+  Montserrat 14, metrics subs Montserrat 16, using only already-enabled
+  Montserrat 12/14/16/20/24/28 sizes. Overview retains the last good SOC
+  on stale (like home) instead of clearing the arc to 0; Battery cell
+  tiles are 44 px and hide unused cells beyond `cell_count`; back on
+  Welcome is a no-op.
 * Device detail: Overview with the same solar / grid / inverter / load / battery power-flow map as the web dashboard, plus Inverter, Battery, and Controls
 * First boot and Settings: first boot walks the Wi-Fi scan / shared MQTT
   broker / device-list wizard; post-setup Settings open the `SETUP_MAIN`
@@ -40,7 +45,10 @@ you would on the touchscreen.
   truncated-length handling in `model_enqueue_topic()` and
   `xSemaphoreCreateMutex()` checks in `model_init()`; v1.1.13 adds a
   15 s task watchdog fed by a dedicated high-priority heartbeat task),
-  with no UI change.
+  with no UI change. The mockup header is now v1.1.15 and its home
+  rendering is generic (metrics3 + note); it does not yet render the
+  compact view-3 extra/flow/health rows, but it documents the v1.1.15
+  behaviour in the comment below the home screen.
 * Empty state when no device is enabled
 
 Each saved device uses its own MQTT prefixes on one shared broker.

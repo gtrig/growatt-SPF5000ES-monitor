@@ -47,10 +47,13 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.14`
+- Display firmware: `DISPLAY_VERSION` `1.1.15`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
-  v1.1.14 (P1-2) locks `s_cfg` with a settings mutex: `settings_save()`
+  v1.1.15 (P1-4) adds compact view-3 extra/flow/health rows, Overview SOC
+  retention on stale, 44 px cell tiles hidden beyond `cell_count`, and a
+  no-op Welcome back. v1.1.14 (P1-2) locks `s_cfg` with a settings mutex:
+  `settings_save()`
   snapshots `s_cfg` under the mutex, `ui_setup.c` guards `entry_done()`
   and other `settings_get()` writes, and `load_str()` truncates safely.
   Display bootloader rollback is now enabled (v1.1.11, `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`

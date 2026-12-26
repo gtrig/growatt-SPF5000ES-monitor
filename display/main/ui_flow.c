@@ -312,14 +312,28 @@ void update_flow(void)
     set_fmt_if(flow_state.nsub[3], live_metrics ? "%.0f%%" : "-", snap.load_pct);
     bool bms = settings_get()->devices[g_ui.selected].jk[0] && jk_fresh(&snap, now);
     /* SOC % and arc need the SOC topic itself; other JK messages only make
-     * jk_fresh() true and would otherwise overwrite a good value with 0%. */
+     * jk_fresh() true and would otherwise overwrite a good value with 0%.
+     * Like home, retain the last good SOC (greyed by the stale view) instead
+     * of clearing the arc to 0 on stale. */
     bool soc_ok = settings_get()->devices[g_ui.selected].jk[0] && soc_fresh(&snap, now);
     if (soc_ok) {
-        set_fmt_if(flow_state.watts[4], "%d%%", (int)lroundf(snap.soc));
-        int arc = (int)lroundf(snap.soc);
-        if (arc != flow_state.arc_value) {
-            flow_state.arc_value = arc;
-            lv_arc_set_value(flow_state.soc_arc, arc);
+        int soc_pct = (int)lroundf(snap.soc);
+        if (soc_pct < 0) soc_pct = 0;
+        if (soc_pct > 100) soc_pct = 100;
+        flow_state.last_soc = soc_pct;
+        flow_state.last_soc_valid = true;
+        set_fmt_if(flow_state.watts[4], "%d%%", soc_pct);
+        if (soc_pct != flow_state.arc_value) {
+            flow_state.arc_value = soc_pct;
+            lv_arc_set_value(flow_state.soc_arc, soc_pct);
+        }
+    } else if (flow_state.last_soc_valid) {
+        /* Stale BMS: retain the last good SOC and arc, instead of clearing
+         * them to 0 / "-" as before. */
+        set_fmt_if(flow_state.watts[4], "%d%%", flow_state.last_soc);
+        if (flow_state.last_soc != flow_state.arc_value) {
+            flow_state.arc_value = flow_state.last_soc;
+            lv_arc_set_value(flow_state.soc_arc, flow_state.last_soc);
         }
     } else {
         set_text_if(flow_state.watts[4], "-");

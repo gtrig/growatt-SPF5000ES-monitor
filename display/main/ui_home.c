@@ -123,14 +123,14 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad)
 }
 
 /* Adds a title row (device name + status badge) to a card. */
-void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font)
+void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font, int height)
 {
     lv_obj_t *top = lv_obj_create(card);
     make_non_clickable(top);
     style_screen(top);
     lv_obj_set_style_bg_opa(top, LV_OPA_TRANSP, 0);
     lv_obj_set_width(top, LV_PCT(100));
-    lv_obj_set_height(top, 32);
+    lv_obj_set_height(top, height);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     home_state.name[index] = label(top, name, font, COL_TEXT);
@@ -239,6 +239,90 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
     }
 }
 
+/* Shared extra row: SOLAR TODAY / LOAD TODAY / BATTERY power. Used by
+ * views 1 (flex-grow, Montserrat 28 values) and 2 (52 px, Montserrat 20)
+ * and 3 (36 px compact, Montserrat 14). grow selects flex-grow vs fixed height. */
+static void home_extra_row(lv_obj_t *card, int index, int height, bool grow,
+                           const lv_font_t *caption_font, const lv_font_t *value_font, int pad_row)
+{
+    lv_obj_t *extra = lv_obj_create(card);
+    make_non_clickable(extra);
+    style_screen(extra);
+    lv_obj_set_style_bg_opa(extra, LV_OPA_TRANSP, 0);
+    lv_obj_set_width(extra, LV_PCT(100));
+    if (grow) lv_obj_set_flex_grow(extra, 1);
+    else lv_obj_set_height(extra, height);
+    lv_obj_set_flex_flow(extra, LV_FLEX_FLOW_ROW);
+    lv_obj_add_flag(extra, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_style_pad_column(extra, 8, 0);
+    const char *caps[3] = {"SOLAR TODAY", "LOAD TODAY", "BATTERY"};
+    uint32_t colors[3] = {COL_PV, COL_TEXT, COL_BATT};
+    lv_obj_t **vals[3] = {&home_state.today[index], &home_state.load_today[index], &home_state.batt_pwr[index]};
+    for (int m = 0; m < 3; m++) {
+        lv_obj_t *col = lv_obj_create(extra);
+        make_non_clickable(col);
+        style_screen(col);
+        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_height(col, LV_PCT(100));
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(col, pad_row, 0);
+        lv_obj_add_flag(col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+        label(col, caps[m], caption_font, COL_MUTED);
+        *vals[m] = label(col, "-", value_font, colors[m]);
+        lv_obj_set_width(*vals[m], LV_PCT(100));
+        lv_label_set_long_mode(*vals[m], LV_LABEL_LONG_WRAP);
+        lv_obj_add_flag(*vals[m], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    }
+}
+
+/* Shared health row: AVG CELL / CELL DIFF / MIN / MAX. Used by views 1
+ * (flex-grow, Montserrat 28/20), 2 (56 px, Montserrat 20/14) and 3
+ * (36 px compact, Montserrat 14). */
+static void home_health_row(lv_obj_t *card, int index, int height, bool grow,
+                            const lv_font_t *caption_font, const lv_font_t *value_font,
+                            const lv_font_t *minmax_font, int pad_row)
+{
+    lv_obj_t *health = lv_obj_create(card);
+    make_non_clickable(health);
+    style_screen(health);
+    lv_obj_set_style_bg_opa(health, LV_OPA_TRANSP, 0);
+    lv_obj_set_width(health, LV_PCT(100));
+    if (grow) lv_obj_set_flex_grow(health, 1);
+    else lv_obj_set_height(health, height);
+    lv_obj_set_flex_flow(health, LV_FLEX_FLOW_ROW);
+    lv_obj_add_flag(health, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_style_pad_column(health, 8, 0);
+    const char *caps[3] = {"AVG CELL", "CELL DIFF", "MIN / MAX"};
+    const lv_font_t *fonts[3] = {value_font, value_font, minmax_font};
+    lv_obj_t **vals[3] = {&home_state.avg_cell[index], &home_state.delta[index], &home_state.minmax[index]};
+    for (int m = 0; m < 3; m++) {
+        lv_obj_t *col = lv_obj_create(health);
+        make_non_clickable(col);
+        style_screen(col);
+        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_height(col, LV_PCT(100));
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(col, pad_row, 0);
+        lv_obj_add_flag(col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+        label(col, caps[m], caption_font, COL_MUTED);
+        *vals[m] = label(col, "-", fonts[m], COL_BATT);
+        lv_obj_set_width(*vals[m], LV_PCT(100));
+        lv_label_set_long_mode(*vals[m], LV_LABEL_LONG_WRAP);
+        lv_obj_add_flag(*vals[m], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    }
+}
+
+/* Shared flow-story label row (view 2: 56 px, view 3: 36 px compact). */
+static void home_flow_row(lv_obj_t *card, int index, int height, const lv_font_t *font)
+{
+    home_state.flow[index] = label(card, "No inverter data", font, COL_TEXT);
+    lv_obj_set_width(home_state.flow[index], LV_PCT(100));
+    lv_obj_set_height(home_state.flow[index], height);
+    lv_label_set_long_mode(home_state.flow[index], LV_LABEL_LONG_WRAP);
+}
+
 /* Fills a home card for the 1/2/4-device layout (view 1/2/3). */
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
 {
@@ -249,7 +333,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_style_pad_all(card, 12, 0);
         lv_obj_set_style_pad_row(card, 4, 0);
         lv_obj_set_style_pad_bottom(card, 12, 0);
-        home_title(card, index, name, &lv_font_montserrat_28);
+        home_title(card, index, name, &lv_font_montserrat_28, 32);
         /* v1.1.4: detail row removed, so metrics grows 84 -> 108 px
          * (120x38 battery icon, Montserrat 16 SOC text) and extra/health
          * flex-grow absorbs the freed 80 px. v1.1.5: view-1 metrics captions
@@ -391,121 +475,17 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         return;
     }
     if (view == 2) {
-        home_title(card, index, name, &lv_font_montserrat_24);
+        home_title(card, index, name, &lv_font_montserrat_24, 32);
         home_metrics(card, index, &lv_font_montserrat_28, true, 100,
                       &lv_font_montserrat_12, &lv_font_montserrat_14);
-        lv_obj_t *extra = lv_obj_create(card);
-        make_non_clickable(extra);
-        style_screen(extra);
-        lv_obj_set_style_bg_opa(extra, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(extra, LV_PCT(100));
-        lv_obj_set_height(extra, 52);
-        lv_obj_set_flex_flow(extra, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(extra, 8, 0);
-        lv_obj_t *solar = lv_obj_create(extra);
-        make_non_clickable(solar);
-        style_screen(solar);
-        lv_obj_set_style_bg_opa(solar, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(solar, 1);
-        lv_obj_set_height(solar, LV_PCT(100));
-        lv_obj_set_flex_flow(solar, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(solar, 4, 0);
-        lv_obj_add_flag(solar, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(solar, "SOLAR TODAY", &lv_font_montserrat_12, COL_MUTED);
-        home_state.today[index] = label(solar, "-", &lv_font_montserrat_20, COL_PV);
-        lv_obj_set_width(home_state.today[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.today[index], LV_LABEL_LONG_WRAP);
-        lv_obj_add_flag(home_state.today[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        /* Middle column: load consumption today (kWh). This is the inverter's
-         * Op discharge energy today (registers 85-86), not the battery + grid
-         * discharge sum, and distinct from SOLAR TODAY (Epv1_today_H, solar
-         * generation). The lifetime solar total (Epv1_Total_H) was static
-         * context, so it was replaced with this daily consumption value. */
-        lv_obj_t *load_col = lv_obj_create(extra);
-        make_non_clickable(load_col);
-        style_screen(load_col);
-        lv_obj_set_style_bg_opa(load_col, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(load_col, 1);
-        lv_obj_set_height(load_col, LV_PCT(100));
-        lv_obj_set_flex_flow(load_col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(load_col, 4, 0);
-        lv_obj_add_flag(load_col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(load_col, "LOAD TODAY", &lv_font_montserrat_12, COL_MUTED);
-        home_state.load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
-        lv_obj_set_width(home_state.load_today[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.load_today[index], LV_LABEL_LONG_WRAP);
-        lv_obj_add_flag(home_state.load_today[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        lv_obj_t *batt = lv_obj_create(extra);
-        make_non_clickable(batt);
-        style_screen(batt);
-        lv_obj_set_style_bg_opa(batt, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(batt, 1);
-        lv_obj_set_height(batt, LV_PCT(100));
-        lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(batt, 4, 0);
-        lv_obj_add_flag(batt, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(batt, "BATTERY", &lv_font_montserrat_12, COL_MUTED);
-        home_state.batt_pwr[index] = label(batt, "-", &lv_font_montserrat_20, COL_BATT);
-        lv_obj_set_width(home_state.batt_pwr[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.batt_pwr[index], LV_LABEL_LONG_WRAP);
-        lv_obj_add_flag(home_state.batt_pwr[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        home_state.flow[index] = label(card, "No inverter data", &lv_font_montserrat_16, COL_TEXT);
-        lv_obj_set_width(home_state.flow[index], LV_PCT(100));
-        lv_obj_set_height(home_state.flow[index], 56);
-        lv_label_set_long_mode(home_state.flow[index], LV_LABEL_LONG_WRAP);
+        home_extra_row(card, index, 52, false, &lv_font_montserrat_12, &lv_font_montserrat_20, 4);
         /* Battery health strip replaces the thermal strip. DC-DC / BUCK /
-         * MOSFET temps duplicate the detail screens and give no decision.
-         * AVG CELL / CELL Δ / MIN / MAX are the only remaining dynamic,
-         * non-duplicated battery-health readings on the home card. */
-        lv_obj_t *health = lv_obj_create(card);
-        make_non_clickable(health);
-        style_screen(health);
-        lv_obj_set_style_bg_opa(health, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(health, LV_PCT(100));
-        lv_obj_set_height(health, 56);
-        lv_obj_set_flex_flow(health, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(health, 8, 0);
-        lv_obj_t *avg = lv_obj_create(health);
-        make_non_clickable(avg);
-        style_screen(avg);
-        lv_obj_set_style_bg_opa(avg, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(avg, 1);
-        lv_obj_set_height(avg, LV_PCT(100));
-        lv_obj_set_flex_flow(avg, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(avg, 4, 0);
-        lv_obj_add_flag(avg, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(avg, "AVG CELL", &lv_font_montserrat_12, COL_MUTED);
-        home_state.avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
-        lv_obj_set_width(home_state.avg_cell[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.avg_cell[index], LV_LABEL_LONG_WRAP);
-        lv_obj_add_flag(home_state.avg_cell[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        lv_obj_t *delta = lv_obj_create(health);
-        make_non_clickable(delta);
-        style_screen(delta);
-        lv_obj_set_style_bg_opa(delta, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(delta, 1);
-        lv_obj_set_height(delta, LV_PCT(100));
-        lv_obj_set_flex_flow(delta, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(delta, 4, 0);
-        lv_obj_add_flag(delta, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        /* "Δ" is not in the Montserrat set (same as the · fix) — use plain ASCII. */
-        label(delta, "CELL DIFF", &lv_font_montserrat_12, COL_MUTED);
-        home_state.delta[index] = label(delta, "-", &lv_font_montserrat_20, COL_BATT);
-        lv_obj_set_width(home_state.delta[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.delta[index], LV_LABEL_LONG_WRAP);
-        lv_obj_add_flag(home_state.delta[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        lv_obj_t *minmax = lv_obj_create(health);
-        make_non_clickable(minmax);
-        style_screen(minmax);
-        lv_obj_set_style_bg_opa(minmax, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(minmax, 1);
-        lv_obj_set_height(minmax, LV_PCT(100));
-        lv_obj_set_flex_flow(minmax, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(minmax, 4, 0);
-        lv_obj_add_flag(minmax, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(minmax, "MIN / MAX", &lv_font_montserrat_12, COL_MUTED);
-        /* Smaller font so "3.345 / 3.345 V" fits the narrow column (was clipped). */
-        home_state.minmax[index] = label(minmax, "-", &lv_font_montserrat_14, COL_BATT);
+          * MOSFET temps duplicate the detail screens and give no decision.
+          * AVG CELL / CELL DIFF / MIN / MAX are the only remaining dynamic,
+          * non-duplicated battery-health readings on the home card. */
+        home_flow_row(card, index, 56, &lv_font_montserrat_16);
+        home_health_row(card, index, 56, false, &lv_font_montserrat_12,
+                        &lv_font_montserrat_20, &lv_font_montserrat_14, 4);
         home_state.info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
         lv_obj_set_width(home_state.info[index], LV_PCT(100));
         lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_WRAP);
@@ -523,21 +503,21 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
         return;
     }
-    home_title(card, index, name, &lv_font_montserrat_20);
-    home_metrics(card, index, &lv_font_montserrat_24, false, 62,
+    /* View 3 (grid): compact 204 px card. The 204 px row cannot fit view 2's
+     * 52/56 px extra/flow/health rows, so this view reuses the view 2 layout
+     * with 36 px rows, Montserrat 14 values, a 24 px title and a 48 px
+     * metrics row, dropping the view 2 info/more/note tail. Total fixed
+     * height: 24 + 48 + 36 + 36 + 36 + 6*2 pad + 4*4 pad_row = 204 px. */
+    lv_obj_set_style_pad_all(card, 6, 0);
+    lv_obj_set_style_pad_row(card, 4, 0);
+    home_title(card, index, name, &lv_font_montserrat_20, 24);
+    home_metrics(card, index, &lv_font_montserrat_24, false, 48,
                   &lv_font_montserrat_12, &lv_font_montserrat_14);
-    home_state.info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
-    lv_obj_set_width(home_state.info[index], LV_PCT(100));
-    lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_DOT);
-    lv_obj_t *spacer = lv_obj_create(card);
-        make_non_clickable(spacer);
-    style_screen(spacer);
-    lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
-    lv_obj_set_width(spacer, LV_PCT(100));
-    lv_obj_set_flex_grow(spacer, 1);
-    home_state.note[index] = label(card, "No MQTT data", &lv_font_montserrat_14, COL_BAD);
-    lv_obj_set_width(home_state.note[index], LV_PCT(100));
-    lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
+    home_extra_row(card, index, 36, false, &lv_font_montserrat_12,
+                   &lv_font_montserrat_14, 4);
+    home_flow_row(card, index, 36, &lv_font_montserrat_16);
+    home_health_row(card, index, 36, false, &lv_font_montserrat_12,
+                    &lv_font_montserrat_14, &lv_font_montserrat_14, 4);
 }
 
 /* Rebuilds the home body only (header preserved), showing home_state.home_page.

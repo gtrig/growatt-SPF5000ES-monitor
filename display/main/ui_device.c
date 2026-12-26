@@ -183,13 +183,19 @@ void build_battery(void)
         lv_obj_t *cell = panel(cells, NULL);
         lv_obj_set_style_pad_all(cell, 4, 0);
         lv_obj_set_style_pad_row(cell, 1, 0);
-        lv_obj_set_size(cell, 75, 42); /* 8 per row: 8*75 + 7*6 = 642 <= 648 content width */
+        /* 44 px touch target (v1.1.15): 8 per row: 8*75 + 7*6 = 642 <= 648 content width */
+        lv_obj_set_size(cell, 75, 44);
+        device_state.cell_tile[i] = cell;
         lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_t *num = label(cell, "", &lv_font_montserrat_12, COL_MUTED);
         lv_label_set_text_fmt(num, "%d", i + 1);
         lv_obj_set_style_text_align(num, LV_TEXT_ALIGN_CENTER, 0);
         device_state.cell[i] = label(cell, "-", &lv_font_montserrat_14, COL_TEXT);
         lv_obj_set_style_text_align(device_state.cell[i], LV_TEXT_ALIGN_CENTER, 0);
+        /* Hide tiles beyond the fresh model's cell_count at build time too;
+         * refresh_device() re-evaluates this on every tick. */
+        if (d && d->cell_count > 0 && i >= d->cell_count)
+            lv_obj_add_flag(cell, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -440,6 +446,14 @@ void refresh_device(void)
         if (count > 16) count = 16;
         for (int i = 0; i < 16; i++) {
             if (!device_state.cell[i]) continue;
+            /* Hide tiles beyond cell_count (v1.1.15): unused cells are not
+             * shown, and the wrap layout collapses them out of the grid. */
+            if (device_state.cell_tile[i] && i >= count) {
+                lv_obj_add_flag(device_state.cell_tile[i], LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            if (device_state.cell_tile[i])
+                lv_obj_remove_flag(device_state.cell_tile[i], LV_OBJ_FLAG_HIDDEN);
             if (i < count && snap.cell_v[i] > 0) {
                 set_fmt_if(device_state.cell[i], "%.3f", snap.cell_v[i]);
                 uint32_t col = COL_TEXT;
