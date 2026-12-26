@@ -334,11 +334,14 @@ void app_state_init(void)
     s_state.poll_interval_ms = POLL_INTERVAL_MS;
     s_state.mqtt_enabled = false;
     s_state.mqtt_connected = false;
-    mqtt_client_init(&s_state.mqtt_client);
-    /* Load persisted settings (NVS) over defaults; this restores Wi-Fi,
-     * MQTT, JK-BMS MAC and polling state after reboot / power loss. */
+    /* Load persisted settings (NVS) over defaults BEFORE mqtt_client_init,
+     * so the client is populated from the loaded settings (host/user/password/
+     * topics) instead of the hard-coded defaults. Init before load used to
+     * leave the client on 192.168.4.2/growatt/test1234 while g_state got
+     * the real NVS values, so MQTT start always used stale credentials. */
     memset(s_state.device_pin, 0, sizeof(s_state.device_pin));
     settings_load();
+    mqtt_client_init(&s_state.mqtt_client);
     s_state.mutex = xSemaphoreCreateMutex();
     if (!s_state.mutex) {
         ESP_LOGE(TAG, "Failed to create app_state mutex");

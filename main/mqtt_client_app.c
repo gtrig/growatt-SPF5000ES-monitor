@@ -423,14 +423,31 @@ void mqtt_client_init(mqtt_client_t *client)
     int saved_port = client->port;
     bool saved_tls = client->use_tls;
     bool saved_enabled = client->enabled || (g_state && g_state->mqtt_enabled);
+    /* Preserve any existing client credentials/host/topics if the g_state
+     * side is empty (e.g. init called before settings_load, or a transient
+     * clear): a memset + copy from empty g_state used to overwrite a live
+     * configured client with the hard-coded defaults and lose the real
+     * broker credentials on every boot. */
+    char saved_host[64] = {0}, saved_user[32] = {0}, saved_password[64] = {0};
+    char saved_topic[64] = {0}, saved_jk[64] = {0};
+    strncpy(saved_host, client->host, sizeof(saved_host) - 1);
+    strncpy(saved_user, client->user, sizeof(saved_user) - 1);
+    strncpy(saved_password, client->password, sizeof(saved_password) - 1);
+    strncpy(saved_topic, client->topic_base, sizeof(saved_topic) - 1);
+    strncpy(saved_jk, client->jk_topic_base, sizeof(saved_jk) - 1);
     memset(client, 0, sizeof(*client));
     if (g_state) {
         app_state_take_lock();
-        strncpy(client->host, g_state->mqtt_host, sizeof(client->host) - 1);
-        strncpy(client->user, g_state->mqtt_user, sizeof(client->user) - 1);
-        strncpy(client->password, g_state->mqtt_password, sizeof(client->password) - 1);
-        strncpy(client->topic_base, g_state->mqtt_topic, sizeof(client->topic_base) - 1);
-        strncpy(client->jk_topic_base, g_state->jk_bms_topic, sizeof(client->jk_topic_base) - 1);
+        if (g_state->mqtt_host[0]) strncpy(client->host, g_state->mqtt_host, sizeof(client->host) - 1);
+        else if (saved_host[0]) strncpy(client->host, saved_host, sizeof(client->host) - 1);
+        if (g_state->mqtt_user[0]) strncpy(client->user, g_state->mqtt_user, sizeof(client->user) - 1);
+        else if (saved_user[0]) strncpy(client->user, saved_user, sizeof(client->user) - 1);
+        if (g_state->mqtt_password[0]) strncpy(client->password, g_state->mqtt_password, sizeof(client->password) - 1);
+        else if (saved_password[0]) strncpy(client->password, saved_password, sizeof(client->password) - 1);
+        if (g_state->mqtt_topic[0]) strncpy(client->topic_base, g_state->mqtt_topic, sizeof(client->topic_base) - 1);
+        else if (saved_topic[0]) strncpy(client->topic_base, saved_topic, sizeof(client->topic_base) - 1);
+        if (g_state->jk_bms_topic[0]) strncpy(client->jk_topic_base, g_state->jk_bms_topic, sizeof(client->jk_topic_base) - 1);
+        else if (saved_jk[0]) strncpy(client->jk_topic_base, saved_jk, sizeof(client->jk_topic_base) - 1);
         app_state_give_lock();
     }
     if (!client->jk_topic_base[0]) strncpy(client->jk_topic_base, "jk-bms", sizeof(client->jk_topic_base) - 1);
@@ -487,6 +504,21 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
         mqtt_client_mark_start_pending();
         return ESP_ERR_WIFI_NOT_CONNECT;
     }
+    /* Refresh the client from g_state before connecting: settings_load /
+     * POST /mqtt_config update g_state, but a stale client (populated
+     * before load or by a previous init) used to keep the default host/
+     * user/password. Re-sync here so start never uses stale credentials. */
+    if (g_state) {
+        app_state_take_lock();
+        if (g_state->mqtt_host[0]) strncpy(client->host, g_state->mqtt_host, sizeof(client->host) - 1);
+        if (g_state->mqtt_user[0]) strncpy(client->user, g_state->mqtt_user, sizeof(client->user) - 1);
+        if (g_state->mqtt_password[0]) strncpy(client->password, g_state->mqtt_password, sizeof(client->password) - 1);
+        if (g_state->mqtt_topic[0]) strncpy(client->topic_base, g_state->mqtt_topic, sizeof(client->topic_base) - 1);
+        if (g_state->jk_bms_topic[0]) strncpy(client->jk_topic_base, g_state->jk_bms_topic, sizeof(client->jk_topic_base) - 1);
+        if (g_state->mqtt_client.port > 0) client->port = g_state->mqtt_client.port;
+        client->use_tls = g_state->mqtt_client.use_tls;
+        app_state_give_lock();
+    }
     mqtt_init_mutex();
     mqtt_lock();
     /* Mark intent before attempting: a failed start must be retryable
@@ -511,7 +543,10 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     snprintf(s_client_id, sizeof(s_client_id), "esp32s3-%02x%02x%02x%02x%02x%02x",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     config.credentials.client_id = s_client_id;
-    config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
+    /* Broker at 192.168.8.200 closes the connection on MQTT 3.1.1 /
+     * 5.0 (no CONNACK); it only answers 3.1.0. Use 3.1 (3.1.0) so the
+     * worker negotiates a protocol the broker accepts. */
+    config.session.protocol_ver = MQTT_PROTOCOL_V_3_1;
     client->handle = esp_mqtt_client_init(&config);
     if (!client->handle) {
         ESP_LOGE(TAG, "Failed to init MQTT client");

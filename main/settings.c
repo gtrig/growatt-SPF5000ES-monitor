@@ -92,6 +92,19 @@ void settings_load(void)
     settings_get_str(handle, "jk_bms_mac", g_state->jk_bms.mac, sizeof(g_state->jk_bms.mac));
     settings_get_str(handle, "jk_bms_topic", g_state->jk_bms_topic, sizeof(g_state->jk_bms_topic));
     if (!g_state->jk_bms_topic[0]) strncpy(g_state->jk_bms_topic, "jk-bms", sizeof(g_state->jk_bms_topic) - 1);
+    /* Sync the live mqtt_client struct from the loaded g_state so a boot
+     * start uses the persisted host/user/password/topic_base/jk_topic_base
+     * instead of the pre-load defaults left by mqtt_client_init. */
+    strncpy(g_state->mqtt_client.host, g_state->mqtt_host, sizeof(g_state->mqtt_client.host) - 1);
+    g_state->mqtt_client.host[sizeof(g_state->mqtt_client.host) - 1] = '\0';
+    strncpy(g_state->mqtt_client.user, g_state->mqtt_user, sizeof(g_state->mqtt_client.user) - 1);
+    g_state->mqtt_client.user[sizeof(g_state->mqtt_client.user) - 1] = '\0';
+    strncpy(g_state->mqtt_client.password, g_state->mqtt_password, sizeof(g_state->mqtt_client.password) - 1);
+    g_state->mqtt_client.password[sizeof(g_state->mqtt_client.password) - 1] = '\0';
+    strncpy(g_state->mqtt_client.topic_base, g_state->mqtt_topic, sizeof(g_state->mqtt_client.topic_base) - 1);
+    g_state->mqtt_client.topic_base[sizeof(g_state->mqtt_client.topic_base) - 1] = '\0';
+    strncpy(g_state->mqtt_client.jk_topic_base, g_state->jk_bms_topic, sizeof(g_state->mqtt_client.jk_topic_base) - 1);
+    g_state->mqtt_client.jk_topic_base[sizeof(g_state->mqtt_client.jk_topic_base) - 1] = '\0';
     uint8_t jk_en = 1;
     settings_get_u8(handle, "jk_bms_enabled", &jk_en, 1);
     g_state->jk_bms.enabled = (jk_en != 0);
