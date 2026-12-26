@@ -6,6 +6,13 @@ firmware and does not change `main/`.
 
 The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.html).
 
+> **Summary of display behaviour.** This README is a summary; OTA
+> implementation detail lives in `docs/ota.md`, MQTT topic/payload
+> detail in `docs/mqtt.md`, and boot/config detail in
+> `docs/architecture.md` / `docs/configuration.md`. Do not duplicate
+> those paragraphs here — update the linked doc first, then keep this
+> summary in sync.
+
 ## Version
 
 The home header shows the display firmware version as `ESPGrowatt v1.1.15`
@@ -197,6 +204,21 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   44 px and hide tiles beyond `cell_count`; and `go_back()` on Welcome is
   a no-op (preserving `first_boot`). Do not flash the root inverter build to
   `ttyACM0`.
+
+## LVGL memory pool
+
+The LVGL memory pool is **64 KiB** (`CONFIG_LV_MEM_SIZE=65536`, the
+ESP-IDF / LVGL default — it is **not** set explicitly in
+`display/sdkconfig.defaults`). The display does not allocate LVGL
+objects persistently: `ui.c` rebuilds screens with `lv_obj_clean()`
+on navigation, so peak live objects are one screen's worth (header,
+home cards, device detail, or setup page) at a time. No LVGL
+out-of-memory / allocation failure was observed in built firmware,
+and there is no clear overflow risk justifying a raise. Do not raise
+`CONFIG_LV_MEM_SIZE` without profiling `lv_mem_monitor()` on the
+worst-case screen (4-card home grid + OTA popup). If a raise is ever
+made, set it explicitly in `display/sdkconfig.defaults` and bump
+`DISPLAY_VERSION` (and update this section).
 
 ## Build
 

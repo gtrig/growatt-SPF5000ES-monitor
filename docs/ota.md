@@ -1,5 +1,11 @@
 # OTA
 
+> **Detailed source for OTA.** This file is the single source for the
+> OTA upload/finalizer/pop-up implementation. `AGENTS.md`,
+> `display/README.md`, and `docs/README.md` contain only summaries of
+> this section — do not duplicate OTA paragraphs there; update this
+> file first and keep the summaries in sync.
+
 Dual partitions `ota_0` / `ota_1` (see `partitions.csv`, `sdkconfig.defaults`).
 
 ## Upload

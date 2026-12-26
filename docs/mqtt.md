@@ -1,7 +1,13 @@
 # MQTT
 
 Replicates the live broker at **192.168.8.200:1883** so the existing
-Grafana dashboard keeps working. Probed 2026-12-24 (paho-mqtt, `#` subscribe).
+Grafana dashboard keeps working. Probed 2026-12-24 (paho-mqtt, `#`
+subscribe). **Note:** `192.168.8.200` is a historical probe address,
+not the default. The inverter's default in `main/state.c` is
+`192.168.4.2:1883` (overridden by NVS `mqtt_host`); the display has
+no baked-in broker default and uses the shared broker configured
+during first setup / `SETUP_MAIN`. All broker addresses are
+configurable via `POST /mqtt_config` / `GET /mqtt_status`.
 
 ## Configurable topic prefixes (multiple devices)
 
@@ -191,8 +197,8 @@ Prefix is the configurable `jk_bms_topic`
 | `<jk>/sensor/jk-bms_emergency_time_countdown/state` | `0` | yes |
 | `<jk>/sensor/jk-bms_heating_current/state` | `%.2f` | yes |
 | `<jk>/sensor/jk-bms_errors/state` | Active error names, or `None` | yes |
-| `<jk>/sensor/jk-bms_cell_voltage_1..16/state` | `%.3f` | yes |
-| `<jk>/sensor/jk-bms_cell_resistance_1..16/state` | `%.3f` | yes |
+| `<jk>/sensor/jk-bms_cell_voltage_1..32/state` | `%.3f`, capped by `cell_count` (1..32, `JK_BMS_MAX_CELLS`) | yes |
+| `<jk>/sensor/jk-bms_cell_resistance_1..32/state` | `%.3f`, capped by `cell_count` (1..32, `JK_BMS_MAX_CELLS`) | yes |
 | `<jk>/sensor/jk-bms_temperature_sensor_1..5/state` | `%.1f` | yes |
 | `<jk>/number/jk-bms_cell_count/state` | `%.6f` | yes |
 | `<jk>/number/jk-bms_total_battery_capacity/state` | `%.6f` | yes |
@@ -201,6 +207,11 @@ Prefix is the configurable `jk_bms_topic`
 | `<jk>/number/jk-bms_cell_voltage_undervoltage_protection/state` | `%.6f` | yes |
 | `<jk>/number/jk-bms_cell_voltage_overvoltage_protection/state` | `%.6f` | yes |
 | `<jk>/jk_bms` | Legacy single-JSON (soc, voltage, current, power, mos_temp, errors, charge, discharge, cells) | no |
+
+Per-cell topics are published only for `i <= cell_count`, where
+`cell_count` is clamped to `JK_BMS_MAX_CELLS` (32) in
+`mqtt_client_publish_jk_bms()` — trailing cells beyond `cell_count`
+are not published. Unset / invalid `cell_count` falls back to 32.
 
 **Discovery configs** (`homeassistant/*/config`) are NOT republished by
 this firmware — Home Assistant discovery is out of scope; Grafana reads

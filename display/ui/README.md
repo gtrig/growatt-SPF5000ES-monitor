@@ -39,7 +39,8 @@ you would on the touchscreen.
   updating.", red "DO NOT TURN OFF" (own line), and "The device will
   reboot automatically"; a progress bar under the text shows the upload
   percentage (with "Verifying firmware..." during finalize); it blocks
-  touch/navigation and dismisses only on reboot.
+  touch/navigation and is cleared on an OTA abort/failure or on reboot
+  (see `docs/ota.md`).
 * The mockup is unchanged in v1.1.13: the release is firmware-only
   (v1.1.12 bounds-checks on `g_ui.selected`/`g_ui.edit_slot`,
   truncated-length handling in `model_enqueue_topic()` and

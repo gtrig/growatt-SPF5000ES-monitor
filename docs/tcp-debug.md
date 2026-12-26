@@ -26,7 +26,12 @@ Commands (one per line):
 | `RESET` | `esp_restart()`, PIN required |
 | `HELP` | list all commands |
 
-`REGISTERS` dumps input 0-44 and holding 0-112. A new TCP session starts unauthenticated. If no device PIN is set, `PIN <pin>` is rejected.
+`REGISTERS` dumps **input 0-44 only** and **holding 0-112 all**
+(`GROWATT_HOLDING_COUNT` = 113, guarded by `input_valid` /
+`holding_valid`). Note: the `HELP` text in `main/tcp_debug.c` still
+says "holding 0-44" — that line is stale; the dump implementation
+loops over all 113 holding registers. A new TCP session starts
+unauthenticated. If no device PIN is set, `PIN <pin>` is rejected.
 
 Live log lines (`Input poll ...`, `Holding poll ...`, `TX: ...`, `RX: ...`)
 are also streamed to any connected TCP client as they happen.

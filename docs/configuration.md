@@ -30,9 +30,26 @@
   in `sdkconfig.defaults`). Bootloader rollback is enabled.
 - NimBLE: `CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
   `CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y`.
-- `main/CMakeLists.txt`: `REQUIRES` includes `bt`, `mqtt`, and `mbedtls`.
-  Sources include `settings.c`, `jk_bms_ble.c`, `mqtt_client_app.c`,
-  `growatt_modbus.c`, `web_ui.c`, `wifi_scan.c`, and `error_log.c`.
+- LVGL (display only): `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the
+  implicit ESP-IDF/LVGL default — not set in `display/sdkconfig.defaults`.
+  See `display/README.md` "LVGL memory pool" for the evaluation: screens
+  are rebuilt with `lv_obj_clean()`, no out-of-memory observed, and no
+  raise is justified. A future raise must be set explicitly in
+  `display/sdkconfig.defaults` and bump `DISPLAY_VERSION`.
+- `main/CMakeLists.txt` (`idf_component_register`): sources are
+  `main.c`, `growatt_modbus.c`, `growatt_decode.c`, `state.c`, `web_ui.c`,
+  `tcp_debug.c`, `jk_bms_ble.c`, `mqtt_client_app.c`, `settings.c`,
+  `wifi_scan.c`, `error_log.c`; embedded web assets `web/app.css` and
+  `web/app.js`; `REQUIRES` `esp_wifi`, `esp_http_server`, `esp_netif`,
+  `esp_driver_uart`, `nvs_flash`, `esp_system`, `esp_common`, `freertos`,
+  `app_update`, `esp_partition`, `bt`, `mqtt`, `mbedtls`.
+- `display/main/CMakeLists.txt` (`idf_component_register`): sources are
+  `main.c`, `settings.c`, `wifi_app.c`, `mqtt_mon.c`, `model.c`, `logic.c`,
+  `ui.c`, `ui_common.c`, `ui_state.c`, `ui_flow.c`, `ui_home.c`,
+  `ui_device.c`, `ui_setup.c`, `ota_http.c`, `ota_finalize.c`; `REQUIRES`
+  `nvs_flash`, `esp_wifi`, `esp_netif`, `esp_event`, `mqtt`, `json`,
+  `mbedtls`, `waveshare_rgb_lcd_port`, `esp_lvgl_adapter`, `lvgl`,
+  `esp_http_server`, `esp_partition`, `app_update`, `esp_system`.
 
 ## P0-5 task watchdog (v1.1.3, inverter only)
 

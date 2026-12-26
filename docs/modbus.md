@@ -62,7 +62,18 @@ check `ENABLE_WRITE_TEST` and block / return `MB_ERR_INVALID_PARAMS` with a
 clear log when it is 0. When 1, writes are allowed (PIN still required for
 HTTP, PIN token still required for MQTT).
 
-## Register map (verified / inferred)
+## Register map (verified subset only)
+
+The tables below are **not** a complete or exhaustive register map.
+Input 0-44 is the live-verified subset (polled first, and the only
+range `TCP REGISTERS` dumps). Input 45-97 and holding 0-112 are
+polled, but their meanings are inferred from the SPF 3500/5000 ES
+manual / protocol notes, not all live-verified on hardware. Indices
+not listed are undecoded in the code; do not infer a meaning for them.
+Use this section to document the verified subset, not to claim every
+index in 0-112 is understood.
+
+## Register map
 
 ### Input (0-44, live-verified subset)
 
@@ -109,10 +120,11 @@ HTTP, PIN token still required for MQTT).
 | 44 | DTC | 1 |
 | 47 | Constant power OK flag | 1 |
 
-### Input 45-97 (energy counters)
+### Input 45-97 (energy counters, inferred subset)
 
-The Registers page decodes the energy high words as kWh with
-`((high << 8) | low) * 0.1`.
+Only the indices listed below are decoded; the rest of 45-97 is
+polled but not decoded. The Registers page decodes the energy high
+words as kWh with `((high << 8) | low) * 0.1`.
 
 | Index | Meaning |
 |---|---|
@@ -132,11 +144,11 @@ The Registers page decodes the energy high words as kWh with
 | 85-88 | Op discharge energy (H/L) |
 | 92-95 | Generator discharge energy (H/L) |
 
-### Holding (0-112)
+### Holding (0-112, inferred subset)
 
-| Index | Meaning |
-|---|---|
-Names follow the SPF 3500/5000 ES user manual. Register numbers follow the OffGrid SPF5000 protocol.
+Only the indices listed below are decoded / named. Names follow the
+SPF 3500/5000 ES user manual. Register numbers follow the OffGrid
+SPF5000 protocol.
 
 | Index | Manual name |
 |---|---|

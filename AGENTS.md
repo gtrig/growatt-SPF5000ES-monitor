@@ -58,6 +58,12 @@ diagnosing either device.
 
 ## Layout
 
+> **Summary pointer:** OTA detail is single-sourced in `docs/ota.md`,
+> MQTT detail in `docs/mqtt.md`, display home/setup detail in
+> `display/README.md`, and boot/config detail in `docs/architecture.md` /
+> `docs/configuration.md`. Keep this file's OTA/MQTT/home paragraphs as
+> summaries pointing to those docs, not as second copies.
+
 Two independent ESP-IDF 5.5.6 projects in one repo:
 
 - **Inverter firmware** (root): `main/`, `main/web/`, `ui/`, `docs/`,
@@ -166,6 +172,13 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
   `LCD monitor v1.1.15 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- LVGL memory pool (P1-6 evaluation, documentation only): `CONFIG_LV_MEM_SIZE=65536`
+  (64 KiB) is the implicit default, not set in `display/sdkconfig.defaults`.
+  Screens are rebuilt via `lv_obj_clean()`, so peak live objects are one
+  screen at a time; no overflow evidence justifies raising it. See
+  `display/README.md` "LVGL memory pool" and `docs/configuration.md`.
+  A raise would be a separate `display/sdkconfig.defaults` change plus
+  a `DISPLAY_VERSION` bump.
 - **P0-5 (v1.1.13 display, v1.1.3 inverter) task watchdog:** `watchdog_init()`
   in both `main/main.c` and `display/main/main.c` initializes `esp_task_wdt`
   with a 15 s timeout (`WATCHDOG_TIMEOUT_MS`), subscribes idle tasks on both

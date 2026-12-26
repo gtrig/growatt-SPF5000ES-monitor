@@ -23,17 +23,53 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
 | `sdkconfig.defaults` | Custom dual-OTA partition table, NimBLE BLE-only |
 
-## Boot sequence
+## Boot sequence (inverter, `main/main.c` `app_main()`)
 
-1. `esp_netif_init()`, `esp_event_loop_create_default()`, `nvs_flash_init()`
-2. `app_state_init()` — defaults, then `settings_load()` (NVS over defaults)
+1. `esp_netif_init()`, `esp_event_loop_create_default()`,
+   `nvs_flash_init()` (on failure, erase and retry; settings fall back
+   to defaults if it still fails)
+2. `app_state_init()` — defaults, then `settings_load()` (NVS over
+   defaults), then checked `xSemaphoreCreateMutex()` for
+   `app_state` / `s_write_*`; `error_log_init()` and `watchdog_init()`
+   (15 s task watchdog, `watchdog_heartbeat_task` priority 11) follow
 3. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
-4. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored, retry that join `STA_RECONNECT_MAX` times before the recovery AP. After a successful join, a later disconnect is retried the same way. The recovery AP reboots after `AP_STA_RETRY_REBOOT_MS` (30 minutes). With no STA config, stay on the AP. SNTP starts after STA gets an IP.
-5. `web_ui_init()`, `tcp_debug_start()`
-6. `polling_task` (reads input 0-97 and holding 0-112 in Modbus chunks)
-7. NimBLE host task (`nimble_port_run()`) + `jk_bms_ble_task`
-8. MQTT auto-start if persisted `mqtt_enabled` and host set
-9. `esp_ota_mark_app_valid_cancel_rollback()` after startup finishes
+4. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored,
+   retry that join `STA_RECONNECT_MAX` (8) times every
+   `STA_RECONNECT_GAP_MS` (2000 ms) before the recovery AP (via
+   `wifi_monitor_task`, started next). After a successful join, a later
+   disconnect is retried the same way. The recovery AP reboots after
+   `AP_STA_RETRY_REBOOT_MS` (30 minutes). With no STA config, stay on
+   the AP. SNTP starts after STA gets an IP (`error_clock_start()`).
+5. `wifi_scan_init()` and `wifi_monitor_task` (priority 8) — STA
+   reconnect / AP fallback and 30-minute AP retry reboot
+6. `web_ui_init()`, `tcp_debug_start()`
+7. `polling_task` (reads input 0-97 and holding 0-112 in Modbus chunks;
+   calls `mqtt_client_service()` / `inverter_write_service()`)
+8. NimBLE host task (`nimble_port_init()` /
+   `nimble_port_freertos_init(jk_bms_host_task)`) + `jk_bms_ble_task`
+   (6144-byte stack, priority 8)
+9. MQTT auto-start if persisted `mqtt_enabled` and host set
+   (`mqtt_client_init()` / `mqtt_client_start()`)
+10. `esp_ota_mark_app_valid_cancel_rollback()` after startup finishes
+
+## Boot sequence (display, `display/main/main.c` `app_main()`)
+
+1. `nvs_flash_init()` (erase on `ESP_ERR_NVS_NO_FREE_PAGES` /
+   `ESP_ERR_NVS_NEW_VERSION_FOUND`), then `settings_init()`,
+   `model_init()`, `mqtt_mon_init()`, `watchdog_init()` (15 s, priority
+   11)
+2. `ota_finalize_start()` — created **early**, before LVGL / `net_task`
+   exhaust internal heap, because `esp_ota_end()` /
+   `esp_ota_set_boot_partition()` need a 16 KiB internal-DRAM stack
+3. LCD / LVGL: `waveshare_esp32_s3_rgb_lcd_init()`, backlight on,
+   `esp_lv_adapter_init()` (16 KiB LVGL adapter task, `stack_in_psram=true`),
+   register display / touch, `esp_lv_adapter_start()`, `ui_start()`
+   under the LVGL lock
+4. `wifi_app_start()` (STA-only, immediate reconnect on disconnect) and
+   `ota_http_start()` (httpd task stack 32768 bytes, PSRAM)
+5. `net_task` (16384 bytes, PSRAM via `xTaskCreateWithCaps`) —
+   `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
+6. `esp_ota_mark_app_valid_cancel_rollback()`, `LCD monitor v1.1.15 ready`
 
 ## Polling control
 

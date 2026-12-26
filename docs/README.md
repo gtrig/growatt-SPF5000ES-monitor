@@ -1,5 +1,11 @@
 # ESPGrowatt Documentation
 
+> **Index / summary only.** This file is the cross-project summary.
+> Do not duplicate long OTA, MQTT, or home-paging paragraphs here:
+> OTA detail is in [ota.md](ota.md), MQTT detail in [mqtt.md](mqtt.md),
+> and display home/setup detail in [../display/README.md](../display/README.md).
+> Update those single sources first, then keep this summary in sync.
+
 Index of documentation for the ESP32-S3 ESP-IDF firmware that replaces the
 octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
@@ -8,7 +14,7 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [architecture.md](architecture.md) | Tasks, modules, state, boot sequence |
 | [modbus.md](modbus.md) | UART1/Modbus RTU protocol, register map, polling, CRC, TX/RX swap |
 | [jk-bms-ble.md](jk-bms-ble.md) | NimBLE JK-BMS BLE only, frames, GATT, parsing |
-| [mqtt.md](mqtt.md) | MQTT replication of 192.168.8.200:1883, topics, configurable prefixes, payloads |
+| [mqtt.md](mqtt.md) | MQTT topics, configurable prefixes, payloads. `192.168.8.200:1883` is a historical probe address, not the default (inverter default `192.168.4.2:1883`; display has no baked-in default — see [mqtt.md](mqtt.md)) |
 | [persistence.md](persistence.md) | NVS `settings` namespace, defaults, save/load points |
 | [web-ui.md](web-ui.md) | HTTP handlers, dashboard, config endpoints |
 | [tcp-debug.md](tcp-debug.md) | TCP debug server on port 1234, PIN-locked commands |
