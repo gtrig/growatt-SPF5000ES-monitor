@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). Blocked unless `ENABLE_WRITE_TEST=1` (v1.1.2, P0-4) — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.1.2", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.1.3", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. v1.1.3 (P0-5) adds a 15 s task watchdog fed by a dedicated high-priority heartbeat task; see [configuration.md](configuration.md). |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |

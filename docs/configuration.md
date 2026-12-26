@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.2` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.3` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -33,6 +33,23 @@
 - `main/CMakeLists.txt`: `REQUIRES` includes `bt`, `mqtt`, and `mbedtls`.
   Sources include `settings.c`, `jk_bms_ble.c`, `mqtt_client_app.c`,
   `growatt_modbus.c`, `web_ui.c`, `wifi_scan.c`, and `error_log.c`.
+
+## P0-5 task watchdog (v1.1.3, inverter only)
+
+`watchdog_init()` in `main/main.c` initializes the ESP task watchdog
+with a 15 s timeout (`WATCHDOG_TIMEOUT_MS`), subscribes idle tasks on
+both cores (`idle_core_mask=0x3`), and triggers a panic on timeout.
+A dedicated high-priority `watchdog_heartbeat_task` (priority 11,
+above `polling_task`/`tcp_debug_task` at 10) adds itself via
+`esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every 1000 ms.
+The watchdog is fed only from this task — never from `polling_task`,
+the httpd task, or other tasks that may block. `sdkconfig.defaults`
+sets `CONFIG_ESP_TASK_WDT_EN=y` and `CONFIG_ESP_TASK_WDT_INIT=n` so
+the manual init is the sole startup init (runtime timeout/panic are
+set in `watchdog_init()`; `CONFIG_ESP_TASK_WDT_PANIC` /
+`CONFIG_ESP_TASK_WDT_TIMEOUT_S` depend on `CONFIG_ESP_TASK_WDT_INIT`). If `esp_task_wdt_init()`
+returns `ESP_ERR_INVALID_STATE` (already initialized), the code
+reconfigures to the 15 s / panic behaviour instead of failing.
 
 ## P0-4 write-test enforcement (v1.1.2, inverter only)
 
@@ -71,8 +88,10 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.1.12 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# v1.1.12 bounds-checks `g_ui.selected`/`g_ui.edit_slot` before
+# firmware is v1.1.13 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# v1.1.13 adds a task watchdog (15 s, high-priority heartbeat task,
+# manual init in `display/main.c`); see display/README.md. v1.1.12
+# bounds-checks `g_ui.selected`/`g_ui.edit_slot` before
 # `settings_get()->devices[...]` access in `ui_device.c`/`ui_flow.c`/
 # `ui_setup.c`, resets stale selection in `build_home()`, and stores
 # truncated lengths in `model_enqueue_topic()` (checked `xSemaphoreCreateMutex`

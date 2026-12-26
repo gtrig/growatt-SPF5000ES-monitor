@@ -1,5 +1,12 @@
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# P0-5 (v1.1.13): manual task-watchdog init in main.c (watchdog_init /
+# watchdog_heartbeat_task, 15 s, panic on timeout) instead of the
+# automatic startup init. Do not auto-init here. Runtime timeout/panic
+# are set in watchdog_init() because CONFIG_ESP_TASK_WDT_PANIC and
+# CONFIG_ESP_TASK_WDT_TIMEOUT_S depend on CONFIG_ESP_TASK_WDT_INIT.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=n
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y

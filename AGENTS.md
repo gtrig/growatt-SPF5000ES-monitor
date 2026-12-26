@@ -154,10 +154,23 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
   URI-registration `esp_err_t`s are logged, as are MQTT
   `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.12`
+- The home header shows the display version as `ESPGrowatt v1.1.13`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.12 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.13 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- **P0-5 (v1.1.13 display, v1.1.3 inverter) task watchdog:** `watchdog_init()`
+  in both `main/main.c` and `display/main/main.c` initializes `esp_task_wdt`
+  with a 15 s timeout (`WATCHDOG_TIMEOUT_MS`), subscribes idle tasks on both
+  cores (`idle_core_mask=0x3`), and triggers a panic on timeout. A dedicated
+  high-priority `watchdog_heartbeat_task` (priority 11) adds itself via
+  `esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every 1000 ms. The
+  watchdog is fed only from this task — never from polling, httpd, LVGL,
+  MQTT, or Wi-Fi tasks that may block. Both `sdkconfig.defaults` set `CONFIG_ESP_TASK_WDT_EN=y` and
+  `CONFIG_ESP_TASK_WDT_INIT=n` so the manual init is the sole startup init
+  (runtime timeout/panic are set in `watchdog_init()`; `CONFIG_ESP_TASK_WDT_PANIC`
+  / `CONFIG_ESP_TASK_WDT_TIMEOUT_S` depend on `CONFIG_ESP_TASK_WDT_INIT`); if `esp_task_wdt_init()`
+  returns `ESP_ERR_INVALID_STATE`, the code reconfigures to the 15 s /
+  panic behaviour.
 - **P0-2 (v1.1.12) bounds-checks and model-queue safety:** `g_ui.selected`
   and `g_ui.edit_slot` are validated (`0 <= index < DISPLAY_MAX_DEVICES`)
   before every `settings_get()->devices[...]` access in `ui_device.c`
@@ -258,10 +271,14 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.2`). It is also stamped into all six page footers in
+  (currently `1.1.3`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P0-5 (v1.1.3, both projects):** task watchdog — `watchdog_init()` /
+  `watchdog_heartbeat_task()` in `main/main.c` (and `display/main/main.c`)
+  initialize `esp_task_wdt` at 15 s, subscribe idle tasks on both cores,
+  and panic on timeout; fed only by the high-priority heartbeat task.
   **P0-4 (v1.1.2, inverter only):** `ENABLE_WRITE_TEST` is now enforced.
   `inverter_write_holding()` / `inverter_write_holding_async()` in
   `main/state.c` and the MQTT `command/toggle` / `command/output` paths in
@@ -287,9 +304,11 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   This is an inverter-only fix — it does not touch the display firmware
   or `DISPLAY_VERSION`.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
-  (currently `1.1.12`); bump it on every display firmware change and
+  (currently `1.1.13`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
-  `AGENTS.md`.
+  `AGENTS.md`. v1.1.13 (P0-5) adds the same 15 s task watchdog as v1.1.3
+  above (display heartbeat priority 11, above `ota_finalize` at 6 and
+  `net_task` at 5).
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in
   `/version`; a dirty build means uncommitted changes were flashed.
 

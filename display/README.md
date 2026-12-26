@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.12`
+The home header shows the display firmware version as `ESPGrowatt v1.1.13`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.12 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.13 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -152,7 +152,17 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   is set in `display/sdkconfig.defaults`, so a failed boot rolls back to
   the previous slot; it was not enabled before v1.1.11. On a 30 s
   `ota_finalize_begin()` timeout, pending handle/partition state is
-  cleared and the handle is aborted via `esp_ota_abort()`. In v1.1.12,
+  cleared and the handle is aborted via `esp_ota_abort()`. In v1.1.13,
+  `watchdog_init()` in `main.c` initializes `esp_task_wdt` with a 15 s
+  timeout, subscribes idle tasks on both cores (`idle_core_mask=0x3`),
+  and triggers a panic on timeout; a dedicated high-priority
+  `watchdog_heartbeat_task` (priority 11, above `ota_finalize` at 6 and
+  `net_task` at 5) adds itself via `esp_task_wdt_add()` and resets the
+  watchdog every 1000 ms. The watchdog is fed only from this task —
+  never from `net_task`, the httpd task, LVGL, or other tasks that may
+  block. `display/sdkconfig.defaults` sets `CONFIG_ESP_TASK_WDT_EN=y` and
+  `CONFIG_ESP_TASK_WDT_INIT=n` so the manual init is the sole startup init
+  (runtime timeout/panic are set in `watchdog_init()`). In v1.1.12,
   `g_ui.selected`/`g_ui.edit_slot` are bounds-checked (`0 <= index <
   DISPLAY_MAX_DEVICES`) before every `settings_get()->devices[...]` access
   in `ui_device.c`/`ui_flow.c`/`ui_setup.c`, `build_home()` resets stale

@@ -9,6 +9,7 @@
 #include "driver/uart.h"
 #include "esp_system.h"
 #include "esp_ota_ops.h"
+#include "esp_task_wdt.h"
 #include "config.h"
 #include "state.h"
 #include "growatt_modbus.h"
@@ -24,6 +25,69 @@
 #include <string.h>
 
 static const char *TAG = "app";
+
+/* P0-5 (v1.1.3) Task watchdog.
+ * Timeout: 15000 ms (15 s). Heartbeat source: the dedicated
+ * watchdog_heartbeat_task (priority 11, above polling/tcp_debug at 10,
+ * wifi_monitor/jk_bms_ble at 8), which adds itself with esp_task_wdt_add()
+ * and calls esp_task_wdt_reset() every 1000 ms. The watchdog is fed
+ * ONLY from this task -- never from polling_task, the httpd task, or
+ * other tasks that may block (Modbus / MQTT / Wi-Fi). Idle tasks on both
+ * cores are also subscribed (idle_core_mask=0x3) so a stuck task that
+ * starves the idle tasks still trips the watchdog; trigger_panic=true
+ * aborts/panics on timeout instead of only logging. */
+#define WATCHDOG_TIMEOUT_MS 15000
+#define WATCHDOG_HEARTBEAT_MS 1000
+#define WATCHDOG_HEARTBEAT_STACK 2048
+#define WATCHDOG_HEARTBEAT_PRIORITY 11
+
+static void watchdog_heartbeat_task(void *arg)
+{
+    (void)arg;
+    esp_err_t add_err = esp_task_wdt_add(NULL);
+    if (add_err != ESP_OK) {
+        ESP_LOGE(TAG, "watchdog_heartbeat: esp_task_wdt_add failed: %s",
+                 esp_err_to_name(add_err));
+        return;
+    }
+    ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
+             (int)WATCHDOG_TIMEOUT_MS);
+    while (true) {
+        /* Feed the watchdog for this task only. No I/O, no locks, no
+         * blocking calls: this is the sole heartbeat source. */
+        esp_task_wdt_reset();
+        vTaskDelay(WATCHDOG_HEARTBEAT_MS / portTICK_PERIOD_MS);
+    }
+}
+
+static void watchdog_init(void)
+{
+    esp_task_wdt_config_t config = {
+        .timeout_ms = WATCHDOG_TIMEOUT_MS,
+        .idle_core_mask = (1 << 0) | (1 << 1),
+        .trigger_panic = true,
+    };
+    esp_err_t init_err = esp_task_wdt_init(&config);
+    if (init_err == ESP_ERR_INVALID_STATE) {
+        /* Already initialized (e.g. CONFIG_ESP_TASK_WDT_INIT was set);
+         * reconfigure to the P0-5 timeout / panic behaviour. */
+        ESP_LOGW(TAG, "watchdog already initialized, reconfiguring to %d ms",
+                 (int)WATCHDOG_TIMEOUT_MS);
+        init_err = esp_task_wdt_reconfigure(&config);
+    }
+    if (init_err != ESP_OK) {
+        ESP_LOGE(TAG, "watchdog_init failed: %s", esp_err_to_name(init_err));
+        return;
+    }
+    ESP_LOGI(TAG, "task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
+              (int)WATCHDOG_TIMEOUT_MS);
+    BaseType_t ret = xTaskCreate(watchdog_heartbeat_task, "watchdog_heartbeat",
+                                 WATCHDOG_HEARTBEAT_STACK, NULL,
+                                 WATCHDOG_HEARTBEAT_PRIORITY, NULL);
+    if (ret != pdPASS) {
+        ESP_LOGE(TAG, "watchdog_heartbeat creation failed: %d", (int)ret);
+    }
+}
 
 static bool s_wifi_sta_attempted = false;
 static bool s_wifi_sta_got_ip = false;
@@ -479,6 +543,7 @@ void app_main(void)
     }
     app_state_init();
     error_log_init();
+    watchdog_init();
 
     /* CRC self-test */
     uint8_t test_req[] = {0x01, 0x03, 0x00, 0x00, 0x00, 0x01};

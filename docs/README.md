@@ -18,16 +18,21 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.2` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.3` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.2 (P0-4) enforces `ENABLE_WRITE_TEST`: holding
+  [ota.md](ota.md). v1.1.3 (P0-5) adds a 15 s task watchdog:
+  `watchdog_init()` in `main/main.c` initializes `esp_task_wdt` with
+  idle tasks on both cores subscribed and panic on timeout, fed only
+  by a dedicated high-priority `watchdog_heartbeat_task` (priority 11,
+  reset every 1000 ms, never from `polling_task` or the httpd task).
+  v1.1.2 (P0-4) enforces `ENABLE_WRITE_TEST`: holding
   writes via `inverter_write_holding*()`, MQTT `command/toggle` /
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.12`
+- Display firmware: `DISPLAY_VERSION` `1.1.13`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
   Display bootloader rollback is now enabled (v1.1.11, `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
@@ -36,7 +41,12 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   so the upstream 6,144-byte MQTT worker task (`esp_mqtt_client_start()`)
   allocates on a fresh boot; `mqtt_mon.c` logs free internal/heap before
   init/start and backs off 5 s -> 10 s -> 30 s on repeated failures
-  instead of retrying every 500 ms.
+  instead of retrying every 500 ms. v1.1.13 (P0-5) adds a 15 s task
+  watchdog: `watchdog_init()` in `display/main/main.c` initializes
+  `esp_task_wdt` with idle tasks on both cores subscribed and panic on
+  timeout, fed only by a dedicated high-priority `watchdog_heartbeat_task`
+  (priority 11, reset every 1000 ms, never from `net_task` or the httpd
+  task).
   `POST /ota` sets a flag before `esp_ota_begin()` that the LVGL tick
   renders as a centred, non-dismissible popup blocking touches until
   reboot or OTA abort. The popup's children are vertically centred
