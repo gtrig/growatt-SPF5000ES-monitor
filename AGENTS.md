@@ -144,13 +144,19 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   finalize, `mqtt_mon_pause_polling()` clears `s_started`/`s_connected`
   and destroys the client, so no MQTT activity occurs during finalize.
   After startup, `esp_ota_mark_app_valid_cancel_rollback()` confirms the
-  new image. The httpd task stack is 32768 bytes, allocated in PSRAM
+  new image. Display rollback is now enabled (v1.1.11): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
+  is set in `display/sdkconfig.defaults` (matching the root project), so a
+  failed boot of a new image rolls back to the previous slot. It was not
+  enabled before v1.1.11. `ota_finalize_begin()` also clears
+  `s_pending_handle`/`s_pending_partition` and aborts the handle via
+  `esp_ota_abort()` on a 30 s wait timeout, and checks `xSemaphoreGive()`
+  in `ota_finalize_task()`. The httpd task stack is 32768 bytes, allocated in PSRAM
   (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
   URI-registration `esp_err_t`s are logged, as are MQTT
   `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.10`
+- The home header shows the display version as `ESPGrowatt v1.1.11`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.10 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.11 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 - **Home paging (`home_count`):** the home screen pages enabled devices
   by `home_count` (1, 2, or 4, default 4): `home_page_count()`/
@@ -244,7 +250,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
-  (currently `1.1.10`); bump it on every display firmware change and
+  (currently `1.1.11`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
   `AGENTS.md`.
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in

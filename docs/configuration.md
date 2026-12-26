@@ -44,8 +44,12 @@ idf.py build
 # Do not flash the root build to /dev/ttyACM0 (that is the display project).
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
-# display/partitions.csv, with otadata; verify with GET /version. The
-# LVGL adapter task moves to PSRAM (stack_in_psram=true), freeing
+# display/partitions.csv, with otadata; verify with GET /version. Display
+# firmware is v1.1.11 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# Display bootloader rollback is now enabled (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
+# in `display/sdkconfig.defaults`, matching the root project) — it was not
+# enabled before v1.1.11, so a failed boot previously could not roll back.
+# The LVGL adapter task moves to PSRAM (stack_in_psram=true), freeing
 # internal heap for the upstream MQTT worker task; mqtt_mon.c logs free
 # internal/heap and backs off on repeated init/start failures.
 ```

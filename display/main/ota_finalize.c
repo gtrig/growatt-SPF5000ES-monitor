@@ -64,7 +64,9 @@ static void ota_finalize_task(void *arg)
                 }
             }
         }
-        xSemaphoreGive(s_done_sem);
+        if (xSemaphoreGive(s_done_sem) != pdPASS) {
+            ESP_LOGE(TAG, "finalize: xSemaphoreGive(s_done_sem) failed");
+        }
     }
 }
 
@@ -109,10 +111,25 @@ esp_err_t ota_finalize_begin(esp_ota_handle_t handle,
     s_pending_partition = update_partition;
     s_result = ESP_ERR_INVALID_STATE;
     if (xSemaphoreGive(s_request_sem) != pdPASS) {
+        /* Task was not woken: clear pending state and abort the handle so
+         * no ambiguous pending state is left behind. */
+        ESP_LOGE(TAG, "ota_finalize_begin: xSemaphoreGive(s_request_sem) failed");
+        s_pending_handle = 0;
+        s_pending_partition = NULL;
+        if (handle) {
+            esp_ota_abort(handle);
+        }
         return ESP_ERR_INVALID_STATE;
     }
     if (xSemaphoreTake(s_done_sem, pdMS_TO_TICKS(FINALIZE_TIMEOUT_MS)) != pdPASS) {
         ESP_LOGE(TAG, "ota_finalize_begin timed out waiting for finalizer");
+        /* Clear pending state and abort the handle so no ambiguous
+         * pending state is left behind on timeout. */
+        s_pending_handle = 0;
+        s_pending_partition = NULL;
+        if (handle) {
+            esp_ota_abort(handle);
+        }
         return ESP_ERR_TIMEOUT;
     }
     return s_result;

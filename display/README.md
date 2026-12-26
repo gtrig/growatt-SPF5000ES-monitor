@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.10`
+The home header shows the display firmware version as `ESPGrowatt v1.1.11`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.10 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.11 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -148,6 +148,11 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   `esp_ota_set_boot_partition()` (run from the internal-DRAM
   `ota_finalize` task) and reboots. After startup,
   `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image.
+  Display rollback is now enabled (v1.1.11): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
+  is set in `display/sdkconfig.defaults`, so a failed boot rolls back to
+  the previous slot; it was not enabled before v1.1.11. On a 30 s
+  `ota_finalize_begin()` timeout, pending handle/partition state is
+  cleared and the handle is aborted via `esp_ota_abort()`.
   Do not flash the root inverter build to `ttyACM0`.
 
 ## Build

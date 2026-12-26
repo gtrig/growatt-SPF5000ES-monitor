@@ -34,7 +34,11 @@ global device PIN, so display OTA is unauthenticated (LAN only) and
 (run from the internal-DRAM `ota_finalize` task, not the PSRAM-backed
 httpd task) and reboots. After startup,
 `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image, and
-the boot log reports the running partition.
+the boot log reports the running partition. Display bootloader rollback
+is now enabled (v1.1.11): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` is
+set in `display/sdkconfig.defaults` (matching the root project), so a
+failed boot rolls back to the previous slot. It was not enabled before
+v1.1.11 — do not claim rollback was previously enabled for the display.
 
 `esp_ota_end()` / `esp_ota_set_boot_partition()` run from the
 internal-DRAM `ota_finalize.c` task (16 KiB internal stack, created
@@ -44,7 +48,11 @@ httpd task, because `esp_image_verify()` -> `esp_mmu_map()` ->
 pointer and the PSRAM httpd stack fails it. `mqtt_mon_pause_polling()`
 clears `s_started`/`s_connected` and destroys the client, so no MQTT
 activity occurs during finalize. `esp_ota_begin()`/`esp_ota_write()`
-still run in the httpd task.
+still run in the httpd task. If `ota_finalize_begin()` times out
+waiting (30 s) for the finalizer, it clears `s_pending_handle`/
+`s_pending_partition` and aborts the handle via `esp_ota_abort()`;
+`ota_finalize_task()` checks the `xSemaphoreGive()` return and logs
+failure.
 
 The httpd task stack is 32768 bytes and allocated in PSRAM
 (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), since free internal heap

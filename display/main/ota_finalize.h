@@ -25,7 +25,10 @@ bool ota_finalize_ready(void);
 
 /* Runs esp_ota_end() and esp_ota_set_boot_partition() from the finalizer
  * task, blocking the caller until they complete (or timeout). The handle
- * is freed by esp_ota_end() on success or failure. Returns ESP_OK only if
- * both calls succeed. MQTT must be paused by the caller before this. */
+ * is freed by esp_ota_end() on success or failure; on a 30 s wait timeout
+ * (or a failed request wake), pending state is cleared and the handle is
+ * aborted via esp_ota_abort() so no ambiguous state remains. Returns
+ * ESP_OK only if both calls succeed. MQTT must be paused by the caller
+ * before this. */
 esp_err_t ota_finalize_begin(esp_ota_handle_t handle,
                              const esp_partition_t *update_partition);
