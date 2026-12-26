@@ -271,10 +271,24 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.5`). It is also stamped into all six page footers in
+  (currently `1.1.6`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P1-3 (v1.1.6, inverter only):** `main/mqtt_client_app.c` now has explicit
+  MQTT reconnect/backoff mirroring display `mqtt_mon.c`: `MQTT_EVENT_DISCONNECTED`
+  (and `MQTT_EVENT_ERROR`) and `esp_mqtt_client_init()`/`esp_mqtt_client_start()`
+  failures schedule a restart with 5 s -> 10 s -> 30 s backoff, consumed by
+  `mqtt_client_service()`; success / `mqtt_client_stop()` / `mqtt_client_init()`
+  clear the backoff. The restart respects `mqtt_enabled` (client `enabled`) and
+  defers during `polling_is_paused()` (OTA / `polling_pause()`). Retained JK
+  state is no longer suppressed when the BMS is offline/stale (> 15 s):
+  `mqtt_client_publish_jk_bms()` always publishes retained `status`
+  (`online`/`offline`), `binary_sensor/jk-bms_online_status/state`,
+  `binary_sensor/jk-bms_jk_fresh/state`, charging/discharging/balancing and
+  switch states (OFF when stale), and only publishes sensor/number/legacy
+  topics when fresh. This is an inverter-only change — it does not touch the
+  display firmware or `DISPLAY_VERSION`.
   **P1-2 (v1.1.5 inverter, v1.1.14 display):** httpd handlers in `main/web_ui.c`
   (`wifi_config`, `mqtt_config`, `device_id`, `mqtt_status`, `poll_interval`,
   `jk_bms_connect`/`scan_connect`, `jk_bms_scan`, `jk_config`,

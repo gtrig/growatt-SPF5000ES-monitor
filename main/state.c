@@ -142,6 +142,11 @@ bool polling_is_enabled(void)
     return s_polling_paused ? s_polling_before_pause : s_polling_enabled;
 }
 
+bool polling_is_paused(void)
+{
+    return s_polling_paused;
+}
+
 void inverter_write_service(void)
 {
     if (s_polling_paused) {

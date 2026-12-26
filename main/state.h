@@ -65,6 +65,7 @@ void polling_uart_begin(void);
 void polling_uart_end(void);
 void polling_request_once(void);
 bool polling_is_enabled(void);
+bool polling_is_paused(void);
 uint64_t app_now_ms(void);
 
 /* Queue a holding-register write for the polling task, which owns UART1.

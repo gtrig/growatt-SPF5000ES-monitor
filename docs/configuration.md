@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.5` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.6` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -133,6 +133,25 @@ task may mutate it; non-LVGL readers use a snapshot under the lock and
 `main/settings.c`) instead of silently dropping oversized values.
 This is a both-projects change — `ESPGROWATT_VERSION` and `DISPLAY_VERSION`
 are both bumped.
+
+## P1-3 MQTT reconnect/backoff and offline JK state (v1.1.6, inverter only)
+
+`main/mqtt_client_app.c` now schedules an explicit MQTT restart with
+5 s -> 10 s -> 30 s backoff (mirroring display `mqtt_mon.c`) on
+`MQTT_EVENT_DISCONNECTED`, `MQTT_EVENT_ERROR`, and
+`esp_mqtt_client_init()`/`esp_mqtt_client_start()` failures. The event
+handler only sets flags; `mqtt_client_service()` consumes the backoff
+and calls `mqtt_client_start()`, which releases the old client first.
+Success, `mqtt_client_stop()`, and `mqtt_client_init()` clear the
+backoff. Restart respects `mqtt_enabled` (client `enabled`) and defers
+during `polling_is_paused()` (OTA / `polling_pause()`). `polling_is_paused()`
+is added to `main/state.c`/`main/state.h`. `mqtt_client_publish_jk_bms()`
+no longer returns early when the BMS is offline: it always publishes
+retained `status` (`online`/`offline`), `binary_sensor/jk-bms_online_status`
+and `binary_sensor/jk-bms_jk_fresh` (`ON`/`OFF`), charging/discharging/
+balancing and switch states (`OFF` when stale > 15 s), and only publishes
+sensor/number/legacy topics when fresh. This is an inverter-only change —
+it does not touch the display firmware or `DISPLAY_VERSION`.
 
 ## Build / Flash
 

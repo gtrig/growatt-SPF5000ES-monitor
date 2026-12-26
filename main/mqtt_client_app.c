@@ -20,6 +20,33 @@ static portMUX_TYPE s_jk_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t s_jk_reg;
 static uint32_t s_jk_value;
 static bool s_jk_pending;
+/* Explicit MQTT reconnect backoff (mirrors display mqtt_mon.c):
+ * 5 s -> 10 s -> 30 s (capped), scheduled on DISCONNECTED / start failure
+ * and consumed by mqtt_client_service(). The event handler only sets
+ * flags, never destroys the client while the upstream MQTT task is
+ * running. */
+static uint64_t s_next_retry_ms;
+static int s_reconnect_attempts;
+static bool s_reconnect_pending;
+
+static void mqtt_client_clear_reconnect(void)
+{
+    s_reconnect_attempts = 0;
+    s_next_retry_ms = 0;
+    s_reconnect_pending = false;
+}
+
+static void mqtt_client_schedule_reconnect(const char *reason)
+{
+    if (!s_mqtt || !s_mqtt->enabled || !s_mqtt->host[0]) return;
+    if (s_reconnect_pending && s_next_retry_ms && app_now_ms() < s_next_retry_ms) return;
+    s_reconnect_attempts++;
+    uint64_t delay_ms = s_reconnect_attempts == 1 ? 5000 : (s_reconnect_attempts == 2 ? 10000 : 30000);
+    s_next_retry_ms = app_now_ms() + delay_ms;
+    s_reconnect_pending = true;
+    ESP_LOGW(TAG, "MQTT reconnect scheduled attempt=%d in %llu ms (reason=%s)",
+             s_reconnect_attempts, (unsigned long long)delay_ms, reason ? reason : "unknown");
+}
 /* Legacy growatt/metrics scaling, matched to the old dongle payload.
  * Power H is the 32-bit pair * 0.1. Power L is that same value * 256.
  * Energy H uses the old (high << 8) | low combine, then * 0.1.
@@ -63,6 +90,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
         case MQTT_EVENT_CONNECTED:
             ESP_LOGI(TAG, "MQTT connected");
             if (s_mqtt) s_mqtt->connected = true;
+            mqtt_client_clear_reconnect();
             if (client && s_mqtt) {
                 char topic[128];
                 snprintf(topic, sizeof(topic), "%s/command/polling", s_mqtt->topic_base);
@@ -87,6 +115,14 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
         case MQTT_EVENT_DISCONNECTED:
             ESP_LOGW(TAG, "MQTT disconnected");
             if (s_mqtt) s_mqtt->connected = false;
+            /* Do not depend solely on upstream auto-reconnect: schedule an
+             * explicit restart with 5 s -> 10 s -> 30 s backoff. The
+             * actual restart is done by mqtt_client_service(). */
+            mqtt_client_schedule_reconnect("disconnected");
+            break;
+        case MQTT_EVENT_ERROR:
+            ESP_LOGW(TAG, "MQTT error");
+            mqtt_client_schedule_reconnect("error");
             break;
         case MQTT_EVENT_DATA:
             if (event->topic && event->topic_len > 0 && event->data && event->data_len > 0) {
@@ -139,11 +175,17 @@ void mqtt_client_init(mqtt_client_t *client)
     client->enabled = false;
     client->connected = false;
     s_mqtt = client;
+    mqtt_client_clear_reconnect();
 }
 
 esp_err_t mqtt_client_start(mqtt_client_t *client)
 {
     if (!client || !client->host[0]) return ESP_ERR_INVALID_ARG;
+    /* Mark intent before attempting: a failed start must be retryable
+     * via mqtt_client_service() backoff instead of leaving a dead
+     * (handle==NULL) client that no DISCONNECTED event will ever reach. */
+    client->enabled = true;
+    client->connected = false;
     mqtt_client_release(client);
     esp_mqtt_client_config_t config = {0};
     config.broker.address.hostname = client->host;
@@ -165,11 +207,18 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     client->handle = esp_mqtt_client_init(&config);
     if (!client->handle) {
         ESP_LOGE(TAG, "Failed to init MQTT client");
+        mqtt_client_schedule_reconnect("init");
         return ESP_FAIL;
     }
     esp_mqtt_client_register_event(client->handle, MQTT_EVENT_ANY, mqtt_event_handler, client);
     esp_err_t err = esp_mqtt_client_start(client->handle);
+    if (err != ESP_OK) {
+        mqtt_client_release(client);
+        mqtt_client_schedule_reconnect("start");
+        return err;
+    }
     if (err == ESP_OK) {
+        mqtt_client_clear_reconnect();
         client->enabled = true;
         if (g_state) {
             app_state_take_lock();
@@ -186,6 +235,7 @@ esp_err_t mqtt_client_stop(mqtt_client_t *client)
 {
     if (!client) return ESP_OK;
     mqtt_client_release(client);
+    mqtt_client_clear_reconnect();
     client->enabled = false;
     client->connected = false;
     if (g_state) {
@@ -334,7 +384,12 @@ void mqtt_client_publish_status(mqtt_client_t *client)
 
 void mqtt_client_publish_jk_bms(mqtt_client_t *client)
 {
-    if (!client || !g_state || !g_state->jk_bms.bms.online) return;
+    /* Do not suppress all JK publishes when offline/stale: state topics
+     * below are retained and always published, so Grafana sees the
+     * transition to offline / OFF. Sensor topics are only published
+     * when fresh (< 15 s); stale/offline publishes retain the last
+     * sensor values (state topics override them). */
+    if (!client || !g_state) return;
     const char *prefix = client->jk_topic_base[0] ? client->jk_topic_base : "jk-bms";
     char topic[128];
 
@@ -343,36 +398,42 @@ void mqtt_client_publish_jk_bms(mqtt_client_t *client)
     bms = g_state->jk_bms.bms;
     app_state_give_lock();
 
-    /* status: "online" (retained, as observed) */
+    uint64_t now_ms = app_now_ms();
+    bool jk_fresh = bms.online && bms.last_update_ms && now_ms >= bms.last_update_ms &&
+                    (now_ms - bms.last_update_ms) < 15000;
+
+    /* status: "online"/"offline" (retained, as observed) */
     snprintf(topic, sizeof(topic), "%s/status", prefix);
-    bool jk_fresh = bms.online && bms.last_update_ms && app_now_ms() >= bms.last_update_ms &&
-                    (app_now_ms() - bms.last_update_ms) < 15000;
     mqtt_publish_text(topic, jk_fresh ? "online" : "offline", 1);
 
     /* binary_sensor / switch states (retained) */
     const char *on = "ON";
     const char *off = "OFF";
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_charging/state", prefix);
-    mqtt_publish_text(topic, bms.charge_mosfet ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.charge_mosfet ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_discharging/state", prefix);
-    mqtt_publish_text(topic, bms.discharge_mosfet ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.discharge_mosfet ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_balancing/state", prefix);
-    mqtt_publish_text(topic, bms.balancing_action ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.balancing_action ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_online_status/state", prefix);
     mqtt_publish_text(topic, jk_fresh ? on : off, 1);
+    snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_jk_fresh/state", prefix);
+    mqtt_publish_text(topic, jk_fresh ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/binary_sensor/jk-bms_heating/state", prefix);
-    mqtt_publish_text(topic, bms.temp_sensors[0] > 0.0f ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.temp_sensors[0] > 0.0f ? on : off, 1);
 
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_charging/state", prefix);
-    mqtt_publish_text(topic, bms.charge_enabled ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.charge_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_discharging/state", prefix);
-    mqtt_publish_text(topic, bms.discharge_enabled ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.discharge_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_balancer/state", prefix);
-    mqtt_publish_text(topic, bms.balancer_enabled ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.balancer_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_emergency/state", prefix);
-    mqtt_publish_text(topic, bms.emergency_enabled ? on : off, 1);
+    mqtt_publish_text(topic, jk_fresh && bms.emergency_enabled ? on : off, 1);
     snprintf(topic, sizeof(topic), "%s/switch/jk-bms_heating/state", prefix);
     mqtt_publish_text(topic, off, 1);
+
+    if (!jk_fresh) return;
 
     /* sensors */
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_state_of_charge/state", prefix);
@@ -587,6 +648,18 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
 
 void mqtt_client_service(void)
 {
+    /* Explicit reconnect: consume the backoff scheduled by a DISCONNECTED
+     * event or a failed start, but only when enabled, not paused (OTA /
+     * polling pause halts UART via polling_pause()), and not connected.
+     * If start() fails, it re-schedules with the next backoff step. */
+    if (s_mqtt && s_mqtt->enabled && s_mqtt->host[0] && !s_mqtt->connected
+        && s_reconnect_pending && s_next_retry_ms && app_now_ms() >= s_next_retry_ms
+        && !polling_is_paused()) {
+        int attempt = s_reconnect_attempts;
+        s_reconnect_pending = false;
+        ESP_LOGI(TAG, "MQTT reconnect attempt %d", attempt);
+        mqtt_client_start(s_mqtt);
+    }
     uint8_t reg = 0;
     uint32_t value = 0;
     portENTER_CRITICAL(&s_jk_mux);

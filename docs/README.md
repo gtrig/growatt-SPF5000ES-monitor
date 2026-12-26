@@ -18,11 +18,17 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.5` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.6` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.5 (P1-2) locks `g_state` in httpd handlers and
+  [ota.md](ota.md). v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff
+  (5 s -> 10 s -> 30 s, consumed by `mqtt_client_service()`, respecting
+  `mqtt_enabled` and deferring during `polling_is_paused()`/OTA) and
+  retained offline JK state: `mqtt_client_publish_jk_bms()` publishes
+  `online`/`offline`, `online_status` and `jk_fresh` (`ON`/`OFF`) and
+  switch states even when the BMS is offline/stale (> 15 s). See
+  [mqtt.md](mqtt.md) and [configuration.md](configuration.md). v1.1.5 (P1-2) locks `g_state` in httpd handlers and
   snapshots it in `settings_save_*()` under `app_state_lock()`, and
   protects `s_write_pending`/`done`/`async` with a single `s_write_mutex`.
   v1.1.4 (P1-1) adds header-scan / TX-echo discard
@@ -104,7 +110,10 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   [web-ui.md](web-ui.md).
 - MQTT: publishes `growatt/status` + `growatt/metrics` (replicating legacy
   octal-ip payload) and JK-BMS HA-style state topics under configurable
-  `growatt` / `jk-bms` prefixes. See [mqtt.md](mqtt.md).
+  `growatt` / `jk-bms` prefixes. v1.1.6 (P1-3) adds explicit reconnect/backoff
+  (5 s -> 10 s -> 30 s) and retained offline JK state (`online`/`offline`,
+  `jk_fresh` `ON`/`OFF`) when the BMS is offline/stale (> 15 s). See
+  [mqtt.md](mqtt.md).
 - Persistence: `settings_load()` in `app_state_init()`, saved on
   polling/MQTT/Wi-Fi/JK-BMS/PIN changes. See [persistence.md](persistence.md).
 - Device PIN: GET stays open. Until a PIN is set, mutations return 401.

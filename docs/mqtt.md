@@ -128,20 +128,30 @@ The HTTP Controls page uses `/controls.json`, which returns holding 0-112.
 
 ## JK-BMS topics (HA-style, retained)
 
-Published from `mqtt_client_publish_jk_bms()` on every poll cycle
-when the BMS is online. Online means the last BLE update is newer than
-15 seconds (inverter-side threshold; the display treats JK data as
-stale after 60 s — see `display/main/logic.h` `JK_FRESH_MS`).
+Published from `mqtt_client_publish_jk_bms()` on every poll cycle,
+not only when the BMS is online. Online means the last BLE update is
+newer than 15 seconds (inverter-side threshold; the display treats JK
+data as stale after 60 s — see `display/main/logic.h` `JK_FRESH_MS`).
+Since P1-3 (v1.1.6), when the BMS is offline or stale (> 15 s) the
+firmware publishes retained state topics instead of suppressing all
+JK publishes: `<jk>/status` (`online`/`offline`),
+`binary_sensor/jk-bms_online_status/state` and
+`binary_sensor/jk-bms_jk_fresh/state` (`ON`/`OFF`), and the
+charging/discharging/balancing and switch states (`OFF`). Sensor,
+number, and the legacy `<jk>/jk_bms` JSON are only published when
+fresh (< 15 s), so retained sensor values hold their last fresh value
+while state topics transition to offline/OFF.
 Prefix is the configurable `jk_bms_topic`
 (default `jk-bms`):
 
 | Topic | Payload | Retained |
 |---|---|---|
-| `<jk>/status` | `online` | yes |
+| `<jk>/status` | `online`/`offline` (retained; `offline` when BMS is stale > 15 s) | yes |
 | `<jk>/binary_sensor/jk-bms_charging/state` | `ON`/`OFF` | yes |
 | `<jk>/binary_sensor/jk-bms_discharging/state` | `ON`/`OFF` | yes |
 | `<jk>/binary_sensor/jk-bms_balancing/state` | `ON`/`OFF` | yes |
-| `<jk>/binary_sensor/jk-bms_online_status/state` | `ON` | yes |
+| `<jk>/binary_sensor/jk-bms_online_status/state` | `ON`/`OFF` (retained; `OFF` when stale > 15 s) | yes |
+| `<jk>/binary_sensor/jk-bms_jk_fresh/state` | `ON`/`OFF` (retained; `OFF` when stale > 15 s) | yes |
 | `<jk>/binary_sensor/jk-bms_heating/state` | `ON`/`OFF` | yes |
 | `<jk>/switch/jk-bms_charging/state`, `discharging`, `balancer`, `emergency`, `heating` | `ON`/`OFF` | yes |
 | `<jk>/sensor/jk-bms_state_of_charge/state` | `%.0f` | yes |
@@ -218,3 +228,15 @@ When `use_tls` is on, the client verifies the broker with the ESP certificate bu
 `GET /mqtt_status` returns `use_tls` so the settings checkbox can be restored.
 Auto-start on boot if persisted `mqtt_enabled` (see
 [architecture.md](architecture.md) and [persistence.md](persistence.md)).
+
+**P1-3 (v1.1.6) explicit reconnect/backoff:** the inverter does not rely
+solely on upstream auto-reconnect. `MQTT_EVENT_DISCONNECTED` and
+`MQTT_EVENT_ERROR`, plus `esp_mqtt_client_init()`/`esp_mqtt_client_start()`
+failures, schedule a restart with 5 s -> 10 s -> 30 s backoff, consumed by
+`mqtt_client_service()` (called from the polling task). The event handler
+only sets flags; `mqtt_client_start()` releases the old client before
+creating a new one. Success, `mqtt_client_stop()`, and
+`mqtt_client_init()` clear the backoff. Restart respects `mqtt_enabled`
+(client `enabled`) and defers during `polling_is_paused()` (OTA /
+`polling_pause()`). Attempts are logged (`MQTT reconnect scheduled
+attempt=...` / `MQTT reconnect attempt ...`).
