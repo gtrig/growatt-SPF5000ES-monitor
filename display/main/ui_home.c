@@ -197,6 +197,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(solar, 1);
         lv_obj_set_height(solar, LV_PCT(100));
         lv_obj_set_flex_flow(solar, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(solar, 4, 0);
         lv_obj_add_flag(solar, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(solar, "SOLAR TODAY", &lv_font_montserrat_12, COL_MUTED);
         home_state.today[index] = label(solar, "-", &lv_font_montserrat_20, COL_PV);
@@ -210,6 +211,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(load_col, 1);
         lv_obj_set_height(load_col, LV_PCT(100));
         lv_obj_set_flex_flow(load_col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(load_col, 4, 0);
         lv_obj_add_flag(load_col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(load_col, "LOAD TODAY", &lv_font_montserrat_12, COL_MUTED);
         home_state.load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
@@ -223,6 +225,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(batt, 1);
         lv_obj_set_height(batt, LV_PCT(100));
         lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(batt, 4, 0);
         lv_obj_add_flag(batt, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(batt, "BATTERY", &lv_font_montserrat_12, COL_MUTED);
         home_state.batt_pwr[index] = label(batt, "-", &lv_font_montserrat_20, COL_BATT);
@@ -246,6 +249,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(avg, 1);
         lv_obj_set_height(avg, LV_PCT(100));
         lv_obj_set_flex_flow(avg, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(avg, 4, 0);
         lv_obj_add_flag(avg, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(avg, "AVG CELL", &lv_font_montserrat_12, COL_MUTED);
         home_state.avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
@@ -259,6 +263,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(delta, 1);
         lv_obj_set_height(delta, LV_PCT(100));
         lv_obj_set_flex_flow(delta, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(delta, 4, 0);
         lv_obj_add_flag(delta, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(delta, "CELL DIFF", &lv_font_montserrat_12, COL_MUTED);
         home_state.delta[index] = label(delta, "-", &lv_font_montserrat_20, COL_BATT);
@@ -272,6 +277,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(minmax, 1);
         lv_obj_set_height(minmax, LV_PCT(100));
         lv_obj_set_flex_flow(minmax, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(minmax, 4, 0);
         lv_obj_add_flag(minmax, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(minmax, "MIN / MAX", &lv_font_montserrat_12, COL_MUTED);
         home_state.minmax[index] = label(minmax, "-", &lv_font_montserrat_14, COL_BATT);
@@ -279,12 +285,20 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_label_set_long_mode(home_state.minmax[index], LV_LABEL_LONG_WRAP);
         lv_obj_add_flag(home_state.minmax[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         /* Detail row: grid input, inverter output/heat, energy total. */
+        /* v1.0.8: reserve an explicit height for the detail row instead of
+         * relying on equal flex-grow. extra/health (two-line rows) and detail
+         * (caption + value + sub-label, three lines) must not share the same
+         * grow share: equal growth squeezed detail so its sub-labels overflowed
+         * past the row into info/more and were clipped at the card bottom.
+         * 80 px covers caption (15) + value (22) + sub (16) + 2*pad_row (4).
+         * extra/health keep flex-grow 1 to absorb the remaining free space. */
         lv_obj_t *detail = lv_obj_create(card);
         make_non_clickable(detail);
         style_screen(detail);
         lv_obj_set_style_bg_opa(detail, LV_OPA_TRANSP, 0);
         lv_obj_set_width(detail, LV_PCT(100));
-        lv_obj_set_flex_grow(detail, 1);
+        lv_obj_set_height(detail, 80);
+        lv_obj_set_style_min_height(detail, 72, 0);
         lv_obj_set_flex_flow(detail, LV_FLEX_FLOW_ROW);
         lv_obj_add_flag(detail, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         lv_obj_set_style_pad_column(detail, 8, 0);
@@ -295,6 +309,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(grid_col, 1);
         lv_obj_set_height(grid_col, LV_PCT(100));
         lv_obj_set_flex_flow(grid_col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(grid_col, 4, 0);
         lv_obj_add_flag(grid_col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(grid_col, "GRID", &lv_font_montserrat_12, COL_MUTED);
         home_state.grid_w[index] = label(grid_col, "-", &lv_font_montserrat_20, COL_GRID);
@@ -312,6 +327,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(inv_col, 1);
         lv_obj_set_height(inv_col, LV_PCT(100));
         lv_obj_set_flex_flow(inv_col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(inv_col, 4, 0);
         lv_obj_add_flag(inv_col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(inv_col, "INVERTER", &lv_font_montserrat_12, COL_MUTED);
         home_state.inv_out[index] = label(inv_col, "-", &lv_font_montserrat_20, COL_TEXT);
@@ -329,6 +345,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(energy_col, 1);
         lv_obj_set_height(energy_col, LV_PCT(100));
         lv_obj_set_flex_flow(energy_col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(energy_col, 4, 0);
         lv_obj_add_flag(energy_col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(energy_col, "ENERGY TOTAL", &lv_font_montserrat_12, COL_MUTED);
         home_state.energy_total[index] = label(energy_col, "-", &lv_font_montserrat_20, COL_PV);
@@ -340,20 +357,26 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_label_set_long_mode(home_state.energy_sub[index], LV_LABEL_LONG_WRAP);
         lv_obj_add_flag(home_state.energy_sub[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         /* v1.0.7: flow story and bottom status line removed from view 1 only
-         * (green text lines) to free space. Data rows (extra/health/detail)
-         * flex-grow to absorb it; info/more are retained as single-line CLIP
-         * rows. Views 2/3 keep their flow/note behaviour. */
+         * (green text lines) to free space. v1.0.8: extra/health keep
+         * flex-grow to absorb the freed space, the detail row reserves an
+         * explicit height for its sub-labels, and info/more are fixed-height
+         * single-line CLIP rows so flex layout cannot squeeze them against
+         * the card bottom. Views 2/3 keep their flow/note behaviour. */
         home_state.info[index] = label(card, "", &lv_font_montserrat_16, COL_TEXT);
         lv_obj_set_width(home_state.info[index], LV_PCT(100));
+        lv_obj_set_height(home_state.info[index], 20);
+        lv_obj_set_style_min_height(home_state.info[index], 20, 0);
         lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_CLIP);
         lv_obj_add_flag(home_state.info[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         home_state.more[index] = label(card, "", &lv_font_montserrat_16, COL_MUTED);
         lv_obj_set_width(home_state.more[index], LV_PCT(100));
+        lv_obj_set_height(home_state.more[index], 20);
+        lv_obj_set_style_min_height(home_state.more[index], 20, 0);
         lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_CLIP);
         lv_obj_add_flag(home_state.more[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        /* No bottom status line in view 1. The 12 px card pad-bottom is the
-         * internal bottom margin (between the last data row and the card
-         * border); extra/health/detail flex-grow absorb the freed space. */
+        /* No bottom status line in view 1. The 12 px card pad-bottom plus
+         * the fixed 80 px detail row and fixed 20 px info/more rows keep the
+         * last row clear of the card border. */
         return;
     }
     if (view == 2) {
@@ -374,6 +397,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(solar, 1);
         lv_obj_set_height(solar, LV_PCT(100));
         lv_obj_set_flex_flow(solar, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(solar, 4, 0);
         lv_obj_add_flag(solar, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(solar, "SOLAR TODAY", &lv_font_montserrat_12, COL_MUTED);
         home_state.today[index] = label(solar, "-", &lv_font_montserrat_20, COL_PV);
@@ -392,6 +416,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(load_col, 1);
         lv_obj_set_height(load_col, LV_PCT(100));
         lv_obj_set_flex_flow(load_col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(load_col, 4, 0);
         lv_obj_add_flag(load_col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(load_col, "LOAD TODAY", &lv_font_montserrat_12, COL_MUTED);
         home_state.load_today[index] = label(load_col, "-", &lv_font_montserrat_20, COL_TEXT);
@@ -405,6 +430,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(batt, 1);
         lv_obj_set_height(batt, LV_PCT(100));
         lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(batt, 4, 0);
         lv_obj_add_flag(batt, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(batt, "BATTERY", &lv_font_montserrat_12, COL_MUTED);
         home_state.batt_pwr[index] = label(batt, "-", &lv_font_montserrat_20, COL_BATT);
@@ -434,6 +460,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(avg, 1);
         lv_obj_set_height(avg, LV_PCT(100));
         lv_obj_set_flex_flow(avg, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(avg, 4, 0);
         lv_obj_add_flag(avg, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(avg, "AVG CELL", &lv_font_montserrat_12, COL_MUTED);
         home_state.avg_cell[index] = label(avg, "-", &lv_font_montserrat_20, COL_BATT);
@@ -447,6 +474,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(delta, 1);
         lv_obj_set_height(delta, LV_PCT(100));
         lv_obj_set_flex_flow(delta, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(delta, 4, 0);
         lv_obj_add_flag(delta, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         /* "Δ" is not in the Montserrat set (same as the · fix) — use plain ASCII. */
         label(delta, "CELL DIFF", &lv_font_montserrat_12, COL_MUTED);
@@ -461,6 +489,7 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
         lv_obj_set_flex_grow(minmax, 1);
         lv_obj_set_height(minmax, LV_PCT(100));
         lv_obj_set_flex_flow(minmax, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(minmax, 4, 0);
         lv_obj_add_flag(minmax, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         label(minmax, "MIN / MAX", &lv_font_montserrat_12, COL_MUTED);
         /* Smaller font so "3.345 / 3.345 V" fits the narrow column (was clipped). */

@@ -23,11 +23,13 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
   [ota.md](ota.md).
-- Display firmware: `DISPLAY_VERSION` `1.0.7`
+- Display firmware: `DISPLAY_VERSION` `1.0.8`
   (`display/main/ui_common.h`), flashed only from `display/` to
   `ttyACM0`. Home views are 1 (single), 2 (dual), and 3 (grid for three
   or four devices); view 1 lost its flow-story / bottom-status lines in
-  v1.0.7. Post-setup Settings open the `SETUP_MAIN` landing page. The
+  v1.0.7 and in v1.0.8 reserves explicit height for the detail row's
+  sub-labels and the info/more rows so they no longer clip at the card
+  bottom. Post-setup Settings open the `SETUP_MAIN` landing page. The
   display treats Growatt and JK data as stale after 60 s (the inverter's
   JK-BMS `online` flag still uses 15 s). See
   [../display/README.md](../display/README.md).

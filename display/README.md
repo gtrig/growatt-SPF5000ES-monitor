@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.0.7`
+The home header shows the display firmware version as `ESPGrowatt v1.0.8`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.0.7 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.0.8 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -42,10 +42,13 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   BATTERY, the AVG CELL / CELL DIFF / MIN-MAX health strip, and a GRID /
   INVERTER / ENERGY TOTAL detail row, plus `info` (inverter temperature)
   and `more` (output/charge/BMS age) as single-line CLIP rows. The green
-  flow-story and bottom status lines were removed from view 1 in v1.0.7;
-  the extra, health, and detail rows flex-grow to absorb the freed space
-  and the card's 12 px bottom padding is the internal bottom margin.
-  Views 2 and 3 keep their flow/note rows.
+  flow-story and bottom status lines were removed from view 1 in v1.0.7.
+  In v1.0.8 the detail row reserves an explicit 80 px height (min 72) for
+  its caption/value/sub-label content and `info`/`more` are fixed at 20 px,
+  so the GRID/INVERTER/ENERGY TOTAL sub-labels and the info/more rows no
+  longer clip at the card bottom; the extra and health rows flex-grow to
+  absorb the remaining free space and the card's 12 px bottom padding is
+  the internal bottom margin. Views 2 and 3 keep their flow/note rows.
 * Growatt metrics older than 60 seconds (`METRICS_STALE_MS`) are stale and
   JK-BMS data older than 60 seconds (`JK_FRESH_MS`) is stale on the display.
   The inverter's own JK-BMS `online` flag still uses 15 s.

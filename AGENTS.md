@@ -96,17 +96,21 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   idf.py -p /dev/ttyACM0 flash`. Display partitions: `nvs` 0x9000/0x6000,
   `phy_init` 0xf000/0x1000, `factory` 0x10000/6M. No OTA — there is no
   `/ota` on the display.
-- The home header shows the display version as `ESPGrowatt v1.0.7`
+- The home header shows the display version as `ESPGrowatt v1.0.8`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.0.7 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.0.8 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 - Single-device home (view 1, `home_fill_card`/`refresh_home`): SOLAR/LOAD/
   BATTERY metrics, SOLAR TODAY/LOAD TODAY/BATTERY power, AVG CELL/CELL
   DIFF/MIN-MAX, and GRID/INVERTER/ENERGY TOTAL rows, plus info (inverter
   temperature) and more (output/charge/BMS age) as single-line CLIP rows.
-  The green flow-story and bottom status lines were removed in v1.0.7; the
-  extra/health/detail rows flex-grow to absorb the freed space, with the
-  bottom margin internal to the card. Views 2/3 keep their flow/note rows.
+  The green flow-story and bottom status lines were removed in v1.0.7.
+  In v1.0.8 the detail row reserves an explicit 80 px height (min 72) for
+  its three-line content and info/more are fixed at 20 px, so the
+  GRID/INVERTER/ENERGY TOTAL sub-labels and the info/more rows no longer
+  clip at the card bottom; extra/health keep flex-grow to absorb the
+  remaining free space, with the 12 px card bottom padding as the internal
+  bottom margin. Views 2/3 keep their flow/note rows.
 
 ## Versioning
 
