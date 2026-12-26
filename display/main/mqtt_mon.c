@@ -78,18 +78,26 @@ static void release_client(void)
 static void subscribe_all(esp_mqtt_client_handle_t client)
 {
     display_settings_t *cfg = settings_get();
+    int subscribed = 0;
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         if (!cfg->devices[i].enabled) continue;
         char topic[48];
         if (cfg->devices[i].growatt[0]) {
             snprintf(topic, sizeof(topic), "%s/#", cfg->devices[i].growatt);
-            esp_mqtt_client_subscribe(client, topic, 0);
+            int id = esp_mqtt_client_subscribe(client, topic, 0);
+            ESP_LOGI(TAG, "subscribed device %d growatt=%s topic=%s id=%d", i, cfg->devices[i].growatt, topic, id);
+            if (id < 0) ESP_LOGW(TAG, "subscribe failed for %s (id=%d)", topic, id);
+            else subscribed++;
         }
         if (cfg->devices[i].jk[0]) {
             snprintf(topic, sizeof(topic), "%s/#", cfg->devices[i].jk);
-            esp_mqtt_client_subscribe(client, topic, 0);
+            int id = esp_mqtt_client_subscribe(client, topic, 0);
+            ESP_LOGI(TAG, "subscribed device %d jk=%s topic=%s id=%d", i, cfg->devices[i].jk, topic, id);
+            if (id < 0) ESP_LOGW(TAG, "subscribe failed for %s (id=%d)", topic, id);
+            else subscribed++;
         }
     }
+    ESP_LOGI(TAG, "subscribe_all: %d topics subscribed", subscribed);
 }
 
 /* Enqueues a complete MQTT message (topic+payload) without parsing it. */
@@ -122,8 +130,14 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             subscribe_all(event->client);
             break;
         case MQTT_EVENT_DISCONNECTED:
+            /* Clear s_started so mqtt_mon_poll() retries start_client() on
+             * the next 500 ms cycle even if the upstream auto-reconnect
+             * does not recover. Previously s_started stayed true after a
+             * successful start, so poll() never restarted the client and
+             * both devices stayed offline after a single broker drop. */
             s_connected = false;
-            ESP_LOGW(TAG, "MQTT disconnected");
+            s_started = false;
+            ESP_LOGW(TAG, "MQTT disconnected (will retry start)");
             strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
             break;
         case MQTT_EVENT_ERROR: {

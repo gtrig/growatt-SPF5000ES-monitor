@@ -291,7 +291,11 @@ static void model_apply_topic(const char *topic, int topic_len, const char *payl
             temp = s_dev[i];
             model_unlock();
             if (topic_is(rest, "status")) strncpy(temp.mqtt_status, payload_buf, sizeof(temp.mqtt_status) - 1);
-            else if (topic_is(rest, "metrics")) parse_metrics(&temp, payload_buf);
+            else if (topic_is(rest, "metrics")) {
+                parse_metrics(&temp, payload_buf);
+                if (temp.metrics_valid)
+                    ESP_LOGI(TAG, "metrics received for device %d (%s)", i, cfg->devices[i].name);
+            }
             else if (topic_is(rest, "errors")) strncpy(temp.errors, payload_buf, sizeof(temp.errors) - 1);
             else if (topic_is(rest, "holding") || topic_is(rest, "controls")) parse_holding(&temp, payload_buf);
             model_lock();
