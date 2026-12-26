@@ -130,7 +130,11 @@ void inverter_write_service(void)
     if (!s_write_pending || s_write_done) {
         return;
     }
-    vTaskDelay(MIN_COMMAND_GAP_MS / portTICK_PERIOD_MS);
+    /* Wait for the global 900 ms gap since the last Modbus request
+     * (polls or a previous write) instead of an unconditional fixed delay.
+     * modbus_write_holding_register() itself also waits and records the
+     * request, so the next poll waits for this write. */
+    modbus_wait_for_gap(&g_state->modbus);
     modbus_result_t result = modbus_write_holding_register(&g_state->modbus, s_write_addr, s_write_value);
     if (result == MB_OK) {
         app_state_take_lock();

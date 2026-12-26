@@ -24,9 +24,17 @@ typedef struct {
      * "bytes arrived but header/CRC failed". */
     char last_raw_hex[256];
     int last_raw_count;
+    /* Tick count of the most recent Modbus TX attempt. Global gap tracking:
+     * every request path (reads, writes, raw captures) records here and
+     * waits for MIN_COMMAND_GAP_MS since the previous request. */
+    uint32_t last_request_tick;
 } modbus_client_t;
 
 void modbus_client_init(modbus_client_t *client, uint8_t slave_id, uart_port_t port);
+/* Wait for MIN_COMMAND_GAP_MS since the last Modbus request recorded in
+ * the client (no-op if no request has been recorded yet). Callers that send
+ * a request should call this before transmitting. */
+void modbus_wait_for_gap(modbus_client_t *client);
 uint16_t modbus_crc16(const uint8_t *data, size_t len);
 modbus_result_t modbus_read_input_registers(modbus_client_t *client, uint16_t start, uint16_t count, uint16_t *out);
 modbus_result_t modbus_read_holding_registers(modbus_client_t *client, uint16_t start, uint16_t count, uint16_t *out);

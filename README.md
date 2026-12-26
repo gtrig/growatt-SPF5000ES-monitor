@@ -42,10 +42,11 @@ commands.
 
 ## Build
 
-Current inverter version: `ESPGROWATT_VERSION` `1.1.3` in `main/config.h`
+Current inverter version: `ESPGROWATT_VERSION` `1.1.4` in `main/config.h`
 (shown in the web page footers and returned as `ui` by `GET /version`).
 v1.1.3 (P0-5) adds a 15 s task watchdog fed only by a dedicated
 high-priority heartbeat task (never from polling or the httpd task).
+v1.1.4 (P1-1) adds header-scan / TX-echo discard protection to `modbus_write_single_register()`, enforces a global 900 ms `MIN_COMMAND_GAP_MS` gap in the Modbus layer (first read, writes after reads, reads after writes), and marks partial-chunk failures stale in `poll_once()`.
 v1.1.2 (P0-4) enforces `ENABLE_WRITE_TEST`: holding writes via
 `inverter_write_holding*()`, MQTT `command/toggle` / `command/output`, and
 `modbus_write_*()` / `modbus_set_*()` helpers are blocked unless

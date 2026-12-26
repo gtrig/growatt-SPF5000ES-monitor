@@ -34,6 +34,7 @@ void modbus_client_init(modbus_client_t *client, uint8_t slave_id, uart_port_t p
     client->last_error[0] = '\0';
     client->last_raw_hex[0] = '\0';
     client->last_raw_count = 0;
+    client->last_request_tick = 0;
 }
 
 static void append_raw(modbus_client_t *client, uint8_t b)
@@ -98,6 +99,33 @@ static modbus_deadline_t deadline_from_ms(uint32_t ms)
 static bool deadline_expired(modbus_deadline_t deadline)
 {
     return (TickType_t)(xTaskGetTickCount() - deadline.start) >= deadline.timeout_ticks;
+}
+
+/* Global 900 ms gap enforcement: track the last Modbus request tick in the
+ * client (not just in poll_once()) so every request path — reads, writes and
+ * raw captures — waits for MIN_COMMAND_GAP_MS since the previous request.
+ * The wait does not itself record a request; recording happens in the send
+ * paths below, after the UART write attempt. */
+static void modbus_record_request(modbus_client_t *client)
+{
+    if (client) {
+        client->last_request_tick = xTaskGetTickCount();
+    }
+}
+
+void modbus_wait_for_gap(modbus_client_t *client)
+{
+    if (!client || client->last_request_tick == 0) {
+        return;
+    }
+    TickType_t elapsed = xTaskGetTickCount() - client->last_request_tick;
+    TickType_t gap_ticks = pdMS_TO_TICKS(MIN_COMMAND_GAP_MS);
+    if (gap_ticks == 0) {
+        gap_ticks = 1;
+    }
+    if (elapsed < gap_ticks) {
+        vTaskDelay(gap_ticks - elapsed);
+    }
 }
 
 /* Read exactly len bytes into buf, accumulating across partial reads.
@@ -203,10 +231,14 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
     format_hex(request, request_len, client->last_request_hex, sizeof(client->last_request_hex));
     ESP_LOGI(TAG, "TX: %s", client->last_request_hex);
 
+    /* Enforce the global 900 ms gap before the first read and between
+     * requests (including writes that precede this read). */
+    modbus_wait_for_gap(client);
     /* Flush stale bytes before sending */
     uart_flush_input(client->port);
     reset_raw(client);
     int sent = uart_write_bytes(client->port, request, request_len);
+    modbus_record_request(client);
     if (sent != (int)request_len) {
         snprintf(client->last_error, sizeof(client->last_error), "UART write failed: %d", sent);
         return MB_ERR_TX;
@@ -313,6 +345,119 @@ static modbus_result_t check_write_enabled(modbus_client_t *client, const char *
     return MB_OK;
 }
 
+/* Scan byte-by-byte for a write (FC06) response, discarding stray bytes and
+ * TX echo, exactly like the read header scan. The first complete frame
+ * matching slave/function/address/value and CRC is treated as the TX echo
+ * (header[2] is the address high byte, often 0x00 on this hardware, and an
+ * echo frame is identical to a real response) and discarded; the second
+ * matching frame is accepted. Exception replies (function|0x80) are
+ * reported immediately. Returns MB_OK on a validated response, or the
+ * Modbus error for timeout/bad response/bad CRC/exception. */
+static modbus_result_t read_write_response_scan(modbus_client_t *client, uart_port_t port,
+                                                uint16_t address, uint16_t value,
+                                                modbus_deadline_t deadline, uint8_t *response_out)
+{
+    uint8_t header[6];
+    bool echo_seen = false;
+    int idx = 0;
+
+    while (!deadline_expired(deadline)) {
+        uint8_t b;
+        if (uart_read_bytes(port, &b, 1, 100 / portTICK_PERIOD_MS) != 1) {
+            continue;
+        }
+        append_raw(client, b);
+        if (idx == 0) {
+            if (b == client->slave_id) {
+                header[idx++] = b;
+            }
+            /* discard noise byte */
+        } else if (idx == 1) {
+            if (b == 0x06 || b == (0x06 | 0x80)) {
+                header[idx++] = b;
+            } else {
+                idx = 0;
+                ESP_LOGI(TAG, "Discarding noise byte 0x%02x (write response)", b);
+            }
+        } else if (idx == 2) {
+            if (header[1] == (0x06 | 0x80)) {
+                /* Exception reply: slave, function|0x80, exception code. */
+                header[idx++] = b;
+                uint8_t crc_bytes[2];
+                if (read_exact(port, crc_bytes, 2, deadline) == 2) {
+                    return MB_ERR_EXCEPTION;
+                }
+                return MB_ERR_EXCEPTION;
+            } else if (b == (uint8_t)(address >> 8)) {
+                header[idx++] = b;
+            } else {
+                idx = 0;
+                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected address high 0x%02x)",
+                          b, (unsigned)(address >> 8));
+            }
+        } else if (idx == 3) {
+            if (b == (uint8_t)(address & 0xFF)) {
+                header[idx++] = b;
+            } else {
+                idx = 0;
+                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected address low 0x%02x)",
+                          b, (unsigned)(address & 0xFF));
+            }
+        } else if (idx == 4) {
+            if (b == (uint8_t)(value >> 8)) {
+                header[idx++] = b;
+            } else {
+                idx = 0;
+                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected value high 0x%02x)",
+                          b, (unsigned)(value >> 8));
+            }
+        } else if (idx == 5) {
+            if (b != (uint8_t)(value & 0xFF)) {
+                idx = 0;
+                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected value low 0x%02x)",
+                          b, (unsigned)(value & 0xFF));
+                continue;
+            }
+            header[idx++] = b;
+            uint8_t crc_bytes[2];
+            if (read_exact(port, crc_bytes, 2, deadline) != 2) {
+                snprintf(client->last_error, sizeof(client->last_error),
+                         "Write response timeout (raw=%d bytes)", client->last_raw_count);
+                strncpy(client->last_response_hex, client->last_raw_hex,
+                        sizeof(client->last_response_hex) - 1);
+                client->last_response_hex[sizeof(client->last_response_hex) - 1] = '\0';
+                return MB_ERR_TIMEOUT;
+            }
+            uint16_t received_crc = (uint16_t)crc_bytes[0] | ((uint16_t)crc_bytes[1] << 8);
+            if (received_crc != modbus_crc16(header, 6)) {
+                snprintf(client->last_error, sizeof(client->last_error),
+                         "Write CRC mismatch: rx 0x%04x", received_crc);
+                return MB_ERR_BAD_CRC;
+            }
+            /* The 6 header bytes + 2 CRC bytes form an 8-byte frame. The
+             * first such frame is the TX echo; discard it and scan for the
+             * real response, as the read header scan discards echo. */
+            if (!echo_seen) {
+                ESP_LOGI(TAG, "Discarding TX echo frame: %02x %02x %02x %02x %02x %02x",
+                         header[0], header[1], header[2], header[3], header[4], header[5]);
+                echo_seen = true;
+                idx = 0;
+                continue;
+            }
+            memcpy(response_out, header, 6);
+            response_out[6] = crc_bytes[0];
+            response_out[7] = crc_bytes[1];
+            return MB_OK;
+        }
+    }
+    snprintf(client->last_error, sizeof(client->last_error),
+             "Write response timeout (raw=%d bytes)", client->last_raw_count);
+    strncpy(client->last_response_hex, client->last_raw_hex,
+            sizeof(client->last_response_hex) - 1);
+    client->last_response_hex[sizeof(client->last_response_hex) - 1] = '\0';
+    return MB_ERR_TIMEOUT;
+}
+
 modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t address, uint16_t value)
 {
     if (!client) {
@@ -335,8 +480,13 @@ modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t a
     format_hex(request, 8, client->last_request_hex, sizeof(client->last_request_hex));
     ESP_LOGI(TAG, "TX: %s", client->last_request_hex);
 
+    /* Enforce the global 900 ms gap before a write and record this
+     * request so the next read waits for it. */
+    modbus_wait_for_gap(client);
     uart_flush_input(client->port);
+    reset_raw(client);
     int sent = uart_write_bytes(client->port, request, 8);
+    modbus_record_request(client);
     if (sent != 8) {
         snprintf(client->last_error, sizeof(client->last_error), "UART write failed: %d", sent);
         return MB_ERR_TX;
@@ -344,19 +494,12 @@ modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t a
 
     uint8_t response[8];
     modbus_deadline_t deadline = deadline_from_ms(MODBUS_RESPONSE_TIMEOUT_MS);
-    if (read_exact(client->port, response, 8, deadline) != 8) {
-        snprintf(client->last_error, sizeof(client->last_error), "Response timeout");
-        return MB_ERR_TIMEOUT;
-    }
-
-    if (response[0] != client->slave_id || response[1] != 0x06) {
-        snprintf(client->last_error, sizeof(client->last_error), "Bad write response");
-        return MB_ERR_BAD_RESPONSE;
-    }
-    uint16_t received_crc = (uint16_t)response[6] | ((uint16_t)response[7] << 8);
-    if (received_crc != modbus_crc16(response, 6)) {
-        snprintf(client->last_error, sizeof(client->last_error), "CRC mismatch");
-        return MB_ERR_BAD_CRC;
+    /* Header-scan / echo-discard protection, like modbus_transaction():
+     * discard stray bytes and the TX echo (first matching frame), then
+     * validate slave/function/address/value and CRC of the real response. */
+    modbus_result_t result = read_write_response_scan(client, client->port, address, value, deadline, response);
+    if (result != MB_OK) {
+        return result;
     }
 
     format_hex(response, 8, client->last_response_hex, sizeof(client->last_response_hex));
@@ -380,9 +523,13 @@ int modbus_raw_capture_ex(modbus_client_t *client, uint8_t slave_id, uint8_t fun
     format_hex(request, 8, client->last_request_hex, sizeof(client->last_request_hex));
     ESP_LOGI(TAG, "RAW TX: %s", client->last_request_hex);
 
+    /* Raw captures are also Modbus requests: enforce the global gap and
+     * record this request so a subsequent poll/write waits for it. */
+    modbus_wait_for_gap(client);
     uart_flush_input(client->port);
     reset_raw(client);
     uart_write_bytes(client->port, request, 8);
+    modbus_record_request(client);
 
     modbus_deadline_t deadline = deadline_from_ms(capture_ms);
     while (!deadline_expired(deadline)) {
@@ -452,10 +599,12 @@ modbus_result_t modbus_write_multiple_registers(modbus_client_t *client, uint16_
     if (count == 1) {
         return modbus_write_single_register(client, start, values[0]);
     }
-    // Fall back to sequential single writes (0x06) to avoid 0x10 response parsing complexity
+    // Fall back to sequential single writes (0x06) to avoid 0x10 response parsing complexity.
+    // No separate delay here: each modbus_write_single_register() enforces the
+    // global 900 ms MIN_COMMAND_GAP_MS gap itself, so the old 200 ms fallback
+    // (which was weaker than the required gap) is removed.
     modbus_result_t result = MB_OK;
     for (uint16_t i = 0; i < count; i++) {
-        vTaskDelay(200 / portTICK_PERIOD_MS);
         modbus_result_t r = modbus_write_single_register(client, start + i, values[i]);
         if (r != MB_OK) {
             result = r;

@@ -198,19 +198,27 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     }
 }
 
-static void wait_for_gap(uint64_t last_ms)
+/* Mark a poll chunk failure as stale: clear the relevant validity flag,
+ * record the Modbus error, and bump failure_count. Applied to every chunk
+ * (input 45-89, input 90-97, holding 0-44, holding 45-89, holding 90-112),
+ * not just the first chunk. The error text is copied under the lock, then
+ * logged after unlocking so a later request does not overwrite it. */
+static void poll_chunk_failed(bool input_chunk, const char *label)
 {
-    if (last_ms == 0) {
-        return;
+    char error_text[128];
+    app_state_take_lock();
+    if (input_chunk) {
+        g_state->growatt.input_valid = false;
+    } else {
+        g_state->growatt.holding_valid = false;
     }
-    uint64_t now_ms = app_now_ms();
-    if (now_ms < last_ms) {
-        return;
-    }
-    uint64_t elapsed = now_ms - last_ms;
-    if (elapsed < MIN_COMMAND_GAP_MS) {
-        vTaskDelay((MIN_COMMAND_GAP_MS - elapsed) / portTICK_PERIOD_MS);
-    }
+    g_state->growatt.modbus_online = false;
+    g_state->growatt.failure_count++;
+    snprintf(g_state->growatt.last_error, sizeof(g_state->growatt.last_error), "%s", g_state->modbus.last_error);
+    strncpy(error_text, g_state->modbus.last_error, sizeof(error_text) - 1);
+    error_text[sizeof(error_text) - 1] = '\0';
+    app_state_give_lock();
+    app_state_log("%s failed: %s", label, error_text);
 }
 
 void poll_once(void)
@@ -220,15 +228,17 @@ void poll_once(void)
         return;
     }
     uint64_t start_ms = app_now_ms();
-    uint64_t last_request_ms = 0;
 
     /* Input registers 0..97 in 45-word chunks (0-44, 45-89, 90-97).
      * The first chunk is the live-verified set; the extra chunks provide
      * the energy counters (48-63, 64-67, 69-70, 77-78, 81-82, 85-88, 92-95)
-     * used by the growatt/metrics MQTT payload. */
+     * used by the growatt/metrics MQTT payload. The global gap is tracked
+     * in modbus_client_t.last_request_tick by the Modbus layer, so the first
+     * read and every chunk wait via modbus_wait_for_gap() (not a local
+     * last_request_ms). */
     uint16_t input_buf[45];
+    modbus_wait_for_gap(&g_state->modbus);
     modbus_result_t r1 = modbus_read_input_registers(&g_state->modbus, 0, 45, input_buf);
-    last_request_ms = app_now_ms();
     if (r1 == MB_OK) {
         app_state_take_lock();
         memcpy(g_state->growatt.input, input_buf, sizeof(input_buf));
@@ -243,42 +253,34 @@ void poll_once(void)
         app_state_log("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
                       growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
     } else {
-        app_state_take_lock();
-        g_state->growatt.modbus_online = false;
-        g_state->growatt.failure_count++;
-        snprintf(g_state->growatt.last_error, sizeof(g_state->growatt.last_error), "%s", g_state->modbus.last_error);
-        app_state_give_lock();
-        app_state_log("Input poll failed: %s", g_state->modbus.last_error);
+        poll_chunk_failed(true, "Input poll");
     }
 
     /* Second chunk: 45..89 (45 words) */
     uint16_t input_buf2[45];
-    wait_for_gap(last_request_ms);
+    modbus_wait_for_gap(&g_state->modbus);
     if (modbus_read_input_registers(&g_state->modbus, 45, 45, input_buf2) == MB_OK) {
         app_state_take_lock();
         memcpy(&g_state->growatt.input[45], input_buf2, sizeof(input_buf2));
         app_state_give_lock();
     } else {
-        app_state_log("Input chunk 45-89 failed: %s", g_state->modbus.last_error);
+        poll_chunk_failed(true, "Input chunk 45-89");
     }
-    last_request_ms = app_now_ms();
     /* Third chunk: 90..97 (8 words) */
     uint16_t input_buf3[8];
-    wait_for_gap(last_request_ms);
+    modbus_wait_for_gap(&g_state->modbus);
     if (modbus_read_input_registers(&g_state->modbus, 90, 8, input_buf3) == MB_OK) {
         app_state_take_lock();
         memcpy(&g_state->growatt.input[90], input_buf3, sizeof(input_buf3));
         app_state_give_lock();
     } else {
-        app_state_log("Input chunk 90-97 failed: %s", g_state->modbus.last_error);
+        poll_chunk_failed(true, "Input chunk 90-97");
     }
-    last_request_ms = app_now_ms();
 
     /* Holding registers 0..44 */
-    wait_for_gap(last_request_ms);
+    modbus_wait_for_gap(&g_state->modbus);
     uint16_t holding_buf[45];
     modbus_result_t r2 = modbus_read_holding_registers(&g_state->modbus, 0, 45, holding_buf);
-    last_request_ms = app_now_ms();
     if (r2 == MB_OK) {
         app_state_take_lock();
         memcpy(g_state->growatt.holding, holding_buf, sizeof(holding_buf));
@@ -288,18 +290,17 @@ void poll_once(void)
         app_state_log("Holding poll OK: output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
                       holding_buf[1], holding_buf[39], holding_buf[43], holding_buf[30]);
     } else {
-        app_state_log("Holding poll failed: %s", g_state->modbus.last_error);
+        poll_chunk_failed(false, "Holding poll");
     }
 
-    wait_for_gap(last_request_ms);
+    modbus_wait_for_gap(&g_state->modbus);
     uint16_t holding_ext[45];
     bool ext_ok = false;
     if (modbus_read_holding_registers(&g_state->modbus, 45, 45, holding_ext) == MB_OK) {
         app_state_take_lock();
         memcpy(&g_state->growatt.holding[45], holding_ext, sizeof(holding_ext));
         app_state_give_lock();
-        last_request_ms = app_now_ms();
-        wait_for_gap(last_request_ms);
+        modbus_wait_for_gap(&g_state->modbus);
         uint16_t holding_tail[23];
         if (modbus_read_holding_registers(&g_state->modbus, 90, 23, holding_tail) == MB_OK) {
             app_state_take_lock();
@@ -308,10 +309,10 @@ void poll_once(void)
             app_state_give_lock();
             ext_ok = true;
         } else {
-            app_state_log("Holding poll 90-112 failed: %s", g_state->modbus.last_error);
+            poll_chunk_failed(false, "Holding poll 90-112");
         }
     } else {
-        app_state_log("Holding poll 45-89 failed: %s", g_state->modbus.last_error);
+        poll_chunk_failed(false, "Holding poll 45-89");
     }
     if (!ext_ok) {
         app_state_take_lock();

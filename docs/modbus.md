@@ -28,8 +28,24 @@
 `polling_task` runs every `g_state->poll_interval_ms` (persisted, default
 5000 ms, clamped to 2000-60000) and only while `s_polling_enabled`.
 
+Every request waits for the global 900 ms `MIN_COMMAND_GAP_MS` gap via
+`modbus_wait_for_gap()` in `main/growatt_modbus.c`, tracked in
+`modbus_client_t.last_request_tick` on every TX (reads, writes, and raw
+captures). This covers the first read, reads after a write, and writes
+after a read; `poll_once()` no longer keeps a local `last_request_ms`.
+Writes use the same header-scan / TX-echo discard protection as reads:
+`modbus_write_single_register()` scans byte-by-byte, discards stray bytes
+and the first matching TX-echo frame, then validates the real response
+(slave, function, address, value, CRC). `modbus_write_multiple_registers()`
+no longer delays 200 ms between sequential single writes — each single
+write enforces the 900 ms gap itself.
+
 Holding 0-44 stays valid if the later holding reads fail. `holding_ext_valid`
-is true only after holding 45-112 succeeds.
+is true only after holding 45-112 succeeds. On any chunk failure, `poll_once()`
+marks the relevant validity flag (`input_valid` or `holding_valid`) false,
+records `last_error`, and increments `failure_count` — for input 45-89, input
+90-97, holding 0-44, holding 45-89, and holding 90-112, not just the first
+chunk.
 
 The Controls page writes the SPF 5000 ES settings listed below through
 `POST /write?addr=&value=` while polling is enabled. Writes require the

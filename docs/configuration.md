@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.3` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.4` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -76,6 +76,32 @@ a byte when the whole `"%02x "` entry was written, and `format_hex()` guards
 handler's dead `received != expected` check was removed, and `esp_ota_end()`
 failure does not call `esp_ota_abort()` again (the handle is already freed).
 This is an inverter-only fix — it does not touch the display firmware.
+
+## P1-1 Modbus write echo / global gap / partial-chunk staleness (v1.1.4, inverter only)
+
+`modbus_write_single_register()` in `main/growatt_modbus.c` now uses a
+byte-by-byte `read_write_response_scan()` with the same header-scan /
+TX-echo discard protection as reads (`modbus_transaction()`): stray bytes
+are discarded, the first complete matching frame is treated as TX echo
+and discarded, and the second matching frame is validated (slave,
+function, address, value, CRC) before `MB_OK` is returned. Exception
+replies (`0x86`) are reported as `MB_ERR_EXCEPTION`. The global
+`MIN_COMMAND_GAP_MS` (900 ms) gap is enforced by `modbus_wait_for_gap()`
+/ `modbus_record_request()` in the Modbus layer, tracked in
+`modbus_client_t.last_request_tick` on every TX (reads, writes, raw
+captures), so the first read, reads after a write, and writes after a read
+wait for the gap. `poll_once()` in `main/main.c` no longer uses a local
+`last_request_ms` / `wait_for_gap()` — it calls `modbus_wait_for_gap()`
+before each chunk. `inverter_write_service()` in `main/state.c` calls
+`modbus_wait_for_gap()` instead of an unconditional 900 ms delay.
+`modbus_write_multiple_registers()` no longer delays 200 ms between
+sequential single writes; each single write enforces the 900 ms gap itself.
+On any chunk failure in `poll_once()`, `poll_chunk_failed()` clears
+`input_valid`/`holding_valid`, sets `modbus_online` false, records
+`last_error`, and increments `failure_count` (for input 45-89, input 90-97,
+holding 0-44, holding 45-89, and holding 90-112, not just the first chunk).
+This is an inverter-only change — it does not touch the display firmware
+or `DISPLAY_VERSION`.
 
 ## Build / Flash
 

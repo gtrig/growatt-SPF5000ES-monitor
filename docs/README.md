@@ -18,11 +18,17 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.3` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.4` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.3 (P0-5) adds a 15 s task watchdog:
+  [ota.md](ota.md). v1.1.4 (P1-1) adds header-scan / TX-echo discard
+  protection to `modbus_write_single_register()`, a global 900 ms
+  `MIN_COMMAND_GAP_MS` gap tracked in `modbus_client_t.last_request_tick`
+  (first read, writes after reads, reads after writes), and
+  `poll_chunk_failed()` handling so every chunk failure clears
+  `input_valid`/`holding_valid`, records `last_error`, and increments
+  `failure_count`. v1.1.3 (P0-5) adds a 15 s task watchdog:
   `watchdog_init()` in `main/main.c` initializes `esp_task_wdt` with
   idle tasks on both cores subscribed and panic on timeout, fed only
   by a dedicated high-priority `watchdog_heartbeat_task` (priority 11,

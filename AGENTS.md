@@ -271,10 +271,30 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.3`). It is also stamped into all six page footers in
+  (currently `1.1.4`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P1-1 (v1.1.4, inverter only):** `modbus_write_single_register()` in
+  `main/growatt_modbus.c` now uses `read_write_response_scan()` with the
+  same header-scan / TX-echo discard protection as reads — stray bytes
+  are discarded, the first matching frame is treated as TX echo, and the
+  second matching frame is validated (slave, function, address, value,
+  CRC). The global 900 ms `MIN_COMMAND_GAP_MS` gap is tracked in
+  `modbus_client_t.last_request_tick` by `modbus_wait_for_gap()` /
+  `modbus_record_request()` on every TX (reads, writes, raw captures), so
+  the first read, reads after a write, and writes after a read wait for
+  the gap; `poll_once()` in `main/main.c` no longer uses a local
+  `last_request_ms` / `wait_for_gap()`, and `inverter_write_service()` in
+  `main/state.c` calls `modbus_wait_for_gap()` instead of a fixed 900 ms
+  delay. `modbus_write_multiple_registers()` no longer delays 200 ms
+  between sequential writes (each single write enforces the gap itself).
+  On any chunk failure in `poll_once()`, `poll_chunk_failed()` clears
+  `input_valid`/`holding_valid`, sets `modbus_online` false, records
+  `last_error`, and increments `failure_count` (input 45-89, input 90-97,
+  holding 0-44, holding 45-89, holding 90-112 — not just the first chunk).
+  This is an inverter-only change — it does not touch the display firmware
+  or `DISPLAY_VERSION`.
   **P0-5 (v1.1.3, both projects):** task watchdog — `watchdog_init()` /
   `watchdog_heartbeat_task()` in `main/main.c` (and `display/main/main.c`)
   initialize `esp_task_wdt` at 15 s, subscribe idle tasks on both cores,
