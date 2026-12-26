@@ -8,8 +8,12 @@ diagnosing either device.
 - Act as a project manager assigning tasks to subagents. Create subagents
   with expertise appropriate to the task — for example, a UI/UX expert,
   a senior embedded developer expert, a senior ESP-IDF / firmware expert,
-  a senior embedded C expert, a senior MQTT / networking expert, or a
-  senior documentation expert (responsible for keeping `AGENTS.md`,
+  a senior embedded C expert, a senior MQTT / networking expert, a senior
+  Git expert (responsible for managing `git status` / diff, splitting
+  changes into per-feature commits, proposing commit messages, and
+  ensuring only the files belonging to a feature are committed — never
+  `build/`, `sdkconfig`, or unrelated dirty files), or a senior
+  documentation expert (responsible for keeping `AGENTS.md`,
   `display/README.md`, `docs/*.md`, and UI mockups accurate and up to
   date after every change).
 - When receiving a message, delegate it to an expert subagent accordingly
@@ -119,6 +123,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 
 ## Commit policy
 
+- **Delegate git work to the Git expert subagent.** The PM must not run
+  `git commit` directly; the Git expert inspects `git status` / `git diff`,
+  splits dirty changes into per-feature commits, and reports back.
 - **Do not commit automatically.** Do not run `git commit` just because a
   change was made, a build succeeded, or a device was flashed.
 - When a feature is ready — built, verified on hardware (OTA / `ttyACM0`),
