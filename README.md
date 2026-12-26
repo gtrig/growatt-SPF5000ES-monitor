@@ -42,6 +42,13 @@ commands.
 
 ## Build
 
+Current inverter version: `ESPGROWATT_VERSION` `1.1.1` in `main/config.h`
+(shown in the web page footers and returned as `ui` by `GET /version`).
+v1.1.1 (P0-3) bounds-checks `modbus_transaction()` (count 1..48,
+`byte_count == count*2`), fixes `url_decode_inplace()` OOB reads, and
+removes a dead OTA `received != expected` check — inverter only, no
+display changes.
+
 ```bash
 source /home/gtrig/esp/esp-idf/export.sh
 cd /home/gtrig/Projects/Personal/Arduino/ESPGrowatt

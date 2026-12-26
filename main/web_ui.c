@@ -116,7 +116,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.1</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -170,7 +170,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.1</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -291,7 +291,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.1</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -392,7 +392,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.1</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -583,7 +583,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.1</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -656,7 +656,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.0</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.1</span></span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -1227,8 +1227,15 @@ static void url_decode_inplace(char *s)
     char *w = s;
     if (!s) return;
     while (*r) {
-        int hi = hex_digit(r[1]);
-        int lo = hex_digit(r[2]);
+        /* Only read r[1]/r[2] when both exist; a trailing '%' (or one
+         * followed by a single char) must be left untouched, not decoded
+         * from out-of-bounds bytes. */
+        int hi = -1;
+        int lo = -1;
+        if (*r != '\0' && *(r + 1) != '\0' && *(r + 2) != '\0') {
+            hi = hex_digit(r[1]);
+            lo = hex_digit(r[2]);
+        }
         if (*r == '+') {
             *w++ = ' ';
             r++;
@@ -2073,14 +2080,10 @@ static esp_err_t ota_handler(httpd_req_t *req)
             return httpd_resp_send(req, "OTA write failed", 15);
         }
     }
-    if (received != expected) {
-        ESP_LOGE(TAG, "OTA received %u of %u bytes", (uint32_t)received, (uint32_t)expected);
-        esp_ota_abort(handle);
-        polling_resume();
-        httpd_resp_set_type(req, "text/plain");
-        return httpd_resp_send(req, "OTA incomplete", 14);
-    }
-    esp_err_t end_err = esp_ota_end(handle); /* handle freed on success or failure */
+    /* The receive loop exits only when received == expected (or returns
+     * early on timeout / early EOF / length mismatch / write failure),
+     * so a separate received != expected check here would be dead code. */
+    esp_err_t end_err = esp_ota_end(handle); /* handle freed on success or failure, so do not esp_ota_abort() after a failure */
     if (end_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_end failed: %d (%s), received %u", (int)end_err, esp_err_to_name(end_err), (uint32_t)received);
         polling_resume();

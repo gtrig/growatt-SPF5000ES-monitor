@@ -258,10 +258,22 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.0`). It is also stamped into all six page footers in
+  (currently `1.1.1`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+  **P0-3 (v1.1.1, inverter only):** `modbus_transaction()` in
+  `main/growatt_modbus.c` now validates `client`/`out` and `count` (1..48)
+  and checks `byte_count == count*2` (and `<=96`) before reading data into
+  `data[96]`/`full_response[3+96+2]`; `append_raw()` only counts a byte when
+  the whole `"%02x "` entry was written, and `format_hex()` guards
+  `out_size < 4`. `url_decode_inplace()` in `main/web_ui.c` only reads
+  `r[1]`/`r[2]` when both exist (`*r`, `*(r+1)`, and `*(r+2)` non-null), so a
+  trailing `%` is left untouched. The OTA handler's dead
+  `received != expected` check was removed, and `esp_ota_end()` failure
+  does not call `esp_ota_abort()` again (the handle is already freed).
+  This is an inverter-only fix — it does not touch the display firmware
+  or `DISPLAY_VERSION`.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
   (currently `1.1.12`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and

@@ -18,7 +18,7 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.0` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.1` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See

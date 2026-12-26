@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`) |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.1.0", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
+| `/version` | GET | `{"version": ..., "ui": "1.1.1", "partition": ..., "offset": ..., "size": ...}`. Bump `ESPGROWATT_VERSION` in `config.h` and the footer text whenever the firmware or UI changes. The footer shows the version on the right. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -60,3 +60,8 @@ subscribe commands), Wi-Fi config, JK-BMS section, diagnostics.
 `httpd_get_query_int()` / `httpd_get_query_str()` use
 `httpd_req_get_url_query_str()` + `httpd_query_key_value()`.
 `httpd_get_query_string` / `httpd_query_param_*` do not exist in ESP-IDF 5.5.
+`url_decode_inplace()` (v1.1.1, P0-3) only reads the two hex digits when
+both exist — a trailing `%` is left untouched instead of reading past the
+string end. The OTA handler's dead `received != expected` check after the
+receive loop was removed, and `esp_ota_end()` failure does not call
+`esp_ota_abort()` again (the handle is already freed).

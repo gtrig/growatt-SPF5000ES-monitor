@@ -10,6 +10,7 @@ typedef enum {
     MB_ERR_BAD_CRC,
     MB_ERR_EXCEPTION,
     MB_ERR_TX,
+    MB_ERR_INVALID_PARAMS,
 } modbus_result_t;
 
 typedef struct {

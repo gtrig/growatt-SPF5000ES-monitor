@@ -38,9 +38,18 @@ void modbus_client_init(modbus_client_t *client, uint8_t slave_id, uart_port_t p
 
 static void append_raw(modbus_client_t *client, uint8_t b)
 {
-    if (client->last_raw_count < (int)(sizeof(client->last_raw_hex) / 4) - 1) {
-        snprintf(client->last_raw_hex + strlen(client->last_raw_hex),
-                 sizeof(client->last_raw_hex) - strlen(client->last_raw_hex), "%02x ", b);
+    if (!client) {
+        return;
+    }
+    size_t len = strlen(client->last_raw_hex);
+    size_t remaining = sizeof(client->last_raw_hex) - len;
+    /* "%02x " writes 4 chars plus a NUL, so require 5 bytes of room. */
+    if (remaining <= 4) {
+        return;
+    }
+    int written = snprintf(client->last_raw_hex + len, remaining, "%02x ", b);
+    /* Only count the byte if the whole 4-char entry was written. */
+    if (written == 4) {
         client->last_raw_count++;
     }
 }
@@ -53,6 +62,14 @@ static void reset_raw(modbus_client_t *client)
 
 static void format_hex(const uint8_t *data, size_t len, char *out, size_t out_size)
 {
+    /* Each entry is "%02x " (4 chars) plus a NUL, so out_size < 4 cannot
+     * hold even one entry (and out_size == 0 would underflow out_size - 1). */
+    if (!data || !out || out_size < 4) {
+        if (out && out_size > 0) {
+            out[0] = '\0';
+        }
+        return;
+    }
     size_t pos = 0;
     for (size_t i = 0; i < len && pos + 3 < out_size - 1; i++) {
         pos += snprintf(out + pos, 4, "%02x ", data[i]);
@@ -153,6 +170,15 @@ static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *
 static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t function,
                                           uint16_t address, uint16_t count, uint16_t *out)
 {
+    /* data[96] / full_response[3 + 96 + 2] hold at most 48 words (96 bytes).
+     * Reject oversized or inconsistent requests before any data read. */
+    if (!client || !out || count == 0 || count > 48) {
+        if (client) {
+            snprintf(client->last_error, sizeof(client->last_error),
+                     "Invalid transaction: count=%u (max 48)", (unsigned)count);
+        }
+        return MB_ERR_INVALID_PARAMS;
+    }
     uint8_t request[8];
     size_t request_len = 0;
 
@@ -220,6 +246,13 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
         return MB_ERR_BAD_RESPONSE;
     }
     uint8_t byte_count = header[2];
+    /* byte_count must match the requested count (2 bytes/word) and fit
+     * data[96]; otherwise reading it would overflow the fixed buffer. */
+    if (byte_count != (uint8_t)(count * 2) || byte_count > 96) {
+        snprintf(client->last_error, sizeof(client->last_error),
+                  "Bad byte count: %u, expected %u", (unsigned)byte_count, (unsigned)(count * 2));
+        return MB_ERR_BAD_RESPONSE;
+    }
 
     uint8_t data[96];
     uint8_t crc_bytes[2];

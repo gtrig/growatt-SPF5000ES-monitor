@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.0` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.1` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -33,6 +33,18 @@
 - `main/CMakeLists.txt`: `REQUIRES` includes `bt`, `mqtt`, and `mbedtls`.
   Sources include `settings.c`, `jk_bms_ble.c`, `mqtt_client_app.c`,
   `growatt_modbus.c`, `web_ui.c`, `wifi_scan.c`, and `error_log.c`.
+
+## P0-3 safety fixes (v1.1.1, inverter only)
+
+`modbus_transaction()` in `main/growatt_modbus.c` validates `client`/`out`
+and `count` (1..48) and checks `byte_count == count*2` (and `<= 96`) before
+reading into `data[96]`/`full_response[3+96+2]`; `append_raw()` only counts
+a byte when the whole `"%02x "` entry was written, and `format_hex()` guards
+`out_size < 4`. `url_decode_inplace()` in `main/web_ui.c` only reads `r[1]`/
+`r[2]` when both exist, so a trailing `%` is left untouched. The OTA
+handler's dead `received != expected` check was removed, and `esp_ota_end()`
+failure does not call `esp_ota_abort()` again (the handle is already freed).
+This is an inverter-only fix — it does not touch the display firmware.
 
 ## Build / Flash
 
