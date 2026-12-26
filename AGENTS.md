@@ -12,8 +12,14 @@ diagnosing either device.
   Git expert (responsible for managing `git status` / diff, splitting
   changes into per-feature commits, proposing commit messages, and
   ensuring only the files belonging to a feature are committed — never
-  `build/`, `sdkconfig`, or unrelated dirty files), or a senior
-  documentation expert (responsible for keeping `AGENTS.md`,
+  `build/`, `sdkconfig`, or unrelated dirty files), a senior distribution
+  expert (responsible for coordinating updates across all devices —
+  managing the build/flash/OTA deployment queue for `.231`, `.232`, and
+  `ttyACM0`, tracking which changes from multiple agents are pending,
+  verifying each device after a flash/OTA with `GET /version` or
+  `GET /jk_bms` / `GET /status.json`, and preventing concurrent or
+  out-of-order deployments when multiple agents have unmerged work),
+  or a senior documentation expert (responsible for keeping `AGENTS.md`,
   `display/README.md`, `docs/*.md`, and UI mockups accurate and up to
   date after every change).
 - When receiving a message, delegate it to an expert subagent accordingly
