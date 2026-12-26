@@ -39,6 +39,14 @@ typedef struct {
 extern ui_global_state_t g_ui;
 
 typedef struct {
+    lv_obj_t *body; /* Home body container; rebuilt when the home page changes. */
+    lv_obj_t *page_indicator; /* Header label "n / pages", shown when paging is active. */
+    int home_page; /* Current home page index (0-based), reset by clear_ptrs(). */
+    int home_pages; /* Total pages for the current home_count / device count. */
+    bool swipe_suppress_click; /* Set by a left/right swipe (LVGL gesture or
+     * press/release swipe) when paging; consumed by open_device() on the
+     * trailing click and cleared on the next card press, so a swipe whose
+     * release was truncated by the rebuild does not swallow the next tap. */
     lv_obj_t *cards[DISPLAY_MAX_DEVICES];
     int view[DISPLAY_MAX_DEVICES]; /* 1 = single-device, 2 = dual, 3 = grid; set by home_fill_card() */
     lv_obj_t *name[DISPLAY_MAX_DEVICES];
@@ -151,3 +159,6 @@ extern setup_state_t setup_state;
 
 /* Resets every widget pointer and cached value (called before rebuilding a screen). */
 void clear_ptrs(void);
+/* Clears home card/widget pointers only, preserving last_soc and home_page
+ * (used when only the home body is rebuilt for a new home page). */
+void clear_home_widgets(void);

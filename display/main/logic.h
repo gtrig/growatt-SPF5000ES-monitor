@@ -59,6 +59,23 @@ bool battery_is_discharging(const device_live_t *d);
 /* Computes power-flow flags and story from the device snapshot and view state. */
 flow_info_t flows_for(bool has_bms, device_view_state_t st, const device_live_t *d, uint32_t now);
 
+/* Returns the number of home pages for `shown` devices at `count` per page
+ * (ceil(shown / count)); 0 when no devices are shown, 1 when count is invalid
+ * (<=0) or covers all devices. */
+int home_page_count(int shown, int count);
+/* Returns the home layout view for a page with `page_count` cards:
+ * 0 (no cards), 1 = single-device, 2 = dual, 3 = grid. */
+int home_view_for_page(int page_count);
+/* Returns the wrapped home page after applying `delta` from `current` among
+ * `pages` pages (circular pagination: stepping past the last page wraps to
+ * page 0 and stepping before page 0 wraps to the last page). Returns
+ * `current` when `pages <= 1` or `delta == 0`. Pure; caller preserves the
+ * sign of `delta` for animation direction. */
+int home_next_page(int current, int pages, int delta);
+/* Returns the short label for a home_count value, e.g. "1 device", "2 devices",
+ * "4 devices"; "All" for any other value. */
+const char *home_count_label(int count);
+
 /* Returns whether the command targets a JK-BMS device. */
 bool cmd_uses_jk(cmd_id_t cmd);
 /* Returns whether the command is a strong/irreversible action. */

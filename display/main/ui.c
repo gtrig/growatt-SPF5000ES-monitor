@@ -82,6 +82,11 @@ void go_back(lv_event_t *e)
         show_screen(SCR_SETUP);
         return;
     }
+    if (g_ui.setup == SETUP_HOME_COUNT) {
+        g_ui.setup = SETUP_MAIN;
+        show_screen(SCR_SETUP);
+        return;
+    }
     if (g_ui.setup == SETUP_MAIN) {
         g_ui.first_boot = false;
         show_screen(SCR_HOME);
@@ -147,6 +152,10 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
     if (home) {
         g_ui.wifi_pill = label(hdr, "Wi-Fi", &lv_font_montserrat_12, COL_MUTED);
         g_ui.mqtt_pill = label(hdr, "MQTT", &lv_font_montserrat_12, COL_MUTED);
+        /* Page indicator for multi-page home layouts; refresh_home() sets
+         * "n / pages" and hides it when there is a single page. */
+        home_state.page_indicator = label(hdr, "", &lv_font_montserrat_12, COL_MUTED);
+        lv_obj_add_flag(home_state.page_indicator, LV_OBJ_FLAG_HIDDEN);
     }
     if (device) {
         device_state.badge = label(hdr, "OFFLINE", &lv_font_montserrat_12, COL_BAD);
@@ -162,6 +171,12 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
 /* Event handler: select a device card and open its Overview tab. */
 void open_device(lv_event_t *e)
 {
+    /* A swipe that just paged the home screen must not also open a device:
+     * LVGL still sends LV_EVENT_CLICKED on release after a gesture. */
+    if (home_state.swipe_suppress_click) {
+        home_state.swipe_suppress_click = false;
+        return;
+    }
     g_ui.selected = (int)(intptr_t)lv_event_get_user_data(e);
     g_ui.tab = TAB_OVERVIEW;
     g_ui.dialog = false;

@@ -21,6 +21,7 @@ void settings_init(void)
 {
     memset(&s_cfg, 0, sizeof(s_cfg));
     s_cfg.mqtt_port = 1883;
+    s_cfg.home_count = HOME_COUNT_DEFAULT;
     strncpy(s_cfg.devices[0].name, "Inverter 1", sizeof(s_cfg.devices[0].name) - 1);
     strncpy(s_cfg.devices[0].growatt, "growatt", sizeof(s_cfg.devices[0].growatt) - 1);
     strncpy(s_cfg.devices[0].jk, "jk-bms", sizeof(s_cfg.devices[0].jk) - 1);
@@ -37,6 +38,11 @@ void settings_init(void)
     if (nvs_get_i32(h, "mqtt_port", &port) == ESP_OK && port > 0) s_cfg.mqtt_port = port;
     uint8_t tls = 0;
     if (nvs_get_u8(h, "mqtt_tls", &tls) == ESP_OK) s_cfg.mqtt_tls = tls != 0;
+    int32_t home_count = HOME_COUNT_DEFAULT;
+    if (nvs_get_i32(h, "home_count", &home_count) == ESP_OK) {
+        s_cfg.home_count = (home_count == 1 || home_count == 2 || home_count == 4)
+            ? (int)home_count : HOME_COUNT_DEFAULT;
+    }
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         char key[16];
         snprintf(key, sizeof(key), "d%d_name", i);
@@ -73,6 +79,7 @@ void settings_save(void)
     nvs_set_str(h, "mqtt_pass", s_cfg.mqtt_pass);
     nvs_set_i32(h, "mqtt_port", s_cfg.mqtt_port);
     nvs_set_u8(h, "mqtt_tls", s_cfg.mqtt_tls ? 1 : 0);
+    nvs_set_i32(h, "home_count", settings_home_count());
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         char key[16];
         snprintf(key, sizeof(key), "d%d_name", i);
@@ -98,6 +105,24 @@ int settings_enabled_count(void)
         if (s_cfg.devices[i].enabled && s_cfg.devices[i].growatt[0]) n++;
     }
     return n;
+}
+
+/* Returns the normalized home_count (1, 2, or 4; anything else -> default). */
+int settings_home_count(void)
+{
+    if (s_cfg.home_count == 1 || s_cfg.home_count == 2 || s_cfg.home_count == 4)
+        return s_cfg.home_count;
+    return HOME_COUNT_DEFAULT;
+}
+
+/* Sets home_count to a valid value (1, 2, or 4) and persists it to NVS.
+ * Returns false if the value is not one of 1, 2, or 4. */
+bool settings_set_home_count(int count)
+{
+    if (count != 1 && count != 2 && count != 4) return false;
+    s_cfg.home_count = count;
+    settings_save();
+    return true;
 }
 
 /* Validates that enabled devices have names and unique Growatt/JK prefixes. */

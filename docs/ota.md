@@ -20,7 +20,7 @@ HTTP OTA writes only the app image, so a device whose bootloader was not
 reflashed with rollback enabled will not roll back until that bootloader
 is installed.
 
-## Display (v1.0.11)
+## Display (v1.1.3)
 
 The display now has dual `ota_0` / `ota_1` partitions (3 MB each) plus
 `otadata`, in `display/partitions.csv` (kept `nvs` offset 0x9000 — size
@@ -42,7 +42,19 @@ boot is only ~15 KiB — below even a 16 KiB internal stack — so the default
 internal allocation failed with `ESP_ERR_HTTPD_TASK`; it also logs the
 `esp_err_t` from `httpd_start()` and URI registration, so a failure is
 diagnosable from the serial log; MQTT error/disconnect/start failures are
-likewise logged in `mqtt_mon.c`.
+likewise logged in `mqtt_mon.c`. In v1.1.0 the home screen pages enabled
+devices by the `home_count` NVS setting (1, 2, or 4 per page, default 4),
+with left/right swipe paging. In v1.1.1, swipe paging was fixed: the home
+card disables gesture bubbling so LVGL gesture events reach the card, and
+press/release tracking pages only on a dominant-horizontal movement beyond
+40 px, distinguishing a swipe from a tap. In v1.1.2 the swipe direction
+was reversed (left swipe -> next page, right swipe -> previous page) and
+`home_page_step()` animates the rebuilt home body sliding in from +/-160 px
+to x=0 over 300 ms ease-out. In v1.1.3 home paging is circular:
+`home_page_step()` applies `delta` modulo `pages` via `home_next_page()`
+in `logic.c`, wrapping last -> first and first -> last, while preserving
+the swipe animation direction, `swipe_suppress_click`, and the
+"n / pages" indicator.
 
 ## Inspect
 

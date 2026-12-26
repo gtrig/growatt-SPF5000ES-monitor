@@ -119,6 +119,48 @@ static const cmd_def_t cmd_defs[] = {
     { CMD_EMG_OFF, "emergency", "off", "Turn emergency mode off?", true, false },
 };
 
+/* Returns the number of home pages for `shown` devices at `count` per page
+ * (ceil(shown / count)); 0 when no devices are shown, 1 when count is invalid
+ * (<=0) or covers all devices. */
+int home_page_count(int shown, int count)
+{
+    if (shown <= 0) return 0;
+    if (count <= 0) return 1;
+    return (shown + count - 1) / count;
+}
+
+/* Returns the home layout view for a page with `page_count` cards:
+ * 0 (no cards), 1 = single-device, 2 = dual, 3 = grid. */
+int home_view_for_page(int page_count)
+{
+    if (page_count <= 0) return 0;
+    if (page_count == 1) return 1;
+    if (page_count == 2) return 2;
+    return 3;
+}
+
+/* Returns the wrapped home page after applying `delta` from `current` among
+ * `pages` pages (circular pagination). */
+int home_next_page(int current, int pages, int delta)
+{
+    if (pages <= 1 || delta == 0) return current;
+    int next = (current + delta) % pages;
+    if (next < 0) next += pages;
+    return next;
+}
+
+/* Returns the short label for a home_count value, e.g. "1 device", "2 devices",
+ * "4 devices"; "All" for any other value. */
+const char *home_count_label(int count)
+{
+    switch (count) {
+        case 1: return "1 device";
+        case 2: return "2 devices";
+        case 4: return "4 devices";
+        default: return "All";
+    }
+}
+
 /* Looks up a command definition by id in the cmd_defs table. */
 static const cmd_def_t *cmd_def(cmd_id_t cmd)
 {

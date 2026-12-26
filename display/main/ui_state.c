@@ -47,14 +47,29 @@ void clear_ptrs(void)
 
     setup_state.list = setup_state.kb_ta = NULL;
 
+    home_state.body = NULL;
+    home_state.page_indicator = NULL;
+    home_state.home_page = 0;
+    home_state.home_pages = 0;
+    home_state.swipe_suppress_click = false;
+
+    clear_home_widgets();
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+        home_state.last_soc[i] = 0;
+        home_state.last_soc_valid[i] = false;
+    }
+}
+
+/* Clears home card/widget pointers only, preserving last_soc and home_page
+ * (used when only the home body is rebuilt for a new home page). */
+void clear_home_widgets(void)
+{
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         home_state.cards[i] = NULL;
         home_state.view[i] = 0;
         home_state.name[i] = home_state.badge[i] = home_state.pv[i] = home_state.load[i] = home_state.soc[i] = home_state.note[i] = NULL;
         home_state.batt_icon[i] = home_state.batt_fill[i] = home_state.batt_nub[i] = NULL;
         home_state.batt_fill_max[i] = 0;
-        home_state.last_soc[i] = 0;
-        home_state.last_soc_valid[i] = false;
         home_state.pv_sub[i] = home_state.load_sub[i] = home_state.soc_sub[i] = home_state.info[i] = home_state.more[i] = NULL;
         home_state.today[i] = home_state.load_today[i] = home_state.batt_pwr[i] = NULL;
         home_state.flow[i] = home_state.avg_cell[i] = home_state.delta[i] = home_state.minmax[i] = NULL;

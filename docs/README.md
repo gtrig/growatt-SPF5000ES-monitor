@@ -16,22 +16,36 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [configuration.md](configuration.md) | `config.h`, `sdkconfig.defaults`, partitions, build/flash |
 | [../display/README.md](../display/README.md) | Waveshare 800×480 MQTT monitor, setup, and flash |
 
-## Current status (2026-12-26, uncommitted display changes included, display v1.0.11)
+## Current status (2026-12-26, uncommitted display changes included, display v1.1.3)
 
 - Inverter firmware: `ESPGROWATT_VERSION` `1.1.0` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
   [ota.md](ota.md).
-- Display firmware: `DISPLAY_VERSION` `1.0.11`
+- Display firmware: `DISPLAY_VERSION` `1.1.3`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
   Home views are 1 (single), 2 (dual), and 3 (grid for three
-  or four devices); view 1 lost its flow-story / bottom-status lines in
-  v1.0.7 and in v1.0.8 reserves explicit height for the detail row's
-  sub-labels and the info/more rows so they no longer clip at the card
-  bottom. Post-setup Settings open the `SETUP_MAIN` landing page, which
-  shows the assigned STA IP (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>`
+  or four devices) selected by the number of cards on the current page;
+  in v1.1.0 the `home_count` setting (1, 2, or 4, default 4) slices
+  enabled devices into `ceil(configured / count)` pages, with left/right
+  swipe paging and a header "n / pages" indicator. In v1.1.1 the card
+  disables gesture bubbling and press/release tracking pages only on a
+  dominant-horizontal movement beyond 40 px, distinguishing a swipe from
+  a tap. In v1.1.2 the swipe direction was reversed (left swipe -> next
+  page, right swipe -> previous page) and `home_page_step()` animates
+  the rebuilt home body sliding in from +/-160 px to x=0 over 300 ms
+  ease-out. In v1.1.3 home paging is circular: `home_page_step()` applies
+  `delta` modulo `pages` via `home_next_page()` in `logic.c`, wrapping
+  last -> first and first -> last, while preserving the swipe animation
+  direction, `swipe_suppress_click`, and the "n / pages" indicator.
+  View 1 lost its
+  flow-story / bottom-status lines in v1.0.7 and in v1.0.8 reserves
+  explicit height for the detail row's sub-labels and the info/more rows
+  so they no longer clip at the card bottom. Post-setup Settings open the
+  `SETUP_MAIN` landing page, which shows the home display count and the
+  assigned STA IP (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>`
   (plain ASCII hyphen; the em dash U+2014 is not in the Montserrat 14
   glyph range) when connected, `No IP` when not. The display treats Growatt and JK
   data as stale after 60 s (the inverter's JK-BMS `online` flag still

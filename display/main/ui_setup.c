@@ -208,6 +208,16 @@ void save_broker(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Event handler: choose a home display count (1, 2, or 4) and save it. */
+void set_home_count(lv_event_t *e)
+{
+    int count = (int)(intptr_t)lv_event_get_user_data(e);
+    if (settings_set_home_count(count)) {
+        g_ui.setup = SETUP_MAIN;
+        show_screen(SCR_SETUP);
+    }
+}
+
 /* Event handler: toggle TLS for the MQTT broker. */
 void toggle_tls(lv_event_t *e)
 {
@@ -366,6 +376,16 @@ void build_settings_main(void)
     lv_obj_set_height(broker_btn, 44);
     lv_obj_add_event_cb(broker_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
 
+    /* Home display summary. */
+    label(body, "Home display", &lv_font_montserrat_16, COL_TEXT);
+    char home_line[64];
+    snprintf(home_line, sizeof(home_line), "Show %s per page", home_count_label(settings_home_count()));
+    label(body, home_line, &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_t *home_btn = button(body, "Change home display", COL_CARD, COL_TEXT);
+    lv_obj_set_width(home_btn, LV_PCT(100));
+    lv_obj_set_height(home_btn, 44);
+    lv_obj_add_event_cb(home_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_HOME_COUNT);
+
     /* Devices summary. */
     label(body, "Devices", &lv_font_montserrat_16, COL_TEXT);
     int named = 0;
@@ -397,7 +417,7 @@ void build_setup(void)
     lv_obj_set_style_pad_row(body, 8, 0);
     display_settings_t *cfg = settings_get();
 
-    if (g_ui.setup != SETUP_EDIT) {
+    if (g_ui.setup == SETUP_WIFI || g_ui.setup == SETUP_MQTT || g_ui.setup == SETUP_DEVICES) {
         lv_obj_t *steps = lv_obj_create(body);
         style_screen(steps);
         lv_obj_set_style_bg_opa(steps, LV_OPA_TRANSP, 0);
@@ -511,6 +531,23 @@ void build_setup(void)
         lv_obj_t *done = button(actions, "Done", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(done, 140, 44);
         lv_obj_add_event_cb(done, go_home, LV_EVENT_CLICKED, NULL);
+    } else if (g_ui.setup == SETUP_HOME_COUNT) {
+        label(body, "Devices per page", &lv_font_montserrat_16, COL_TEXT);
+        label(body, "If more devices are configured than this, swipe left/right on the home screen to page through them.", &lv_font_montserrat_14, COL_MUTED);
+        int counts[] = {1, 2, 4};
+        for (int k = 0; k < 3; k++) {
+            char line[64];
+            snprintf(line, sizeof(line), "%s %s", home_count_label(counts[k]),
+                     counts[k] == settings_home_count() ? "(current)" : "");
+            lv_obj_t *btn = button(body, line, counts[k] == settings_home_count() ? COL_CARD2 : COL_CARD, COL_TEXT);
+            lv_obj_set_width(btn, LV_PCT(100));
+            lv_obj_set_height(btn, 44);
+            lv_obj_add_event_cb(btn, set_home_count, LV_EVENT_CLICKED, (void *)(intptr_t)counts[k]);
+        }
+        lv_obj_t *actions = action_row(body);
+        lv_obj_t *back = button(actions, "Back", COL_CARD, COL_TEXT);
+        lv_obj_set_size(back, 120, 44);
+        lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MAIN);
     } else {
         lv_obj_t *grid = lv_obj_create(body);
         style_screen(grid);

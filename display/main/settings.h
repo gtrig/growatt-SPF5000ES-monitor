@@ -9,6 +9,12 @@
 #define DISPLAY_PREFIX_LEN 32
 #define DISPLAY_PIN_LEN 32
 
+/* Home display count: how many devices to show per home page (1, 2, or 4).
+ * The default shows all devices (4), preserving pre-1.1.0 layouts. */
+#define HOME_COUNT_DEFAULT 4
+#define HOME_COUNT_MIN 1
+#define HOME_COUNT_MAX 4
+
 typedef struct {
     char name[DISPLAY_NAME_LEN];
     char growatt[DISPLAY_PREFIX_LEN];
@@ -25,6 +31,8 @@ typedef struct {
     char mqtt_user[32];
     char mqtt_pass[64];
     bool mqtt_tls;
+    /* Number of devices to show on one home page: 1, 2, or 4. */
+    int home_count;
     display_device_cfg_t devices[DISPLAY_MAX_DEVICES];
 } display_settings_t;
 
@@ -36,5 +44,10 @@ display_settings_t *settings_get(void);
 void settings_save(void);
 /* Counts enabled devices with a Growatt prefix. */
 int settings_enabled_count(void);
+/* Returns the normalized home_count (1, 2, or 4; anything else -> default). */
+int settings_home_count(void);
+/* Sets home_count to a valid value (1, 2, or 4) and persists it to NVS.
+ * Returns false if the value is not one of 1, 2, or 4. */
+bool settings_set_home_count(int count);
 /* Validates that enabled devices have names and unique Growatt/JK prefixes. */
 bool settings_prefixes_unique(const display_settings_t *cfg, char *err, size_t err_len);

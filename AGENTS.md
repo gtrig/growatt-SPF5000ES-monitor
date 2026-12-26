@@ -90,7 +90,8 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 - Waveshare 800×480 LCD + GT911 touch, LVGL. Boot: settings, model,
   LCD/LVGL, Wi-Fi STA, MQTT monitor.
 - NVS namespace `lcdmon`: `wifi_ssid`, `wifi_pass`,
-  `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_pass`/`mqtt_tls`, `dN_*` (up to
+  `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_pass`/`mqtt_tls`, `home_count`
+  (1, 2, or 4 devices per home page; default 4), `dN_*` (up to
   4 device slots: name, Growatt prefix, JK-BMS prefix, PIN, enabled).
   Enabled Growatt prefixes and JK prefixes must be unique.
 - Subscribes to `<growatt>/#` and `<jk>/#` per enabled device; Growatt
@@ -110,10 +111,58 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `ota_1` 0x310000/0x300000 (3 MB each, total ≤ 8 MB; ~1.6 MB firmware
   fits). Do not flash the root build to `ttyACM0` and do not OTA the
   display from a different project.
-- The home header shows the display version as `ESPGrowatt v1.0.11`
+- The home header shows the display version as `ESPGrowatt v1.1.3`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.0.11 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.3 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- In v1.1.0, the home screen pages enabled devices by `home_count`
+  (1, 2, or 4, default 4): `home_page_count()`/`home_view_for_page()` in
+  `logic.c` compute `ceil(configured / count)` pages, and the view per
+  page is 1 (single), 2 (dual), or 3 (grid) from the number of cards on
+  that page. `SETUP_MAIN` shows "Show <n> per page" and opens
+  `SETUP_HOME_COUNT` to change it; swiping left/right on a home card
+  moves between pages, tracking `home_state.home_page` (reset in
+  `clear_ptrs()`), with a header page indicator "n / pages" and the swipe
+  suppressing the trailing card click. The last partial page uses the view
+  for its card count, preserving the v1.0.8/v1.0.10 view-1 height fixes.
+- In v1.1.1, swipe paging was fixed (`home_card()` in `ui_home.c`): LVGL
+  gesture events were bubbling to the screen root because the card
+  (and its children) default to `gesture_bubble=1`, so `home_gesture()`
+  never received `LV_EVENT_GESTURE_LEFT`/`RIGHT` and the trailing click
+  opened a device instead. The card now disables gesture bubbling so the
+  gesture reaches the card itself, and `home_press()`/`home_release()`
+  track the press point and page only on a dominant-horizontal release
+  movement beyond 40 px (above the 10 px scroll limit, below LVGL's
+  50 px gesture threshold, which also resets on slow drags). A swipe
+  sets `swipe_suppress_click` (consumed by `open_device()`) and the next
+  card press clears a stale flag, so a truncated release does not swallow
+  the next tap. `home_page_step()` clamped into 0..`pages`-1 (superseded
+  by the circular wrap in v1.1.3) and rebuilt via
+  `rebuild_home_body()`/`refresh_home()` for both gesture and manual
+  release paths.
+- In v1.1.2, the swipe direction was reversed (`home_gesture()` and
+  `home_release()` in `ui_home.c`): swipe LEFT (negative `dx` /
+  `LV_EVENT_GESTURE_LEFT`) now goes to the next page, swipe RIGHT
+  (positive `dx` / `LV_EVENT_GESTURE_RIGHT`) to the previous page —
+  the previous mapping (right → next) was reported as "in reverse".
+  `home_page_step()` now also animates the newly rebuilt home body:
+  `animate_home_page()` slides it in from `+/-160 px` (`home_page_anim_exec`
+  on `lv_obj_set_x`, 300 ms, `lv_anim_path_ease_out`, `early_apply`)
+  to `x=0`, so a page change is visible instead of an instant rebuild.
+  The animation is non-blocking and does not alter the `swipe_suppress_click`
+  lifecycle or the v1.0.8/v1.1.0/v1.1.1 height fixes.
+- In v1.1.3, home paging became circular: `home_page_step()` in `ui_home.c`
+  no longer clamps into 0..`pages`-1 but applies `delta` modulo `pages`
+  via the pure `home_next_page()` helper in `logic.c`, so swiping past the
+  last page wraps to page 0 and swiping past the first page wraps to the
+  last page. `animate_home_page()` keeps using the raw swipe delta (not
+  the wrapped page difference), so a wrap still slides in from the side
+  the finger swiped away from (+160 px for next, -160 px for previous).
+  The `swipe_suppress_click` lifecycle, the header "n / pages" indicator,
+  and the v1.0.8/v1.1.0/v1.1.1/v1.1.2 height fixes are preserved.
+  `rebuild_home_body()` still safety-clamps a stale `home_page` after a
+  settings/device change. Unit tests cover the wrap in
+  `display/tests/logic_test.c` (`home_next_page` cases).
 - In v1.0.11, `display/main/ota_http.c` increased the httpd task stack from
   16384 to 32768 (matching `main/web_ui.c`) and logs the `esp_err_t` from
   `httpd_start()`/URI registration; `display/main/mqtt_mon.c` logs

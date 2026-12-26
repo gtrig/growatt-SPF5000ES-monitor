@@ -258,7 +258,7 @@ const ui = {
   setup:'wifi', firstBoot:false, wifiSsid:'Home-Solar', wifiIp:'192.168.8.50', wifiPass:'', mqttHost:'192.168.8.200', mqttPort:'1883',
   mqttUser:'', mqttPass:'', mqttTls:false, editId:null, draft:null,
   kb:null, kbShift:false, kbSym:false, dialog:null, toast:'', formError:'',
-  lastCmd:'None', holdDelete:false
+  lastCmd:'None', holdDelete:false, homeCount:4, homePage:0
 };
 
 function $(id){return document.getElementById(id)}
@@ -292,7 +292,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.0.11</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.1.3</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
@@ -336,8 +336,20 @@ function entryScreen(){
 function homeScreen(){
   const list = enabledDevices();
   if(!list.length) return emptyScreen();
-  return `<section class="screen">${headerHome()}<div class="body"><div class="grid4">${
-    list.map(d=>`<button class="cardbtn ${d.state==='fault'?'fault':d.state==='stale'?'stale':d.state==='offline'?'offline':''}" data-open="${d.id}">
+  /* v1.1.3: home_count pages the devices circularly; swipe left moves
+   * home_page forward and swipe right moves it back (40 px
+   * dominant-horizontal press/release movement; a tap opens the device).
+   * Swiping past the last page wraps to page 0 and past the first wraps
+   * to the last page. The firmware animates the new page sliding in from
+   * +/-160 px over 300 ms; this mockup renders the settled page. */
+   * The view (single/dual/grid) follows the number of cards on the page. */
+  const count = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
+  const pages = Math.max(1, Math.ceil(list.length / count));
+  ui.homePage = pages > 1 ? (((ui.homePage || 0) % pages) + pages) % pages : 0;
+  const pageList = list.slice(ui.homePage * count, ui.homePage * count + count);
+  const pageIndicator = pages > 1 ? `<div class="pill">${ui.homePage + 1} / ${pages}</div>` : '';
+  return `<section class="screen">${headerHome()}${pageIndicator}<div class="body"><div class="grid4">${
+    pageList.map(d=>`<button class="cardbtn ${d.state==='fault'?'fault':d.state==='stale'?'stale':d.state==='offline'?'offline':''}" data-open="${d.id}">
       <div class="top"><div class="name">${d.name}</div><span class="badge ${badgeClass(d.state)}">${stateLabel(d.state)}</span></div>
       <div class="metrics3">
         <div><div class="k">Solar</div><div class="v">${watts(d.pvW)}<small> W</small></div></div>
@@ -559,16 +571,28 @@ function dialogHtml(){
 }
 
 function mainBody(){
-  /* SETUP_MAIN landing page (v1.0.11): shows the assigned STA IP when connected, using a plain hyphen separator. */
+  /* SETUP_MAIN landing page (v1.1.0): shows the assigned STA IP (plain hyphen)
+   * and the home display count (1, 2, or 4 devices per page). */
   const ssid = ui.wifiSsid || 'Home-Solar';
   const ip = ui.wifiIp || '192.168.8.50';
+  const homeCount = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
   return `<div class="setup">
     <div class="field"><label>Wi-Fi</label><div class="fakein">${ssid} - ${ip}</div></div>
     <button class="btn" data-setup="wifi">Change Wi-Fi</button>
     <div class="field"><label>MQTT Broker</label><div class="fakein">${ui.mqttHost || '192.168.8.200'}:${ui.mqttPort || '1883'}${ui.mqttTls ? '  TLS' : ''}</div></div>
     <button class="btn" data-setup="mqtt">Change broker</button>
+    <div class="field"><label>Home display</label><div class="fakein">Show ${homeCount} device${homeCount === 1 ? '' : 's'} per page</div></div>
+    <button class="btn" data-setup="home-count">Change home display</button>
     <div class="field"><label>Devices</label><div class="fakein">${enabledDevices().length} of 4 devices configured</div></div>
     <button class="btn" data-setup="devices">Manage devices</button>
+  </div>`;
+}
+
+function homeCountBody(){
+  return `<div class="setup">
+    <div class="field"><label>Devices per page</label><div class="fakein">Swipe left/right on home if more devices are configured than this.</div></div>
+    ${[1, 2, 4].map(n=>`<button class="btn ${ui.homeCount === n ? 'primary' : ''}" data-home-count="${n}">Show ${n} device${n === 1 ? '' : 's'}${ui.homeCount === n ? ' (current)' : ''}</button>`).join('')}
+    <div class="actions"><button class="btn" data-setup="main">Back</button></div>
   </div>`;
 }
 
@@ -577,6 +601,7 @@ function setupScreen(){
   const title = ui.setup==='edit' ? 'Edit device' : 'Settings';
   let body = '';
   if(ui.setup==='main') body = mainBody();
+  else if(ui.setup==='home-count') body = homeCountBody();
   else if(ui.setup==='wifi') body = wifiBody();
   else if(ui.setup==='mqtt') body = mqttBody();
   else if(ui.setup==='devices') body = devicesBody();
@@ -708,6 +733,7 @@ document.addEventListener('click', (ev)=>{
     if(!ui.wifiSsid){ ui.formError='Choose a network first.'; render(); return; }
     ui.formError=''; ui.setup='mqtt'; ui.kb=null; render(); return;
   }
+  if(t.dataset.homeCount){ ui.homeCount=Number(t.dataset.homeCount); ui.homePage=0; ui.setup='main'; ui.kb=null; render(); return; }
   if(t.dataset.setup){ ui.setup=t.dataset.setup; ui.kb=null; ui.formError=''; ui.holdDelete=false; render(); return; }
   if(t.dataset.ssid){ ui.wifiSsid=t.dataset.ssid; ui.kb='wifiPass'; render(); return; }
   if(t.dataset.tls){ ui.mqttTls=!ui.mqttTls; render(); return; }

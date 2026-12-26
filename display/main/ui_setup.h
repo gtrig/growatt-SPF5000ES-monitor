@@ -50,6 +50,8 @@ void save_device(lv_event_t *e);
 void delete_device(lv_event_t *e);
 /* Creates a labelled field button in the setup list. */
 lv_obj_t *field_btn(lv_obj_t *parent, const char *caption, const char *value, field_id_t field);
+/* Event handler: choose a home display count (1, 2, or 4) and save it. */
+void set_home_count(lv_event_t *e);
 /* Builds the setup screen for the current setup_id (Wi-Fi/MQTT/devices/edit). */
 void build_setup(void);
 /* Builds the post-setup Settings landing page: current Wi-Fi, broker, and devices summary. */

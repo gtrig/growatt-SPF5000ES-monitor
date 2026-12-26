@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.0.11`
+The home header shows the display firmware version as `ESPGrowatt v1.1.3`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.0.11 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.3 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -32,13 +32,35 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
 * Shows an all-devices overview, then a device dashboard with Overview,
   Inverter, Battery, and Controls. The overview uses a full-page layout
   for one device, two tall columns for two devices, and a filled grid for
-  three or four devices.
+  three or four devices. In v1.1.0 the home screen pages enabled devices
+  by the `home_count` setting (1, 2, or 4 per page, default 4): `home_page_count()`
+  in `logic.c` computes `ceil(configured / count)` pages, and the view
+  per page is selected from the number of cards on that page (1 → view 1,
+  2 → view 2, ≥3 → view 3). Swiping left/right on a home card pages
+  through the remaining devices (with a header "n / pages" indicator),
+  and the last partial page uses the view for its card count. In v1.1.1
+  the card disables LVGL gesture bubbling (so gesture events reach the
+  card) and tracks press/release: a dominant-horizontal movement beyond
+  40 px pages, while a tap opens the device, with `swipe_suppress_click`
+  suppressing the trailing click after a swipe. In v1.1.2 the swipe
+  direction was reversed: a swipe LEFT (negative `dx` / `LV_EVENT_GESTURE_LEFT`)
+  now goes to the next page and a swipe RIGHT to the previous page, and
+  `home_page_step()` animates the newly rebuilt home body sliding in from
+  +/-160 px to x=0 over 300 ms (ease-out) instead of an instant rebuild.
+  In v1.1.3 home paging is circular: `home_page_step()` applies `delta`
+  modulo `pages` via the pure `home_next_page()` helper in `logic.c`, so
+  swiping past the last page wraps to page 0 and swiping past the first
+  page wraps to the last page. The animation uses the raw swipe delta
+  (not the wrapped page difference), preserving slide direction on wraps.
+  The `swipe_suppress_click` lifecycle, the "n / pages" indicator, and the
+  v1.0.8/v1.1.0/v1.1.1/v1.1.2 height fixes are preserved.
 * Overview uses the same solar / grid / inverter / load / battery power-flow
   map as the web dashboard. The battery node, home battery power, and the
   Battery tab use green for charging and red for discharging.
-* Home views are selected by the number of enabled devices: one uses view 1
-  (full-page single card), two use view 2 (two tall columns), and three or
-  four use view 3 (filled grid). View 1 shows SOLAR TODAY / LOAD TODAY /
+* Home views are selected by the number of cards on the current page (the
+  `home_count` setting slices enabled devices into pages): one card uses
+  view 1 (full-page single card), two use view 2 (two tall columns), and
+  three or four use view 3 (filled grid). View 1 shows SOLAR TODAY / LOAD TODAY /
   BATTERY, the AVG CELL / CELL DIFF / MIN-MAX health strip, and a GRID /
   INVERTER / ENERGY TOTAL detail row, plus `info` (inverter temperature)
   and `more` (output/charge/BMS age) as single-line CLIP rows. The green
@@ -58,6 +80,10 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   priority. The Battery tab switches JK-BMS charge, discharge, and
   emergency mode.
 * Wi-Fi, broker, devices, and PINs are stored in NVS namespace `lcdmon`
+* The `SETUP_MAIN` Settings landing page shows the current home display
+  count ("Show <n> per page") alongside the assigned STA IP, and opens
+  `SETUP_HOME_COUNT` to change `home_count` (1, 2, or 4) — saved
+  immediately to NVS `lcdmon`.
 * The `SETUP_MAIN` Settings landing page shows the assigned STA IP
   (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>` when connected (plain ASCII
   hyphen; the em dash U+2014 is not in the Montserrat 14 glyph range), and
@@ -120,8 +146,9 @@ the PIN configured on that inverter.
 |---|---|
 | `wifi_ssid`, `wifi_pass` | Station credentials |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_tls` | Shared broker |
+| `home_count` | Devices per home page: 1, 2, or 4 (default 4) |
 | `dN_name`, `dN_g`, `dN_jk`, `dN_pin`, `dN_en` | Device slot `N` from 0 to 3 |
 
-Defaults before the first save: MQTT port 1883, TLS off, and one enabled
-device named `Inverter 1` with prefixes `growatt` and `jk-bms`. The
-inverter recovery-AP broker is not baked in.
+Defaults before the first save: MQTT port 1883, TLS off, `home_count` 4,
+and one enabled device named `Inverter 1` with prefixes `growatt` and
+`jk-bms`. The inverter recovery-AP broker is not baked in.

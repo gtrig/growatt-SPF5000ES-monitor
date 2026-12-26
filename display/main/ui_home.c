@@ -26,6 +26,59 @@ static void make_non_clickable(lv_obj_t *obj)
     lv_obj_set_clickable(obj, false);
 }
 
+/* Horizontal movement (px) that distinguishes a swipe from a tap on release.
+ * LVGL's gesture_min_distance default is 50 px and a slow drag resets its
+ * gesture_sum (velocity < 3 px/step), so a 40 px dominant-horizontal drag
+ * is the manual release threshold: well above the 10 px scroll_limit that
+ * makes a press "moved", and below the LVGL gesture threshold. */
+#define SWIPE_THRESHOLD_PX 40
+
+static bool s_press_active;
+static int s_press_x;
+static int s_press_y;
+
+/* Forward declarations for the press/release swipe tracking. */
+static void home_press(lv_event_t *e);
+static void home_release(lv_event_t *e);
+static void home_press_lost(lv_event_t *e);
+static bool home_page_step(int delta);
+
+/* Page-transition animation: the newly built home body slides in from the
+ * side the finger swiped away from and settles at x=0. Short (300 ms,
+ * ease-out) so a following swipe is never blocked. */
+#define HOME_PAGE_ANIM_DURATION_MS 300
+#define HOME_PAGE_ANIM_OFFSET_PX 160
+
+static lv_anim_t s_home_page_anim;
+
+/* lv_anim exec callback: animates the home body's x offset. */
+static void home_page_anim_exec(void *obj, int32_t value)
+{
+    lv_obj_set_x((lv_obj_t *)obj, value);
+}
+
+/* Slides the current home body in from +/-HOME_PAGE_ANIM_OFFSET_PX to 0
+ * after a page change. delta > 0 (next page) enters from the right;
+ * delta < 0 (previous page) enters from the left. The caller passes the
+ * raw swipe delta, not the wrapped page difference, so a last->first
+ * wrap still slides in from the right (and first->last from the left).
+ * early_apply applies the start offset immediately and removes any prior
+ * x-animation on the body, so a rapid second swipe never leaves a stale
+ * anim on a deleted body. */
+static void animate_home_page(int delta)
+{
+    if (delta == 0 || !home_state.body) return;
+    lv_anim_init(&s_home_page_anim);
+    lv_anim_set_var(&s_home_page_anim, home_state.body);
+    lv_anim_set_exec_cb(&s_home_page_anim, home_page_anim_exec);
+    lv_anim_set_values(&s_home_page_anim,
+        delta > 0 ? HOME_PAGE_ANIM_OFFSET_PX : -HOME_PAGE_ANIM_OFFSET_PX, 0);
+    lv_anim_set_duration(&s_home_page_anim, HOME_PAGE_ANIM_DURATION_MS);
+    lv_anim_set_path_cb(&s_home_page_anim, lv_anim_path_ease_out);
+    lv_anim_set_early_apply(&s_home_page_anim, true);
+    (void)lv_anim_start(&s_home_page_anim);
+}
+
 /* Counts enabled devices with a Growatt prefix (shown on the home screen). */
 int home_device_count(const display_settings_t *cfg)
 {
@@ -47,7 +100,22 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad)
     lv_obj_set_style_shadow_width(card, 0, 0);
     lv_obj_set_style_pad_all(card, pad, 0);
     lv_obj_set_style_pad_row(card, 8, 0);
+    /* LVGL climbs gesture_bubble ancestors before dispatching a gesture, and
+     * children (and the card itself, as a child of the body) default to
+     * gesture_bubble=1. Without disabling it, the gesture event was sent to
+     * the screen root, never reaching this card's gesture handlers. Disable
+     * it on the card so a gesture targets the card itself; children still
+     * bubble to the card. */
+    lv_obj_set_gesture_bubble(card, false);
     lv_obj_add_event_cb(card, open_device, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_add_event_cb(card, home_gesture, LV_EVENT_GESTURE_LEFT, NULL);
+    lv_obj_add_event_cb(card, home_gesture, LV_EVENT_GESTURE_RIGHT, NULL);
+    /* Manual press/release tracking: LVGL gesture is unreliable here
+     * (50 px threshold + velocity reset), so record the press point and
+     * page on a dominant-horizontal release movement. */
+    lv_obj_add_event_cb(card, home_press, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(card, home_release, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(card, home_press_lost, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     home_state.cards[index] = card;
@@ -527,18 +595,33 @@ void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
     lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
 }
 
-/* Builds the home screen: header plus 1/2/4 device cards, or a no-devices placeholder. */
-void build_home(void)
+/* Rebuilds the home body only (header preserved), showing home_state.home_page.
+ * Preserves last_soc across rebuilds (clear_home_widgets, not clear_ptrs). */
+void rebuild_home_body(void)
 {
-    make_header(g_ui.root, "", true, false);
+    if (home_state.body) {
+        lv_obj_delete(home_state.body);
+        home_state.body = NULL;
+    }
+    clear_home_widgets();
+
+    display_settings_t *cfg = settings_get();
+    int shown = home_device_count(cfg);
+    int count = settings_home_count();
+    home_state.home_pages = home_page_count(shown, count);
+    /* Safety clamp for a stale home_page after a settings/device change;
+     * swipe navigation itself wraps via home_page_step(). */
+    if (home_state.home_page < 0) home_state.home_page = 0;
+    if (home_state.home_pages > 0 && home_state.home_page >= home_state.home_pages)
+        home_state.home_page = home_state.home_pages - 1;
+
     lv_obj_t *body = lv_obj_create(g_ui.root);
+    home_state.body = body;
     style_screen(body);
     lv_obj_set_size(body, SCREEN_W, BODY_H);
     lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_pad_all(body, 10, 0);
 
-    display_settings_t *cfg = settings_get();
-    int shown = home_device_count(cfg);
     if (!shown) {
         lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -552,7 +635,19 @@ void build_home(void)
         return;
     }
 
-    int view = shown == 1 ? 1 : shown == 2 ? 2 : 3;
+    /* Collect enabled device slots in config order, then slice by page. */
+    int enabled_idx[DISPLAY_MAX_DEVICES];
+    int enabled_n = 0;
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+        if (cfg->devices[i].enabled && cfg->devices[i].growatt[0])
+            enabled_idx[enabled_n++] = i;
+    }
+    int page_start = home_state.home_page * count;
+    int page_count = home_page_count(shown, count) == 0 ? 0 :
+        (home_state.home_page + 1) * count <= shown ? count : shown - page_start;
+    if (page_count < 0) page_count = 0;
+    if (page_start >= shown) page_count = 0;
+    int view = home_view_for_page(page_count);
     if (view == 1) {
         lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
     } else {
@@ -565,14 +660,14 @@ void build_home(void)
     }
 
     int slot = 0;
-    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
-        if (!cfg->devices[i].enabled || !cfg->devices[i].growatt[0]) continue;
+    for (int k = page_start; k < page_start + page_count && k < enabled_n; k++) {
+        int i = enabled_idx[k];
         lv_obj_t *card = home_card(body, i, view == 1 ? 16 : 12);
         if (view == 1) {
             lv_obj_set_size(card, LV_PCT(100), LV_PCT(100));
         } else if (view == 2) {
             lv_obj_set_grid_cell(card, LV_GRID_ALIGN_STRETCH, slot, 1, LV_GRID_ALIGN_STRETCH, 0, 2);
-        } else if (shown == 3 && slot == 2) {
+        } else if (page_count == 3 && slot == 2) {
             lv_obj_set_grid_cell(card, LV_GRID_ALIGN_STRETCH, 0, 2, LV_GRID_ALIGN_STRETCH, 1, 1);
         } else {
             lv_obj_set_grid_cell(card, LV_GRID_ALIGN_STRETCH, slot % 2, 1, LV_GRID_ALIGN_STRETCH, slot / 2, 1);
@@ -580,6 +675,102 @@ void build_home(void)
         home_fill_card(card, i, cfg->devices[i].name, view);
         slot++;
     }
+}
+
+/* Builds the home screen: header plus the current home page. */
+void build_home(void)
+{
+    make_header(g_ui.root, "", true, false);
+    home_state.home_page = 0;
+    rebuild_home_body();
+}
+
+/* Shared page-step: apply delta modulo pages (circular pagination),
+ * rebuild the home body, refresh, and suppress the trailing click.
+ * Stepping past the last page wraps to page 0 and stepping before
+ * page 0 wraps to the last page. delta > 0 goes to the next page,
+ * delta < 0 to the previous page. Returns true when a page actually
+ * changed. After the rebuild, the new body is animated in from the
+ * swipe side using the raw delta (see animate_home_page()), so a wrap
+ * keeps its direction. */
+static bool home_page_step(int delta)
+{
+    if (g_ui.screen != SCR_HOME || delta == 0) return false;
+    display_settings_t *cfg = settings_get();
+    int shown = home_device_count(cfg);
+    int pages = home_page_count(shown, settings_home_count());
+    if (pages <= 1) return false;
+    int next = home_next_page(home_state.home_page, pages, delta);
+    if (next == home_state.home_page) return false;
+    home_state.home_page = next;
+    home_state.swipe_suppress_click = true;
+    rebuild_home_body();
+    refresh_home();
+    animate_home_page(delta);
+    return true;
+}
+
+/* Event handler: swipe gesture on a home card -> next/previous page, reversed
+ * in v1.1.2: LEFT (finger moves left) -> next page, RIGHT -> previous page.
+ * In v1.1.3 home_page_step() wraps circularly, so swiping past the last
+ * (or first) page moves to the first (or last) page. Kept as a fast-path
+ * fallback; LVGL gesture fires during PRESSING when the accumulated
+ * movement exceeds 50 px. home_release() dedupes via
+ * swipe_suppress_click, so a gesture and a manual release never double-page. */
+void home_gesture(lv_event_t *e)
+{
+    int code = lv_event_get_code(e);
+    if (code == LV_EVENT_GESTURE_LEFT) (void)home_page_step(+1);
+    else if (code == LV_EVENT_GESTURE_RIGHT) (void)home_page_step(-1);
+}
+
+/* Records the press point and clears any stale suppression from a previous
+ * swipe. A stale flag would otherwise block the first tap after a swipe
+ * whose LVGL release (and therefore LV_EVENT_CLICKED) was truncated by the
+ * rebuild that the gesture handler performed. */
+static void home_press_lost(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    /* Finger left the card before release: no swipe is in progress. The
+     * next PRESS clears stale suppression, so a tap after a lost press is
+     * not swallowed by an old swipe flag. */
+    s_press_active = false;
+}
+
+static void home_press(lv_event_t *e)
+{
+    if (g_ui.screen != SCR_HOME) return;
+    lv_indev_t *indev = lv_event_get_indev(e);
+    if (!indev) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    s_press_x = point.x;
+    s_press_y = point.y;
+    s_press_active = true;
+    home_state.swipe_suppress_click = false;
+}
+
+/* On release, page only on a dominant-horizontal movement beyond
+ * SWIPE_THRESHOLD_PX, reversed in v1.1.2: a leftward swipe (dx < 0) goes
+ * to the next page, a rightward swipe (dx > 0) to the previous page.
+ * In v1.1.3 home_page_step() wraps circularly at the ends. A genuine tap
+ * (small movement) leaves swipe_suppress_click clear, so the subsequent
+ * LV_EVENT_CLICKED opens the device. If a gesture already paged during
+ * this press, the flag is set and release does not page again. */
+static void home_release(lv_event_t *e)
+{
+    if (!s_press_active) return;
+    s_press_active = false;
+    if (g_ui.screen != SCR_HOME) return;
+    if (home_state.swipe_suppress_click) return;
+    lv_indev_t *indev = lv_event_get_indev(e);
+    if (!indev) return;
+    lv_point_t point;
+    lv_indev_get_point(indev, &point);
+    int dx = point.x - s_press_x;
+    int dy = point.y - s_press_y;
+    if (abs(dx) <= SWIPE_THRESHOLD_PX || abs(dx) <= abs(dy)) return;
+    (void)home_page_step(dx < 0 ? +1 : -1);
 }
 
 /* Maps an output_config to a short label (SBU/Solar first/Utility first/SUB). */
@@ -608,6 +799,21 @@ const char *home_short_charge_cfg(int code)
 /* Refreshes header pills and every home card from the live model snapshot. */
 void refresh_home(void)
 {
+    if (home_state.page_indicator) {
+        display_settings_t *cfg = settings_get();
+        int shown = home_device_count(cfg);
+        int pages = home_page_count(shown, settings_home_count());
+        home_state.home_pages = pages;
+        if (pages > 1) {
+            char ind[32];
+            snprintf(ind, sizeof(ind), "%d / %d", home_state.home_page + 1, pages);
+            set_text_if(home_state.page_indicator, ind);
+            lv_obj_remove_flag(home_state.page_indicator, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            set_text_if(home_state.page_indicator, "");
+            lv_obj_add_flag(home_state.page_indicator, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (g_ui.wifi_pill) {
         set_text_if(g_ui.wifi_pill, wifi_app_connected() ? "Wi-Fi" : "Wi-Fi down");
         lv_obj_set_style_text_color(g_ui.wifi_pill, lv_color_hex(wifi_app_connected() ? COL_OK : COL_BAD), 0);

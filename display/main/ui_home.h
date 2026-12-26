@@ -21,6 +21,16 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view);
 /* Builds the home screen: header plus 1/2/4 device cards, or a no-devices placeholder. */
 void build_home(void);
+/* Rebuilds the home body only (header preserved), showing home_state.home_page. */
+void rebuild_home_body(void);
+/* Event handler: swipe gesture on a home card -> next/previous page, reversed
+ * in v1.1.2 (left swipe -> next page, right swipe -> previous page). In
+ * v1.1.3 home_page_step() wraps circularly at the ends (last -> first,
+ * first -> last). The card disables gesture bubbling so the gesture
+ * reaches the card itself, and manual PRESS/RELEASE tracking pages on a
+ * dominant-horizontal movement beyond 40 px, distinguishing swipes from
+ * taps. See home_card(). */
+void home_gesture(lv_event_t *e);
 /* Maps an output_config to a short label (SBU/Solar first/Utility first/SUB). */
 const char *home_short_output_cfg(int code);
 /* Maps a charge_config to a short label (Solar first/Solar+utility/Only solar). */

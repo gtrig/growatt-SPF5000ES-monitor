@@ -197,6 +197,49 @@ static void test_cmd_table(void)
     printf("PASS cmd table\n");
 }
 
+static void test_home_paging(void)
+{
+    /* Page counts: 0 devices -> 0 pages; 1..4 at count 1/2/4. */
+    assert(home_page_count(0, 1) == 0);
+    assert(home_page_count(1, 1) == 1);
+    assert(home_page_count(2, 1) == 2);
+    assert(home_page_count(2, 2) == 1);
+    assert(home_page_count(3, 2) == 2);
+    assert(home_page_count(4, 2) == 2);
+    assert(home_page_count(4, 4) == 1);
+    assert(home_page_count(2, 4) == 1);
+    assert(home_page_count(4, 0) == 1);
+    /* Views: 0/1/2/3+ cards -> 0/1/2/3. */
+    assert(home_view_for_page(0) == 0);
+    assert(home_view_for_page(1) == 1);
+    assert(home_view_for_page(2) == 2);
+    assert(home_view_for_page(3) == 3);
+    assert(home_view_for_page(4) == 3);
+    /* Labels. */
+    assert(strcmp(home_count_label(1), "1 device") == 0);
+    assert(strcmp(home_count_label(2), "2 devices") == 0);
+    assert(strcmp(home_count_label(4), "4 devices") == 0);
+    assert(strcmp(home_count_label(3), "All") == 0);
+    /* Circular wrap (v1.1.3): stepping past the last page wraps to 0 and
+     * stepping before page 0 wraps to the last page. */
+    assert(home_next_page(0, 3, +1) == 1);
+    assert(home_next_page(1, 3, +1) == 2);
+    assert(home_next_page(2, 3, +1) == 0);
+    assert(home_next_page(0, 3, -1) == 2);
+    assert(home_next_page(1, 3, -1) == 0);
+    assert(home_next_page(2, 3, -1) == 1);
+    assert(home_next_page(1, 2, -1) == 0);
+    assert(home_next_page(0, 2, -1) == 1);
+    assert(home_next_page(1, 2, +1) == 0);
+    assert(home_next_page(0, 3, 0) == 0);
+    assert(home_next_page(2, 3, +2) == 1);
+    assert(home_next_page(0, 3, -4) == 2);
+    assert(home_next_page(1, 1, +1) == 1);
+    assert(home_next_page(0, 1, -1) == 0);
+    assert(home_next_page(0, 0, +1) == 0);
+    printf("PASS home paging\n");
+}
+
 int main(void)
 {
     test_battery_thresholds();
@@ -206,6 +249,7 @@ int main(void)
     test_flows_bms_states();
     test_flows_bypass_and_standby();
     test_cmd_table();
+    test_home_paging();
     printf("All logic tests passed\n");
     return 0;
 }
