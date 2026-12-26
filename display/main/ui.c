@@ -43,13 +43,17 @@ void go_home(lv_event_t *e)
     show_screen(SCR_HOME);
 }
 
-/* Event handler: start Wi-Fi setup scan and show the setup screen. */
+/* Event handler: first setup goes to the Wi-Fi wizard (with scan); post-setup opens the Settings landing page (no scan). */
 void go_setup(lv_event_t *e)
 {
     LV_UNUSED(e);
-    g_ui.setup = SETUP_WIFI;
     g_ui.form_error[0] = '\0';
-    wifi_app_scan_start();
+    if (g_ui.first_boot) {
+        g_ui.setup = SETUP_WIFI;
+        wifi_app_scan_start();
+    } else {
+        g_ui.setup = SETUP_MAIN;
+    }
     show_screen(SCR_SETUP);
 }
 
@@ -61,7 +65,7 @@ void go_devices(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
-/* Event handler: back navigation — entry->setup, first-boot Wi-Fi->welcome, edit->devices, else home. */
+/* Event handler: back navigation — entry->setup, first-boot Wi-Fi->welcome, edit->devices, main->home, first-boot previous step, else Settings landing. */
 void go_back(lv_event_t *e)
 {
     LV_UNUSED(e);
@@ -77,6 +81,24 @@ void go_back(lv_event_t *e)
         g_ui.setup = SETUP_DEVICES;
         show_screen(SCR_SETUP);
         return;
+    }
+    if (g_ui.setup == SETUP_MAIN) {
+        g_ui.first_boot = false;
+        show_screen(SCR_HOME);
+        return;
+    }
+    if (g_ui.first_boot && g_ui.screen == SCR_SETUP) {
+        if (g_ui.setup == SETUP_MQTT) {
+            g_ui.setup = SETUP_WIFI;
+            wifi_app_scan_start();
+            show_screen(SCR_SETUP);
+            return;
+        }
+        if (g_ui.setup == SETUP_DEVICES) {
+            g_ui.setup = SETUP_MQTT;
+            show_screen(SCR_SETUP);
+            return;
+        }
     }
     g_ui.first_boot = false;
     show_screen(SCR_HOME);

@@ -26,6 +26,8 @@ void build_entry(void);
 void choose_ssid(lv_event_t *e);
 /* Event handler: join the selected Wi-Fi network with the entered password. */
 void join_wifi(lv_event_t *e);
+/* Event handler: skip Wi-Fi (first setup) or return to the Settings landing page (edit mode). */
+void skip_wifi(lv_event_t *e);
 /* Event handler: navigate between setup pages (Wi-Fi/MQTT/devices). */
 void setup_nav(lv_event_t *e);
 /* Event handler: re-scan for Wi-Fi networks. */
@@ -50,3 +52,5 @@ void delete_device(lv_event_t *e);
 lv_obj_t *field_btn(lv_obj_t *parent, const char *caption, const char *value, field_id_t field);
 /* Builds the setup screen for the current setup_id (Wi-Fi/MQTT/devices/edit). */
 void build_setup(void);
+/* Builds the post-setup Settings landing page: current Wi-Fi, broker, and devices summary. */
+void build_settings_main(void);

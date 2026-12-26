@@ -160,7 +160,16 @@ void join_wifi(lv_event_t *e)
     strncpy(cfg->wifi_pass, g_ui.wifi_pass, sizeof(cfg->wifi_pass) - 1);
     settings_save();
     wifi_app_connect(cfg->wifi_ssid, cfg->wifi_pass);
-    g_ui.setup = SETUP_MQTT;
+    g_ui.setup = g_ui.first_boot ? SETUP_MQTT : SETUP_MAIN;
+    g_ui.form_error[0] = '\0';
+    show_screen(SCR_SETUP);
+}
+
+/* Event handler: skip Wi-Fi in first setup, or return to the Settings landing page in edit mode. */
+void skip_wifi(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    g_ui.setup = g_ui.first_boot ? SETUP_MQTT : SETUP_MAIN;
     g_ui.form_error[0] = '\0';
     show_screen(SCR_SETUP);
 }
@@ -195,7 +204,7 @@ void save_broker(lv_event_t *e)
     }
     settings_save();
     mqtt_mon_apply();
-    g_ui.setup = SETUP_DEVICES;
+    g_ui.setup = g_ui.first_boot ? SETUP_DEVICES : SETUP_MAIN;
     show_screen(SCR_SETUP);
 }
 
@@ -309,9 +318,63 @@ lv_obj_t *field_btn(lv_obj_t *parent, const char *caption, const char *value, fi
     return btn;
 }
 
+/* Builds the post-setup Settings landing page: current Wi-Fi, broker, and devices summary. */
+void build_settings_main(void)
+{
+    make_header(g_ui.root, "Settings", false, false);
+    lv_obj_t *body = lv_obj_create(g_ui.root);
+    style_screen(body);
+    lv_obj_set_size(body, SCREEN_W, BODY_H);
+    lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_pad_all(body, 10, 0);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(body, 10, 0);
+    display_settings_t *cfg = settings_get();
+
+    /* Wi-Fi summary. */
+    label(body, "Wi-Fi", &lv_font_montserrat_16, COL_TEXT);
+    char wifi_line[80];
+    snprintf(wifi_line, sizeof(wifi_line), "%s%s",
+             cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set",
+             wifi_app_connected() ? "  Connected" : "");
+    label(body, wifi_line, &lv_font_montserrat_14, wifi_app_connected() ? COL_OK : COL_MUTED);
+    lv_obj_t *wifi_btn = button(body, "Change Wi-Fi", COL_CARD, COL_TEXT);
+    lv_obj_set_width(wifi_btn, LV_PCT(100));
+    lv_obj_set_height(wifi_btn, 44);
+    lv_obj_add_event_cb(wifi_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_WIFI);
+
+    /* Broker summary. */
+    label(body, "MQTT Broker", &lv_font_montserrat_16, COL_TEXT);
+    char broker_line[80];
+    snprintf(broker_line, sizeof(broker_line), "%s:%d%s",
+             cfg->mqtt_host[0] ? cfg->mqtt_host : "Not set",
+             cfg->mqtt_port, cfg->mqtt_tls ? "  TLS" : "");
+    label(body, broker_line, &lv_font_montserrat_14, mqtt_mon_connected() ? COL_OK : COL_MUTED);
+    lv_obj_t *broker_btn = button(body, "Change broker", COL_CARD, COL_TEXT);
+    lv_obj_set_width(broker_btn, LV_PCT(100));
+    lv_obj_set_height(broker_btn, 44);
+    lv_obj_add_event_cb(broker_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
+
+    /* Devices summary. */
+    label(body, "Devices", &lv_font_montserrat_16, COL_TEXT);
+    int named = 0;
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) if (cfg->devices[i].name[0]) named++;
+    char dev_line[80];
+    snprintf(dev_line, sizeof(dev_line), "%d of %d devices configured", named, DISPLAY_MAX_DEVICES);
+    label(body, dev_line, &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_t *dev_btn = button(body, "Manage devices", COL_CARD, COL_TEXT);
+    lv_obj_set_width(dev_btn, LV_PCT(100));
+    lv_obj_set_height(dev_btn, 44);
+    lv_obj_add_event_cb(dev_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_DEVICES);
+}
+
 /* Builds the setup screen for the current setup_id (Wi-Fi/MQTT/devices/edit). */
 void build_setup(void)
 {
+    if (g_ui.setup == SETUP_MAIN) {
+        build_settings_main();
+        return;
+    }
     const char *title = g_ui.setup == SETUP_EDIT ? "Edit device" : "Settings";
     make_header(g_ui.root, title, false, false);
     lv_obj_t *body = lv_obj_create(g_ui.root);
@@ -369,7 +432,7 @@ void build_setup(void)
         lv_obj_add_event_cb(rescan, rescan_wifi, LV_EVENT_CLICKED, NULL);
         lv_obj_t *skip = button(actions, "Skip for now", COL_CARD, COL_TEXT);
         lv_obj_set_size(skip, 150, 44);
-        lv_obj_add_event_cb(skip, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
+        lv_obj_add_event_cb(skip, skip_wifi, LV_EVENT_CLICKED, NULL);
         lv_obj_t *join = button(actions, "Join network", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(join, 160, 44);
         lv_obj_add_event_cb(join, join_wifi, LV_EVENT_CLICKED, NULL);
@@ -395,7 +458,7 @@ void build_setup(void)
         lv_obj_t *actions = action_row(body);
         lv_obj_t *back = button(actions, "Back", COL_CARD, COL_TEXT);
         lv_obj_set_size(back, 120, 44);
-        lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_WIFI);
+        lv_obj_add_event_cb(back, go_back, LV_EVENT_CLICKED, NULL);
         lv_obj_t *save = button(actions, "Save broker", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(save, 160, 44);
         lv_obj_add_event_cb(save, save_broker, LV_EVENT_CLICKED, NULL);
@@ -433,7 +496,7 @@ void build_setup(void)
         lv_obj_t *actions = action_row(body);
         lv_obj_t *back = button(actions, "Back", COL_CARD, COL_TEXT);
         lv_obj_set_size(back, 120, 44);
-        lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
+        lv_obj_add_event_cb(back, go_back, LV_EVENT_CLICKED, NULL);
         lv_obj_t *done = button(actions, "Done", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(done, 140, 44);
         lv_obj_add_event_cb(done, go_home, LV_EVENT_CLICKED, NULL);
