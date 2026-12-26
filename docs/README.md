@@ -24,13 +24,25 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.8` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.10` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.8 (P1-8) defers MQTT start until Wi-Fi STA has an
-  IP (or AP fallback) and serializes init/start/stop with a mutex, fixing
-  the v1.1.7 `.231` crash-loop (`StoreProhibited` panics before rollback);
+  [ota.md](ota.md). v1.1.10 (P1-10) fixes a first-online MQTT publish-burst
+  crash: `mqtt_snapshot_prefix()` now reads `topic_base`/`jk_topic_base`
+  under `mqtt_lock`, `handle`/`connected` are guarded consistently under
+  `mqtt_lock` in publish/release/start/stop/is_connected/service, and
+  `mqtt_init_mutex()` creates `s_mqtt_mutex` atomically under a critical
+  section. v1.1.9 (P1-9) fixes the `.231` JK-BMS / MQTT stuck
+  state: `jk_bms_ble_task()` now terminates a connection after 10 s if
+  notify/GATT discovery never completes, with handshake retries up to
+  5 attempts, and `mqtt_client_service()` no longer drops deferred
+  starts because `mqtt_client_init()` reset `enabled=false` (preserved
+  across init, pending/notify set `enabled=true` under lock, service
+  gates on `g_state->mqtt_enabled || client->enabled`). v1.1.8 (P1-8)
+  defers MQTT start until Wi-Fi STA has an IP (or AP fallback) and
+  serializes init/start/stop with a mutex, fixing the v1.1.7 `.231`
+  crash-loop (`StoreProhibited` panics before rollback);
   v1.1.7 (P1-5) validates topic prefixes on `POST /mqtt_config` (rejects empty / Growatt-JK collisions, warns on bare `growatt`/`jk-bms` defaults) and adds `default_*`/`suggested_*`/`warnings` fields to `GET /mqtt_status`, flagging the insecure default MQTT password `test1234`; v1.1.6 (P1-3) adds explicit MQTT reconnect/backoff
   (5 s -> 10 s -> 30 s, consumed by `mqtt_client_service()`, respecting
   `mqtt_enabled` and deferring during `polling_is_paused()`/OTA) and

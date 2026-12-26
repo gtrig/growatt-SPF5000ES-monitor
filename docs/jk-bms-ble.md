@@ -19,6 +19,18 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
 - `jk_bms_host_task()` — runs `nimble_port_run()` (registered via
   `nimble_port_freertos_init`).
 - `jk_bms_ble_task()` — scan / re-request every 5 s if connected but stale.
+  **v1.1.9 (P1-9):** if connected but notify/GATT discovery never
+  completes (`!s_notify_ready`, e.g. CCCD `0x2902` not found or notify
+  write failed), the task now terminates after `JK_NOTIFY_TIMEOUT_MS`
+  (10 s, from `s_connected_at_ms` on `BLE_GAP_EVENT_CONNECT`) instead of
+  looping forever connected and never sending the `0x96`/`0x97`
+  handshake. Discovery failures are logged in the service / character-
+  istic / descriptor / CCCD callbacks, handshake attempts are logged
+  (`Handshake attempt N: sending 0x96 + 0x97`), and frame CRC mismatches
+  are logged with computed/expected values. Handshake retries go up to
+  `JK_HANDSHAKE_MAX_TRIES` (5) every `JK_HANDSHAKE_RETRY_MS` (15 s),
+  giving up after `JK_HANDSHAKE_GIVE_UP_MS` (60 s), instead of the old
+  2 tries / 20 s give-up.
 - Scan: `ble_gap_disc` with `BLE_HS_FOREVER`, passive, filter duplicates;
   on `BLE_GAP_EVENT_DISC`, connect only when the advertised MAC matches
   the configured MAC. The first `0xFFE0` advertiser is not auto-bound,

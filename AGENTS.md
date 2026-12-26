@@ -21,8 +21,8 @@ diagnosing either device.
   out-of-order deployments when multiple agents have unmerged work.
   This expert is the **only** agent allowed to build/flash/OTA — no other
   agent may deploy a device), or a senior documentation expert (responsible
-  for keeping `AGENTS.md`, `display/README.md`, `docs/*.md`, and UI
-  mockups accurate and up to date after every change).
+  for keeping `display/README.md`, `docs/*.md`, and UI
+  mockups accurate and up to date after every change — **not** `AGENTS.md`).
 - When receiving a message, delegate it to an expert subagent accordingly
   (do not do the implementation yourself unless the message is a direct
   question or a trivial, low-risk edit). Give the subagent the relevant
@@ -56,13 +56,20 @@ diagnosing either device.
   the diff, and asks the user before proceeding. Never let two agents
   push the same device twice.
 
-## Layout
+## AGENTS.md — do not edit
 
-> **Summary pointer:** OTA detail is single-sourced in `docs/ota.md`,
-> MQTT detail in `docs/mqtt.md`, display home/setup detail in
-> `display/README.md`, and boot/config detail in `docs/architecture.md` /
-> `docs/configuration.md`. Keep this file's OTA/MQTT/home paragraphs as
-> summaries pointing to those docs, not as second copies.
+- **Subagents must NOT edit `AGENTS.md`.** This file is a guide for
+  agents and subagents, not a changelog. It is maintained only by the
+  user / PM, directly.
+- Subagents must not add `P0`, `P1`, `v1.x` entries, history, or
+  "previously / now / before" narratives to `AGENTS.md`. Document
+  changes only in `display/README.md`, `docs/*.md`, and UI mockups.
+- If a subagent believes `AGENTS.md` is stale, it must report it in its
+  report back to the PM — it must not fix it itself.
+- `AGENTS.md` must describe current behaviour only, in present tense.
+  Version numbers in this file are current-state facts, not history.
+
+## Layout
 
 Two independent ESP-IDF 5.5.6 projects in one repo:
 
@@ -81,9 +88,10 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 - **Every code change must be accompanied by updating the relevant
   documentation in the same change.** Documentation is part of the change,
   not a follow-up: no code-only changes without docs.
-- Update, as appropriate: `display/README.md`, `docs/*.md`, `AGENTS.md`
-  itself, `README.md`, and the UI mockups (`ui/` and
-  `display/ui/lcd_monitor_mockup.html`).
+- Update, as appropriate: `display/README.md`, `docs/*.md`, `README.md`,
+  and the UI mockups (`ui/` and `display/ui/lcd_monitor_mockup.html`).
+  **Do not update `AGENTS.md` from a subagent** (see ## AGENTS.md — do
+  not edit above).
 - **Documentation must never go stale after a change.** Before finishing,
   re-check the touched docs against the current code (versions, endpoints,
   partitions, stale thresholds, settings flow, home-screen views, Wi-Fi
@@ -93,7 +101,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 - Version bumps (`ESPGROWATT_VERSION` in `main/config.h`,
   `DISPLAY_VERSION` in `display/main/ui_common.h`) must be reflected in
   `docs/configuration.md`, `docs/web-ui.md`, `display/README.md`, and
-  `AGENTS.md` in the same change.
+  `docs/README.md` in the same change.
 
 ## Inverter devices
 
@@ -103,12 +111,12 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 - Recovery AP (only when STA fails or no STA config): `ESPGrowatt-Test` /
   `test1234` at `192.168.4.1`, channel 1. This is **not** the device PIN —
   `test1234` is the AP password and the default MQTT password, only.
-  **Insecure default:** change both on first setup; do not change the AP
-  password without hardware testing. P1-5 (v1.1.7) flags the default MQTT
-  password via `mqtt_password_is_default()` and warns on bare
-  `growatt`/`jk-bms` topic prefixes (see `GET /mqtt_status` `warnings` /
-  `suggested_*` fields) — existing .231/.232 deployments are warned, not
-  silently broken.
+  Change both on first setup; do not change the AP password without
+  hardware testing. Default MQTT password `test1234` is flagged via
+  `mqtt_password_is_default()`; bare `growatt`/`jk-bms` topic prefixes
+  are warned on `POST /mqtt_config` / `GET /mqtt_status` (warnings and
+  `suggested_*` fields) and suggested as `growatt-<device_id>` or
+  `growatt-<STA MAC hex>`.
 - HTTP: `GET /version`, `GET /status.json`, `GET /jk_bms`,
   `GET /jk_bms_scan`, `GET /wifi_status`, `GET /mqtt_status`. State-changing
   requests require `X-ESPGrowatt-Pin` (device PIN, 4–31 chars, set via
@@ -158,53 +166,52 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   finalize, `mqtt_mon_pause_polling()` clears `s_started`/`s_connected`
   and destroys the client, so no MQTT activity occurs during finalize.
   After startup, `esp_ota_mark_app_valid_cancel_rollback()` confirms the
-  new image. Display rollback is now enabled (v1.1.11): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
+  new image. Display rollback is enabled: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
   is set in `display/sdkconfig.defaults` (matching the root project), so a
-  failed boot of a new image rolls back to the previous slot. It was not
-  enabled before v1.1.11. `ota_finalize_begin()` also clears
-  `s_pending_handle`/`s_pending_partition` and aborts the handle via
-  `esp_ota_abort()` on a 30 s wait timeout, and checks `xSemaphoreGive()`
-  in `ota_finalize_task()`. The httpd task stack is 32768 bytes, allocated in PSRAM
-  (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
-  URI-registration `esp_err_t`s are logged, as are MQTT
-  `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
+  failed boot of a new image rolls back to the previous slot.
+  `ota_finalize_begin()` clears `s_pending_handle`/`s_pending_partition`
+  and aborts the handle via `esp_ota_abort()` on a 30 s wait timeout, and
+  checks `xSemaphoreGive()` in `ota_finalize_task()`. The httpd task stack
+  is 32768 bytes, allocated in PSRAM (`MALLOC_CAP_SPIRAM`, matching
+  `main/web_ui.c`), and `httpd_start()` / URI-registration `esp_err_t`s
+  are logged, as are MQTT `ERROR`/`DISCONNECTED`/init/start failures in
+  `mqtt_mon.c`.
 - The home header shows the display version as `ESPGrowatt v1.1.15`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
   `LCD monitor v1.1.15 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
-- LVGL memory pool (P1-6 evaluation, documentation only): `CONFIG_LV_MEM_SIZE=65536`
-  (64 KiB) is the implicit default, not set in `display/sdkconfig.defaults`.
-  Screens are rebuilt via `lv_obj_clean()`, so peak live objects are one
-  screen at a time; no overflow evidence justifies raising it. See
-  `display/README.md` "LVGL memory pool" and `docs/configuration.md`.
-  A raise would be a separate `display/sdkconfig.defaults` change plus
-  a `DISPLAY_VERSION` bump.
-- **P0-5 (v1.1.13 display, v1.1.3 inverter) task watchdog:** `watchdog_init()`
-  in both `main/main.c` and `display/main/main.c` initializes `esp_task_wdt`
-  with a 15 s timeout (`WATCHDOG_TIMEOUT_MS`), subscribes idle tasks on both
-  cores (`idle_core_mask=0x3`), and triggers a panic on timeout. A dedicated
+- LVGL memory pool: `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the implicit
+  default, not set in `display/sdkconfig.defaults`. Screens are rebuilt
+  via `lv_obj_clean()`, so peak live objects are one screen at a time.
+  See `display/README.md` "LVGL memory pool" and `docs/configuration.md`.
+- **Task watchdog:** `watchdog_init()` in both `main/main.c` and
+  `display/main/main.c` initializes `esp_task_wdt` with a 15 s timeout
+  (`WATCHDOG_TIMEOUT_MS`), subscribes idle tasks on both cores
+  (`idle_core_mask=0x3`), and triggers a panic on timeout. A dedicated
   high-priority `watchdog_heartbeat_task` (priority 11) adds itself via
-  `esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every 1000 ms. The
-  watchdog is fed only from this task — never from polling, httpd, LVGL,
-  MQTT, or Wi-Fi tasks that may block. Both `sdkconfig.defaults` set `CONFIG_ESP_TASK_WDT_EN=y` and
-  `CONFIG_ESP_TASK_WDT_INIT=n` so the manual init is the sole startup init
-  (runtime timeout/panic are set in `watchdog_init()`; `CONFIG_ESP_TASK_WDT_PANIC`
-  / `CONFIG_ESP_TASK_WDT_TIMEOUT_S` depend on `CONFIG_ESP_TASK_WDT_INIT`); if `esp_task_wdt_init()`
-  returns `ESP_ERR_INVALID_STATE`, the code reconfigures to the 15 s /
-  panic behaviour.
-- **P0-2 (v1.1.12) bounds-checks and model-queue safety:** `g_ui.selected`
-  and `g_ui.edit_slot` are validated (`0 <= index < DISPLAY_MAX_DEVICES`)
+  `esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every 1000 ms.
+  The watchdog is fed only from this task — never from polling, httpd,
+  LVGL, MQTT, or Wi-Fi tasks that may block. Both `sdkconfig.defaults`
+  set `CONFIG_ESP_TASK_WDT_EN=y` and `CONFIG_ESP_TASK_WDT_INIT=n` so the
+  manual init is the sole startup init (runtime timeout/panic are set in
+  `watchdog_init()`; `CONFIG_ESP_TASK_WDT_PANIC` / `CONFIG_ESP_TASK_WDT_TIMEOUT_S`
+  depend on `CONFIG_ESP_TASK_WDT_INIT`); if `esp_task_wdt_init()` returns
+  `ESP_ERR_INVALID_STATE`, the code reconfigures to the 15 s / panic
+  behaviour.
+- **Bounds-checks and model-queue safety:** `g_ui.selected` and
+  `g_ui.edit_slot` are validated (`0 <= index < DISPLAY_MAX_DEVICES`)
   before every `settings_get()->devices[...]` access in `ui_device.c`
-  (`build_device`/`build_inverter`/`build_battery`/`ask_cmd_id`/`dialog_ok`,
-  plus `refresh_device`/`ask_bms`), `ui_flow.c` (`update_flow`), and
-  `ui_setup.c` (`edit_slot`/`save_device`/`delete_device`). `build_home()`
-  resets `g_ui.selected`/`g_ui.edit_slot` to -1 when returning home;
-  `clear_ptrs()` intentionally preserves them because `show_screen()` runs
-  it after `open_device()`/`edit_slot()` set them. `model_enqueue_topic()`
-  now stores the truncated lengths actually copied, so `model_apply_topic()`
-  no longer drops messages on a length mismatch; `model_init()` checks both
-  `xSemaphoreCreateMutex()` results and bails crash-safely (resetting device
-  state, making `model_lock()`/`model_unlock()` no-ops if a mutex fails).
+  (`build_device`/`build_inverter`/`build_battery`/`ask_cmd_id`/
+  `dialog_ok`, plus `refresh_device`/`ask_bms`), `ui_flow.c`
+  (`update_flow`), and `ui_setup.c` (`edit_slot`/`save_device`/
+  `delete_device`). `build_home()` resets `g_ui.selected`/`g_ui.edit_slot`
+  to -1 when returning home; `clear_ptrs()` intentionally preserves them
+  because `show_screen()` runs it after `open_device()`/`edit_slot()` set
+  them. `model_enqueue_topic()` stores the truncated lengths actually
+  copied, so `model_apply_topic()` no longer drops messages on a length
+  mismatch; `model_init()` checks both `xSemaphoreCreateMutex()` results
+  and bails crash-safely (resetting device state, making `model_lock()`/
+  `model_unlock()` no-ops if a mutex fails).
 - **Home paging (`home_count`):** the home screen pages enabled devices
   by `home_count` (1, 2, or 4, default 4): `home_page_count()`/
   `home_view_for_page()` in `logic.c` compute `ceil(configured / count)`
@@ -226,12 +233,12 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `LV_EVENT_GESTURE_RIGHT`) to the previous page. Paging is circular:
   `home_page_step()` applies `delta` modulo `pages` via the pure
   `home_next_page()` helper in `logic.c`, so swiping past the last page
-  wraps to page 0 and past the first page wraps to the last. `rebuild_home_body()`
-  safety-clamps a stale `home_page` after a settings/device change. Unit
-  tests cover the wrap in `display/tests/logic_test.c` (`home_next_page`
-  cases). `home_page_step()` animates the newly rebuilt home body:
-  `animate_home_page()` slides it in from `+/-160 px`
-  (`home_page_anim_exec` on `lv_obj_set_x`, 300 ms,
+  wraps to page 0 and past the first page wraps to the last.
+  `rebuild_home_body()` safety-clamps a stale `home_page` after a
+  settings/device change. Unit tests cover the wrap in
+  `display/tests/logic_test.c` (`home_next_page` cases). `home_page_step()`
+  animates the newly rebuilt home body: `animate_home_page()` slides it in
+  from `+/-160 px` (`home_page_anim_exec` on `lv_obj_set_x`, 300 ms,
   `lv_anim_path_ease_out`, `early_apply`) to `x=0`, using the raw swipe
   delta (not the wrapped page difference) so a wrap still slides in from
   the side the finger swiped away from (+160 px for next, -160 px for
@@ -248,10 +255,13 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   flow-story or bottom status lines. `info`/`more` are fixed at 20 px, with
   6 px `pad_row` and extra/health flex-grow absorbing remaining space; the
   12 px card pad-bottom is the internal bottom margin. View 2 keeps its
-  flow/note rows and Montserrat 12/14 metrics captions/subs. View 3 (P1-4)
-  is the compact 204 px grid: extra/flow/health rows in 36 px form with
+  flow/note rows and Montserrat 12/14 metrics captions/subs. View 3 is
+  the compact 204 px grid: extra/flow/health rows in 36 px form with
   Montserrat 14 values, a 24 px title and 48 px metrics, and no
-  info/more/note tail.
+  info/more/note tail. `update_flow()` retains the last good SOC on stale
+  instead of clearing the arc to 0; Battery cell tiles are 44 px and hide
+  tiles beyond `cell_count`; `go_back()` on Welcome is a no-op
+  (preserving `first_boot`).
 - **OTA popup and progress:** `POST /ota` shows a centred, non-dismissible
   OTA popup while the upload is in progress. `ota_http.c` sets
   `ui_set_ota_updating(true)` (flag only, no LVGL access from the httpd
@@ -295,86 +305,90 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.8`). It is also stamped into all six page footers in
+  (currently `1.1.10`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
-  **P1-8 (v1.1.8, inverter only):** fix the `.231` crash-loop (30 panics in
-  45 s, `StoreProhibited`, `PC: 0x403837f2`, `EXCVADDR: 0x008c1ec0`, before
-  `esp_ota_mark_app_valid_cancel_rollback()`, so no rollback). Root cause:
-  `app_main()` called `mqtt_client_init()`/`mqtt_client_start()` before Wi-Fi
-  STA had an IP — the upstream MQTT worker then failed with
-  `esp-tls: Host is unreachable`, disconnected, and the reconnect path
-  re-created the client while the worker was still connecting. v1.1.8 defers
-  MQTT until Wi-Fi STA is connected (IP event) or AP fallback: `app_main()`
-  no longer calls init/start; it marks a start pending and `mqtt_client_service()`
-  (polling task) starts it only when `mqtt_client_wifi_ready()` (STA IP or AP
-  mode). `mqtt_client_start()` itself guards re-entry (already connected) and
-  defers when Wi-Fi is not ready, and the Wi-Fi IP handler only notifies
-  (`mqtt_client_notify_wifi_ready()`). Double-init is removed from `app_main`;
-  `mqtt_client_init()`/`start()`/`stop()` are serialized by a new `s_mqtt_mutex`
-  (also protecting publish topic-prefix snapshots and the `connected` flag),
-  and `mqtt_client_service()` consumes pending/reconnect flags under a
-  `s_mqtt_state_mux` spinlock. Backoff (5 s -> 10 s -> 30 s), `ENABLE_WRITE_TEST`,
-  and the 15 s watchdog are unchanged. `.232` was not touched; do not flash
-  `.231` with this build until verified via `ttyACM0` first.
-  **P1-5 (v1.1.7, inverter only):** `POST /mqtt_config` in `main/web_ui.c` now
-  validates effective topic prefixes before any mutation via
-  `mqtt_validate_topic_prefixes()` in `main/mqtt_client_app.c` (empty prefixes
-  and Growatt/JK collisions rejected with `400 Bad Request`; bare defaults
-  `growatt`/`jk-bms` warned via `mqtt_log_topic_prefix_warning()`, not
-  rejected, so existing .231/.232 deployments are not broken silently).
-  `GET /mqtt_status` returns `default_growatt_topic`/`default_jk_topic`/
-  `both_default_topics`/`suggested_growatt_topic`/`suggested_jk_topic`/
-  `default_mqtt_password`/`warnings`; `mqtt_suggest_unique_prefix()` suggests
-  `growatt-<device_id>` (when set and alphanumeric) else `growatt-<STA MAC
-  hex>`. `settings_load()` in `main/settings.c` and `mqtt_client_init()` log
-  the same warnings. The default MQTT password `test1234` is flagged via
-  `mqtt_password_is_default()`, not removed. Display: STA-only (no AP
-  fallback, no 30-minute reboot — `wifi_app.c` calls `esp_wifi_connect()`
-  immediately on disconnect); inverter fallback is STA -> AP with 8 retries
-  every 2 s then a 30-minute reboot. This is an inverter-only change — it
-  does not touch the display firmware or `DISPLAY_VERSION`.
-  **P1-3 (v1.1.6, inverter only):** `main/mqtt_client_app.c` now has explicit
-  MQTT reconnect/backoff mirroring display `mqtt_mon.c`: `MQTT_EVENT_DISCONNECTED`
-  (and `MQTT_EVENT_ERROR`) and `esp_mqtt_client_init()`/`esp_mqtt_client_start()`
-  failures schedule a restart with 5 s -> 10 s -> 30 s backoff, consumed by
-  `mqtt_client_service()`; success / `mqtt_client_stop()` / `mqtt_client_init()`
-  clear the backoff. The restart respects `mqtt_enabled` (client `enabled`) and
-  defers during `polling_is_paused()` (OTA / `polling_pause()`). Retained JK
-  state is no longer suppressed when the BMS is offline/stale (> 15 s):
-  `mqtt_client_publish_jk_bms()` always publishes retained `status`
-  (`online`/`offline`), `binary_sensor/jk-bms_online_status/state`,
+  MQTT is deferred until Wi-Fi STA is connected (IP event) or AP fallback:
+  `app_main()` no longer calls init/start; it marks a start pending and
+  `mqtt_client_service()` (polling task) starts it only when
+  `mqtt_client_wifi_ready()` (STA IP or AP mode). `mqtt_client_start()` guards
+  re-entry (already connected) and defers when Wi-Fi is not ready; the Wi-Fi
+  IP handler only notifies (`mqtt_client_notify_wifi_ready()`). Double-init
+  is removed from `app_main()`; `mqtt_client_init()`/`start()`/`stop()` are
+  serialized by a new `s_mqtt_mutex` (also protecting publish topic-prefix
+  snapshots and the `connected` flag), and `mqtt_client_service()` consumes
+  pending/reconnect flags under a `s_mqtt_state_mux` spinlock. Explicit MQTT
+  reconnect/backoff is 5 s -> 10 s -> 30 s, consumed by `mqtt_client_service()`;
+  success / `mqtt_client_stop()` / `mqtt_client_init()` clear the backoff.
+  The restart respects `mqtt_enabled` (client `enabled`) and defers during
+  `polling_is_paused()` (OTA / `polling_pause()`). Retained JK state is not
+  suppressed when the BMS is offline/stale (> 15 s): `mqtt_client_publish_jk_bms()`
+  always publishes retained `status` (`online`/`offline`),
+  `binary_sensor/jk-bms_online_status/state`,
   `binary_sensor/jk-bms_jk_fresh/state`, charging/discharging/balancing and
   switch states (OFF when stale), and only publishes sensor/number/legacy
-  topics when fresh. This is an inverter-only change — it does not touch the
-  display firmware or `DISPLAY_VERSION`.
-  **P1-2 (v1.1.5 inverter, v1.1.14 display):** httpd handlers in `main/web_ui.c`
-  (`wifi_config`, `mqtt_config`, `device_id`, `mqtt_status`, `poll_interval`,
-  `jk_bms_connect`/`scan_connect`, `jk_bms_scan`, `jk_config`,
-  `write_holding_setting`, `toggle`, `holding_write_allowed`, redirect
-  handlers) take `app_state_take_lock()` / `app_state_give_lock()` around
-  direct `g_state` reads/writes and release before calling
-  `settings_save_*()` or `mqtt_client_init()`/`start()`/`stop()`.
-  `settings_save_*()` in `main/settings.c` snapshots `g_state` under the
-  same lock before writing NVS; `device_pin_store()`/`device_pin_is_set()`/
-  `device_pin_matches()` and `polling_start()`/`polling_stop()` also take
-  the lock, and `mqtt_client_init()` reads `g_state` under the lock.
-  In `main/state.c`, `s_write_pending`/`s_write_done`/`s_write_async` are
-  only read/written under `s_write_mutex` (via `write_lock()` /
-  `write_unlock()` / `write_is_pending()` / `write_is_done()`), with the
-  Modbus write done outside the lock, and `xSemaphoreCreateMutex()` returns
-  are checked in `app_state_init()`. Display: `settings.c` creates a
-  settings mutex in `settings_init()` (checked), `settings_save()`
-  snapshots `s_cfg` under it and releases before NVS I/O, and
-  `ui_setup.c` guards `entry_done()`/`join_wifi()`/`save_broker()`/
-  `toggle_tls()`/`save_device()`/`delete_device()` writes with the same
-  lock; `load_str()` now truncates stored strings into a scratch buffer
-  (mirroring `main/settings.c`).
-  **P1-1 (v1.1.4, inverter only):** `modbus_write_single_register()` in
-  `main/growatt_modbus.c` now uses `read_write_response_scan()` with the
-  same header-scan / TX-echo discard protection as reads — stray bytes
-  are discarded, the first matching frame is treated as TX echo, and the
+  topics when fresh. `POST /mqtt_config` validates effective topic prefixes
+  before any mutation via `mqtt_validate_topic_prefixes()` in
+  `main/mqtt_client_app.c` (empty prefixes and Growatt/JK collisions rejected
+  with `400 Bad Request`; bare defaults `growatt`/`jk-bms` warned via
+  `mqtt_log_topic_prefix_warning()`, not rejected). `GET /mqtt_status`
+  returns `default_growatt_topic`/`default_jk_topic`/`both_default_topics`/
+  `suggested_growatt_topic`/`suggested_jk_topic`/`default_mqtt_password`/
+  `warnings`; `mqtt_suggest_unique_prefix()` suggests
+  `growatt-<device_id>` (when set and alphanumeric) else `growatt-<STA MAC
+  hex>`. `settings_load()` in `main/settings.c` and `mqtt_client_init()` log
+  the same warnings.
+  JK-BMS notify/GATT-discovery timeout: `jk_bms_ble_task()` adds
+  `JK_NOTIFY_TIMEOUT_MS` (10 s) — if connected but `!s_notify_ready` (CCCD
+  `0x2902` never enabled) for >10 s it logs discovery failures (service/
+  characteristic/descriptor/CCCD status, write/notify handles, `s_dsc_started`)
+  and terminates to rescan. Handshake retries go up to `JK_HANDSHAKE_MAX_TRIES`
+  (5, every `JK_HANDSHAKE_RETRY_MS` 15 s) and give up after
+  `JK_HANDSHAKE_GIVE_UP_MS` (60 s), logging each attempt (0x96/0x97) and
+  frame CRC mismatches (computed/expected/type).
+  `mqtt_client_service()` gates on `s_mqtt->enabled`, but `mqtt_client_init()`
+  resets `enabled=false` and clears the pending flag; `mqtt_client_mark_start_pending()`
+  / `mqtt_client_notify_wifi_ready()` now set `client->enabled=true` under
+  `mqtt_lock` when `g_state->mqtt_enabled`, deferred `start()` sets
+  `enabled=true` explicitly, and `service()` gates on
+  `g_state->mqtt_enabled || client->enabled`. `enabled` is preserved across
+  `init()` like `port`/`use_tls`. MQTT publish locking: `s_mqtt_mutex`
+  creation is guarded by `portENTER_CRITICAL`/`portEXIT_CRITICAL` on a
+  `s_mqtt_init_mux`, so the semaphore is created exactly once and never
+  re-created. `mqtt_snapshot_prefix()` reads `jk_topic_base`/`topic_base`
+  only after acquiring `mqtt_lock` (passing the client and a `jk` flag,
+  not a pre-evaluated `src` pointer). `handle` and `connected` are guarded
+  consistently under `mqtt_lock` in `mqtt_client_is_connected()`,
+  `mqtt_client_start()`, `mqtt_client_stop()`, `mqtt_client_release()`
+  (caller holds the lock, handle destroyed under it), `mqtt_client_service()`,
+  and the CONNECTED/DISCONNECTED event handlers; `s_mqtt_state_mux` guards
+  only pending/reconnect flags.
+  HTTP handlers in `main/web_ui.c` (`wifi_config`, `mqtt_config`,
+  `device_id`, `mqtt_status`, `poll_interval`, `jk_bms_connect`/
+  `scan_connect`, `jk_bms_scan`, `jk_config`, `write_holding_setting`,
+  `toggle`, `holding_write_allowed`, redirect handlers) take
+  `app_state_take_lock()` / `app_state_give_lock()` around direct `g_state`
+  reads/writes and release before calling `settings_save_*()` or
+  `mqtt_client_init()`/`start()`/`stop()`. `settings_save_*()` in
+  `main/settings.c` snapshots `g_state` under the same lock before writing
+  NVS; `device_pin_store()`/`device_pin_is_set()`/`device_pin_matches()` and
+  `polling_start()`/`polling_stop()` also take the lock, and
+  `mqtt_client_init()` reads `g_state` under the lock. In `main/state.c`,
+  `s_write_pending`/`s_write_done`/`s_write_async` are only read/written
+  under `s_write_mutex` (via `write_lock()` / `write_unlock()` /
+  `write_is_pending()` / `write_is_done()`), with the Modbus write done
+  outside the lock, and `xSemaphoreCreateMutex()` returns are checked in
+  `app_state_init()`. Display: `settings.c` creates a settings mutex in
+  `settings_init()` (checked), `settings_save()` snapshots `s_cfg` under it
+  and releases before NVS I/O, and `ui_setup.c` guards `entry_done()`/
+  `join_wifi()`/`save_broker()`/`toggle_tls()`/`save_device()`/
+  `delete_device()` writes with the same lock; `load_str()` truncates stored
+  strings into a scratch buffer (mirroring `main/settings.c`).
+  Modbus write handling: `modbus_write_single_register()` in
+  `main/growatt_modbus.c` uses `read_write_response_scan()` with the same
+  header-scan / TX-echo discard protection as reads — stray bytes are
+  discarded, the first matching frame is treated as TX echo, and the
   second matching frame is validated (slave, function, address, value,
   CRC). The global 900 ms `MIN_COMMAND_GAP_MS` gap is tracked in
   `modbus_client_t.last_request_tick` by `modbus_wait_for_gap()` /
@@ -389,57 +403,36 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `input_valid`/`holding_valid`, sets `modbus_online` false, records
   `last_error`, and increments `failure_count` (input 45-89, input 90-97,
   holding 0-44, holding 45-89, holding 90-112 — not just the first chunk).
-  This is an inverter-only change — it does not touch the display firmware
-  or `DISPLAY_VERSION`.
-  **P0-5 (v1.1.3, both projects):** task watchdog — `watchdog_init()` /
-  `watchdog_heartbeat_task()` in `main/main.c` (and `display/main/main.c`)
-  initialize `esp_task_wdt` at 15 s, subscribe idle tasks on both cores,
-  and panic on timeout; fed only by the high-priority heartbeat task.
-  **P0-4 (v1.1.2, inverter only):** `ENABLE_WRITE_TEST` is now enforced.
-  `inverter_write_holding()` / `inverter_write_holding_async()` in
-  `main/state.c` and the MQTT `command/toggle` / `command/output` paths in
-  `main/mqtt_client_app.c` check `ENABLE_WRITE_TEST`; when 0, writes are
-  blocked and logged clearly, and when 1 they are allowed (PIN still
-  required for HTTP via `write_holding_setting()`, PIN token still required
-  for MQTT). `modbus_write_single_register()`, `modbus_write_holding_register()`,
+  `modbus_transaction()` in `main/growatt_modbus.c` validates `client`/`out`
+  and `count` (1..48) and checks `byte_count == count*2` (and `<=96`) before
+  reading data into `data[96]`/`full_response[3+96+2]`; `append_raw()` only
+  counts a byte when the whole `"%02x "` entry was written, and `format_hex()`
+  guards `out_size < 4`. `url_decode_inplace()` in `main/web_ui.c` only reads
+  `r[1]`/`r[2]` when both exist (`*r`, `*(r+1)`, and `*(r+2)` non-null), so a
+  trailing `%` is left untouched. The OTA handler's dead `received != expected`
+  check was removed, and `esp_ota_end()` failure does not call `esp_ota_abort()`
+  again (the handle is already freed).
+  `ENABLE_WRITE_TEST` is enforced: `inverter_write_holding()` /
+  `inverter_write_holding_async()` in `main/state.c` and the MQTT
+  `command/toggle` / `command/output` paths in `main/mqtt_client_app.c`
+  check `ENABLE_WRITE_TEST`; when 0, writes are blocked and logged clearly,
+  and when 1 they are allowed (PIN still required for HTTP via
+  `write_holding_setting()`, PIN token still required for MQTT).
+  `modbus_write_single_register()`, `modbus_write_holding_register()`,
   `modbus_write_multiple_registers()` and all `modbus_set_*()` helpers in
   `main/growatt_modbus.c` also return `MB_ERR_INVALID_PARAMS` when
-  `ENABLE_WRITE_TEST` is 0, so writes are blocked unless
-  `ENABLE_WRITE_TEST=1`. This is an inverter-only change — it does not touch
-  the display firmware or `DISPLAY_VERSION`.
-  **P0-3 (v1.1.1, inverter only):** `modbus_transaction()` in
-  `main/growatt_modbus.c` now validates `client`/`out` and `count` (1..48)
-  and checks `byte_count == count*2` (and `<=96`) before reading data into
-  `data[96]`/`full_response[3+96+2]`; `append_raw()` only counts a byte when
-  the whole `"%02x "` entry was written, and `format_hex()` guards
-  `out_size < 4`. `url_decode_inplace()` in `main/web_ui.c` only reads
-  `r[1]`/`r[2]` when both exist (`*r`, `*(r+1)`, and `*(r+2)` non-null), so a
-  trailing `%` is left untouched. The OTA handler's dead
-  `received != expected` check was removed, and `esp_ota_end()` failure
-  does not call `esp_ota_abort()` again (the handle is already freed).
-  This is an inverter-only fix — it does not touch the display firmware
-  or `DISPLAY_VERSION`.
+  `ENABLE_WRITE_TEST` is 0, so writes are blocked unless `ENABLE_WRITE_TEST=1`.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
   (currently `1.1.15`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
-  `AGENTS.md`. v1.1.15 (P1-4, UI-1/UI-7/UI-5) fixes view 3: it now reuses
-  view 2's extra/flow/health rows in compact form (36 px rows, Montserrat
-  14 values, 24 px title, 48 px metrics, no info/more/note tail — the 204 px
-  grid row cannot fit view 2's 52/56 px rows); `update_flow()` retains the
-  last good SOC on stale instead of clearing the arc to 0; Battery cell
-  tiles are 44 px and hide tiles beyond `cell_count`; and `go_back()` on
-  Welcome is a no-op (preserving `first_boot`). v1.1.14 (P1-2) adds the
-  settings mutex / locked `settings_save()` and `ui_setup.c` guards
-  described above. v1.1.13 (P0-5)
-  adds the same 15 s task watchdog as v1.1.3 above (display heartbeat
-  priority 11, above `ota_finalize` at 6 and `net_task` at 5).
+  `docs/configuration.md`.
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in
   `/version`; a dirty build means uncommitted changes were flashed.
 
 ## Commit policy
 
 - **Delegate git work to the Git expert subagent.** The PM must not run
-  `git commit` directly; the Git expert inspects `git status` / `git diff`,
+  `git commit` directly; the Git expert inspects `git status` / git diff,
   splits dirty changes into per-feature commits, and reports back.
 - **Do not commit automatically.** Do not run `git commit` just because a
   change was made, a build succeeded, or a device was flashed.
@@ -480,12 +473,11 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (intentional AP mode with no STA config does not reboot). If no STA
   setup, start AP. `POST /wifi_config` sets STA SSID/password +
   `enabled` and reboots; `GET /wifi_status` reports mode/STA state/IP.
-- **Display divergence (P1-5 documentation):** the display is STA-only —
-  `wifi_app.c` calls `esp_wifi_connect()` immediately on
-  `WIFI_EVENT_STA_DISCONNECTED`, with no AP fallback, no retry counter /
-  gap, and no 30-minute reboot. The inverter fallback is STA -> AP with
-  8 retries every 2 s, then a 30-minute reboot. Do not copy the inverter
-  AP-fallback behaviour to the display.
+- **Display divergence:** the display is STA-only — `wifi_app.c` calls
+  `esp_wifi_connect()` immediately on `WIFI_EVENT_STA_DISCONNECTED`, with
+  no AP fallback, no retry counter / gap, and no 30-minute reboot. The
+  inverter fallback is STA -> AP with 8 retries every 2 s, then a 30-minute
+  reboot. Do not copy the inverter AP-fallback behaviour to the display.
 
 ## Build / flash workflow
 

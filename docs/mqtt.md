@@ -277,6 +277,38 @@ creating a new one. Success, `mqtt_client_stop()`, and
 `polling_pause()`). Attempts are logged (`MQTT reconnect scheduled
 attempt=...` / `MQTT reconnect attempt ...`).
 
+**P1-9 (v1.1.9) MQTT `enabled` gate fix:** `mqtt_client_service()` gated
+on `s_mqtt->enabled`, but `mqtt_client_init()` reset `enabled=false` and
+cleared the pending flag, and a deferred `mqtt_client_start()` returned
+before setting `enabled=true`, so service never started MQTT after a
+deferred start and `.231` stayed `connected:false`. v1.1.9 preserves
+`enabled` across `init()` like `port`/`use_tls`, makes
+`mqtt_client_mark_start_pending()` / `mqtt_client_notify_wifi_ready()`
+set `client->enabled=true` under `mqtt_lock` when `g_state->mqtt_enabled`,
+sets `enabled=true` explicitly on a deferred `start()`, and gates
+`mqtt_client_service()` on `g_state->mqtt_enabled || client->enabled`.
+See also the JK-BMS notify timeout in `docs/jk-bms-ble.md` (v1.1.9).
+
+**P1-10 (v1.1.10) first-online publish-burst crash fix:** the first-online
+burst (`poll_once()` → `mqtt_client_publish_status()` /
+`mqtt_client_publish_holding()` / `mqtt_client_publish_jk_bms()` →
+`mqtt_publish_text()` / `mqtt_publish_json_retain()`) raced
+`mqtt_client_init()` on three fronts. `mqtt_snapshot_prefix()` now takes
+the client and a `jk` flag and reads `jk_topic_base` / `topic_base`
+only after acquiring `mqtt_lock` (previously the pointer was evaluated
+before the lock, while init held it and memsets the live client).
+`handle` and `connected` are now guarded consistently under `mqtt_lock`
+in publish helpers, `mqtt_client_release()`, `mqtt_client_start()`,
+`mqtt_client_stop()`, `mqtt_client_is_connected()`, and `mqtt_client_service()`;
+`MQTT_EVENT_CONNECTED` / `MQTT_EVENT_DISCONNECTED` set `connected` under
+the same lock, and `handle` destruction happens under that lock.
+`s_mqtt_state_mux` guards only pending/reconnect flags. `mqtt_init_mutex()`
+is now atomic under a critical section so `s_mqtt_mutex` is created
+exactly once and never re-created from multiple tasks. The 5 s -> 10 s ->
+30 s backoff, `ENABLE_WRITE_TEST`, the 15 s watchdog, the JK-BMS notify
+timeout, and the v1.1.9 enabled gate are preserved. See
+`docs/configuration.md` P1-10.
+
 **P1-8 (v1.1.8) Wi-Fi-gated MQTT start / crash-loop fix:** v1.1.7 started
 MQTT in `app_main()` before Wi-Fi STA had an IP; the upstream worker then
 failed with `esp-tls: Host is unreachable`, disconnected, and the reconnect

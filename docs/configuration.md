@@ -21,7 +21,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.8` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.10` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -169,6 +169,64 @@ and `binary_sensor/jk-bms_jk_fresh` (`ON`/`OFF`), charging/discharging/
 balancing and switch states (`OFF` when stale > 15 s), and only publishes
 sensor/number/legacy topics when fresh. This is an inverter-only change —
 it does not touch the display firmware or `DISPLAY_VERSION`.
+
+## P1-9 JK-BMS notify timeout / MQTT enabled gate (v1.1.9, inverter only)
+
+`jk_bms_ble_task()` in `main/jk_bms_ble.c` now terminates a connection
+that never reaches notify readiness: if `connected && !s_notify_ready`
+for > `JK_NOTIFY_TIMEOUT_MS` (10 s, tracked from `s_connected_at_ms`
+set on `BLE_GAP_EVENT_CONNECT`), it logs the service/characteristic/
+descriptor/CCCD failure state (write/notify handles, `s_dsc_started`)
+and calls `ble_gap_terminate()` to rescan, instead of looping forever
+connected with no handshake. Handshake (`0x96` settings / `0x97` device
+info) retries go up to `JK_HANDSHAKE_MAX_TRIES` (5) every
+`JK_HANDSHAKE_RETRY_MS` (15 s), giving up after `JK_HANDSHAKE_GIVE_UP_MS`
+(60 s), with each attempt logged and frame CRC mismatches logged with
+computed/expected values and frame type. In `main/mqtt_client_app.c`,
+`mqtt_client_init()` now preserves `enabled` across re-init like
+`port`/`use_tls`, `mqtt_client_mark_start_pending()` /
+`mqtt_client_notify_wifi_ready()` set `client->enabled=true` under
+`mqtt_lock` when `g_state->mqtt_enabled`, a deferred `mqtt_client_start()`
+sets `enabled=true` explicitly, and `mqtt_client_service()` gates on
+`g_state->mqtt_enabled || client->enabled`. This fixes the `.231`
+stuck state (MQTT `connected:false`, JK-BMS `connected:true /
+online:false / cell_count:0 / settings_valid:false`) after v1.1.8's
+Wi-Fi deferral. This is an inverter-only change — it does not touch the
+display firmware or `DISPLAY_VERSION`.
+
+## P1-10 First-online MQTT publish-burst crash fix (v1.1.10, inverter only)
+
+`main/mqtt_client_app.c` had three races that crashed on the first-online
+MQTT publish burst (`poll_once()` → `mqtt_client_publish_*()` →
+`mqtt_publish_text()` / `mqtt_publish_json_retain()`):
+
+1. `mqtt_snapshot_prefix()` evaluated `client->jk_topic_base` /
+   `client->topic_base` **before** `mqtt_lock()`, while
+   `mqtt_client_init()` holds the lock and calls `mqtt_client_release()`
+   plus `memset(client, 0)`. Publish could race init between pointer
+   evaluation and lock acquisition. The helper now takes the client and
+   a `bool jk` flag and reads `jk_topic_base` / `topic_base` only after
+   acquiring `mqtt_lock`.
+2. `handle` / `connected` were checked under `mqtt_lock` in publish
+   helpers, but `connected` was set/cleared under `s_mqtt_state_mux` in
+   `MQTT_EVENT_CONNECTED` / `MQTT_EVENT_DISCONNECTED`, `mqtt_client_release()`,
+   and `mqtt_client_start()`. `handle` was destroyed outside the state
+   spinlock, protected only by the caller's `mqtt_lock`. `connected` and
+   `handle` are now both guarded by the same `mqtt_lock` in publish
+   helpers, `mqtt_client_release()` (caller holds the lock), `mqtt_client_start()`,
+   `mqtt_client_stop()`, `mqtt_client_is_connected()`, and `mqtt_client_service()`.
+   `s_mqtt_state_mux` now guards only pending/reconnect flags.
+3. `mqtt_init_mutex()` was not atomic: two tasks could both see a NULL
+   `s_mqtt_mutex`, both create a semaphore, and the second overwrites
+   the first without freeing it, losing mutual exclusion. The creation
+   is now guarded by a critical section (`s_mqtt_init_mux`), so the
+   mutex is created exactly once and never re-created from multiple tasks.
+   `mqtt_client_init()` / `mqtt_client_start()` / `mqtt_client_stop()`
+   are serialized by `s_mqtt_mutex` as before; the 5 s → 10 s → 30 s
+   reconnect backoff, `ENABLE_WRITE_TEST`, the 15 s watchdog, the JK-BMS
+   notify timeout, and the v1.1.9 MQTT enabled gate are preserved.
+This is an inverter-only change — it does not touch the display firmware
+or `DISPLAY_VERSION`.
 
 ## P1-8 Wi-Fi-gated MQTT start / crash-loop fix (v1.1.8, inverter only)
 

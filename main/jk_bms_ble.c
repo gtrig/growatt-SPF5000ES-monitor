@@ -34,6 +34,14 @@ static volatile bool s_connecting = false;
 static volatile bool s_notify_ready = false;
 static volatile bool s_handshake_sent = false;
 static uint8_t s_handshake_tries = 0;
+static uint64_t s_connected_at_ms = 0;
+static uint64_t s_notify_ready_at_ms = 0;
+/* v1.1.9: a connection that never reaches CCCD/notify readiness loops
+ * forever connected with no handshake. Time it out and rescan instead. */
+#define JK_NOTIFY_TIMEOUT_MS 10000ULL
+#define JK_HANDSHAKE_MAX_TRIES 5
+#define JK_HANDSHAKE_RETRY_MS 15000ULL
+#define JK_HANDSHAKE_GIVE_UP_MS 60000ULL
 static uint16_t s_write_handle = 0;
 static uint16_t s_notify_handle = 0;
 static uint16_t s_svc_end = 0;
@@ -289,9 +297,11 @@ void jk_bms_ble_parse_frame(const uint8_t *data, size_t len)
     if (!s_ble || len < 5) return;
     if (data[0] != 0x55 || data[1] != 0xAA || data[2] != 0xEB || data[3] != 0x90) return;
     uint8_t type = data[4];
+    ESP_LOGI(TAG, "Received JK frame type=0x%02x len=%zu", type, len);
     if (type == 0x01) jk_bms_parse_settings(s_ble, data, len);
     else if (type == 0x02) jk_bms_parse_cell_info(s_ble, data, len);
     else if (type == 0x03) jk_bms_parse_device_info(s_ble, data, len);
+    else ESP_LOGW(TAG, "Unknown JK frame type=0x%02x len=%zu", type, len);
 }
 
 static void jk_bms_copy_name(char *dst, size_t dst_size, const uint8_t *name, uint8_t name_len)
@@ -346,6 +356,8 @@ static void jk_bms_reset_session(void)
     s_notify_handle = 0;
     s_svc_end = 0;
     s_frame_len = 0;
+    s_connected_at_ms = 0;
+    s_notify_ready_at_ms = 0;
     portENTER_CRITICAL(&s_ready_mux);
     s_ready_count = 0;
     portEXIT_CRITICAL(&s_ready_mux);
@@ -418,12 +430,14 @@ static void jk_bms_feed_notify(const uint8_t *data, uint16_t len)
 
         if (s_frame_len >= 300 &&
             s_frame[0] == 0x55 && s_frame[1] == 0xAA && s_frame[2] == 0xEB && s_frame[3] == 0x90) {
-            if (jk_bms_crc8(s_frame, 299) == s_frame[299]) {
+            uint8_t computed_crc = jk_bms_crc8(s_frame, 299);
+            if (computed_crc == s_frame[299]) {
                 portENTER_CRITICAL(&s_ready_mux);
                 jk_bms_queue_frame_locked(s_frame);
                 portEXIT_CRITICAL(&s_ready_mux);
             } else {
-                ESP_LOGW(TAG, "Frame CRC mismatch");
+                ESP_LOGW(TAG, "Frame CRC mismatch: type=0x%02x computed=0x%02x expected=0x%02x len=%u",
+                         s_frame[4], computed_crc, s_frame[299], (unsigned)s_frame_len);
             }
             if (s_frame_len > 300) {
                 memmove(s_frame, s_frame + 300, s_frame_len - 300);
@@ -545,6 +559,7 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             ESP_LOGI(TAG, "Connected conn_handle=%d", event->connect.conn_handle);
             if (s_ble) {
                 jk_bms_reset_session();
+                s_connected_at_ms = app_now_ms();
                 s_ble->conn_handle = event->connect.conn_handle;
                 s_ble->connected = true;
                 ble_gattc_exchange_mtu(event->connect.conn_handle, NULL, NULL);
@@ -585,6 +600,7 @@ static int jk_bms_cccd_write_cb(uint16_t conn_handle, const struct ble_gatt_erro
     (void)arg;
     if (error && error->status == 0) {
         s_notify_ready = true;
+        s_notify_ready_at_ms = app_now_ms();
         ESP_LOGI(TAG, "Notifications enabled");
     } else {
         ESP_LOGE(TAG, "Enable notify failed status=%d", error ? error->status : -1);
@@ -601,8 +617,11 @@ static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error 
         ble_gattc_disc_all_chrs(conn_handle, svc->start_handle, svc->end_handle, jk_bms_disc_chr_cb, NULL);
         return 0;
     }
-    if (error && error->status != 0 && error->status != BLE_HS_EDONE) {
-        ESP_LOGE(TAG, "Service discovery failed status=%d", error->status);
+    if (svc == NULL && error && error->status != 0 && error->status != BLE_HS_EDONE) {
+        ESP_LOGE(TAG, "Service discovery failed status=%d (no 0xFFE0 service)", error->status);
+    } else if (svc == NULL) {
+        ESP_LOGW(TAG, "Service discovery completed with no service (status=%d)",
+                 error ? error->status : -1);
     }
     return 0;
 }
@@ -621,6 +640,9 @@ static int jk_bms_disc_chr_cb(uint16_t conn_handle, const struct ble_gatt_error 
             s_notify_handle = chr->val_handle;
             ESP_LOGI(TAG, "Found notify handle=%u", chr->val_handle);
         }
+    }
+    if (chr != NULL && error && error->status != 0) {
+        ESP_LOGE(TAG, "Characteristic discovery error status=%d", error->status);
     }
     if (!s_dsc_started && (chr == NULL || (error && error->status == BLE_HS_EDONE))) {
         if (s_notify_handle == 0 || s_write_handle == 0) {
@@ -643,6 +665,8 @@ static int jk_bms_disc_dsc_cb(uint16_t conn_handle, const struct ble_gatt_error 
         if (s_ble) s_ble->cccd_handle = dsc->handle;
         uint8_t value[2] = {0x01, 0x00};
         ble_gattc_write_flat(conn_handle, dsc->handle, value, sizeof(value), jk_bms_cccd_write_cb, NULL);
+    } else if (dsc == NULL && error && error->status != 0 && error->status != BLE_HS_EDONE) {
+        ESP_LOGE(TAG, "Descriptor discovery failed status=%d (CCCD 0x2902 not found)", error->status);
     } else if (dsc == NULL && s_ble && s_ble->cccd_handle == 0) {
         ESP_LOGE(TAG, "CCCD 0x2902 not found status=%d", error ? error->status : -1);
     }
@@ -881,9 +905,21 @@ void jk_bms_ble_task(void *arg)
         }
         if (s_ble && s_ble->connected) {
             uint64_t now = app_now_ms();
-            /* JK beeps on every command write. Send the startup pair once
-             * notifications are on; cell info then streams by itself. */
-            if (s_notify_ready && !s_handshake_sent) {
+            /* v1.1.9: if connected but GATT discovery / CCCD notify never
+             * completed, the handshake can never be sent. Terminate after
+             * 10 s instead of looping forever connected. */
+            if (!s_notify_ready && s_connected_at_ms &&
+                (now - s_connected_at_ms) > JK_NOTIFY_TIMEOUT_MS) {
+                ESP_LOGE(TAG, "GATT notify not ready %llu ms after connect (svc_end=%u write=%u notify=%u dsc_started=%d); terminating to rescan",
+                         (unsigned long long)(now - s_connected_at_ms),
+                         (unsigned)s_svc_end, (unsigned)s_write_handle, (unsigned)s_notify_handle, (int)s_dsc_started);
+                if (s_ble->conn_handle != 0xFFFF) {
+                    ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+                }
+            } else if (s_notify_ready && !s_handshake_sent) {
+                /* JK beeps on every command write. Send the startup pair once
+                 * notifications are on; cell info then streams by itself. */
+                ESP_LOGI(TAG, "Handshake attempt %u: sending 0x96 (settings) + 0x97 (device info)", s_handshake_tries + 1);
                 jk_bms_ble_request_settings();
                 vTaskDelay(400 / portTICK_PERIOD_MS);
                 jk_bms_ble_request_device_info();
@@ -891,11 +927,15 @@ void jk_bms_ble_task(void *arg)
                 s_handshake_tries++;
                 s_handshake_ms = app_now_ms();
             } else if (s_handshake_sent && !s_ble->bms.online &&
-                       (now - s_handshake_ms) > 15000 && s_handshake_tries < 2) {
+                       (now - s_handshake_ms) > JK_HANDSHAKE_RETRY_MS && s_handshake_tries < JK_HANDSHAKE_MAX_TRIES) {
+                ESP_LOGW(TAG, "No JK frames after handshake attempt %u, retrying (try %u/%u after %llu ms)",
+                         s_handshake_tries, s_handshake_tries + 1, JK_HANDSHAKE_MAX_TRIES,
+                         (unsigned long long)(now - s_handshake_ms));
                 s_handshake_sent = false;
             } else if (s_handshake_sent && !s_ble->bms.online &&
-                       (now - s_handshake_ms) > 20000 && s_handshake_tries >= 2) {
-                ESP_LOGW(TAG, "No JK frames after handshake, reconnecting");
+                       (now - s_handshake_ms) > JK_HANDSHAKE_GIVE_UP_MS && s_handshake_tries >= JK_HANDSHAKE_MAX_TRIES) {
+                ESP_LOGW(TAG, "No JK frames after %u handshake attempts over %llu ms, reconnecting",
+                         s_handshake_tries, (unsigned long long)(now - s_handshake_ms));
                 if (s_ble->conn_handle != 0xFFFF) {
                     ble_gap_terminate(s_ble->conn_handle, BLE_ERR_REM_USER_CONN_TERM);
                 }
