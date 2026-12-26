@@ -73,7 +73,5 @@ void clear_home_widgets(void)
         home_state.pv_sub[i] = home_state.load_sub[i] = home_state.soc_sub[i] = home_state.info[i] = home_state.more[i] = NULL;
         home_state.today[i] = home_state.load_today[i] = home_state.batt_pwr[i] = NULL;
         home_state.flow[i] = home_state.avg_cell[i] = home_state.delta[i] = home_state.minmax[i] = NULL;
-        home_state.grid_w[i] = home_state.grid_sub[i] = home_state.inv_out[i] = home_state.inv_sub[i] = NULL;
-        home_state.energy_total[i] = home_state.energy_sub[i] = NULL;
     }
 }

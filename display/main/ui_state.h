@@ -73,12 +73,6 @@ typedef struct {
     lv_obj_t *avg_cell[DISPLAY_MAX_DEVICES];
     lv_obj_t *delta[DISPLAY_MAX_DEVICES];
     lv_obj_t *minmax[DISPLAY_MAX_DEVICES];
-    lv_obj_t *grid_w[DISPLAY_MAX_DEVICES];
-    lv_obj_t *grid_sub[DISPLAY_MAX_DEVICES];
-    lv_obj_t *inv_out[DISPLAY_MAX_DEVICES];
-    lv_obj_t *inv_sub[DISPLAY_MAX_DEVICES];
-    lv_obj_t *energy_total[DISPLAY_MAX_DEVICES];
-    lv_obj_t *energy_sub[DISPLAY_MAX_DEVICES];
 } home_state_t;
 
 extern home_state_t home_state;

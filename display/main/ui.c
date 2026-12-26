@@ -202,11 +202,164 @@ static void refresh_clock(void)
 
 /* Short codes for the view==2 home "more" line: the full model names
  * ("Solar battery utility (SBU)") wrap to 2-3 lines in the narrow card. */
+/* OTA popup: flags/counters set from the httpd task (ota_http.c),
+ * rendered only from LVGL context (on_tick / show_screen). The popup is
+ * a full-screen dim overlay with a centred, non-dismissible panel; the
+ * overlay is created last, so it is on top and absorbs touches before
+ * any card underneath. No buttons or handlers: it blocks touch/navigation
+ * until the flag is cleared (OTA abort) or the device reboots. In v1.1.8
+ * the panel children are centred vertically (flex_align CENTER, fixing
+ * the top-aligned mis-centring) and the warning is a separate red
+ * (COL_BAD) "DO NOT TURN OFF" label on its own line. In v1.1.9 a progress
+ * bar and a status label under the three text lines show the upload
+ * percentage (received / Content-Length, set flag-only by the httpd
+ * task); while ota_finalize_begin() runs, the bar stays at 100% and the
+ * status reads "Verifying firmware...". */
+static volatile bool s_ota_updating;
+static volatile int s_ota_progress;
+static volatile bool s_ota_finalizing;
+static lv_obj_t *s_ota_popup;
+static lv_obj_t *s_ota_bar;
+static lv_obj_t *s_ota_status;
+
+void ui_set_ota_updating(bool show)
+{
+    /* Flag only — no LVGL access from the httpd task. */
+    s_ota_updating = show;
+}
+
+void ui_set_ota_progress(int percent)
+{
+    /* Flag only — clamp to the bar's 0..100 range, no LVGL access. */
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    s_ota_progress = percent;
+}
+
+void ui_set_ota_finalizing(bool finalizing)
+{
+    /* Flag only — no LVGL access from the httpd/finalizer path. */
+    s_ota_finalizing = finalizing;
+}
+
+static void update_ota_popup_contents(void)
+{
+    if (!s_ota_bar || !s_ota_status) return;
+    int pct = s_ota_progress;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    lv_bar_set_value(s_ota_bar, pct, false);
+    /* During finalize the upload is complete: show a separate
+     * "verifying" state instead of the percentage. */
+    if (s_ota_finalizing) {
+        set_text_if(s_ota_status, "Verifying firmware...");
+    } else {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "Uploading: %d%%", pct);
+        set_text_if(s_ota_status, buf);
+    }
+}
+
+static void refresh_ota_popup(void)
+{
+    if (!s_ota_updating) {
+        if (s_ota_popup) {
+            lv_obj_delete(s_ota_popup);
+            s_ota_popup = NULL;
+            s_ota_bar = NULL;
+            s_ota_status = NULL;
+        }
+        return;
+    }
+    if (s_ota_popup) {
+        update_ota_popup_contents();
+        return; /* Already on top; refresh the bar/status on every tick. */
+    }
+    if (!g_ui.root) return;
+
+    lv_obj_t *overlay = lv_obj_create(g_ui.root);
+    lv_obj_set_size(overlay, SCREEN_W, SCREEN_H);
+    lv_obj_set_style_bg_color(overlay, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(overlay, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(overlay, 0, 0);
+    lv_obj_remove_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);
+    /* Keep overlay clickable (no handler) so touches hit it, not the cards. */
+
+    lv_obj_t *panel = lv_obj_create(overlay);
+    /* 560x260 (was 560x200): room for the progress bar and status line
+     * under the three text lines, with flex centring preserved. */
+    lv_obj_set_size(panel, 560, 260);
+    lv_obj_center(panel);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(panel, 1, 0);
+    lv_obj_set_style_border_color(panel, lv_color_hex(COL_WARN), 0);
+    lv_obj_set_style_radius(panel, 12, 0);
+    lv_obj_set_style_pad_all(panel, 16, 0);
+    lv_obj_set_style_pad_row(panel, 12, 0);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+    /* Centre children vertically (and horizontally) in the fixed 260 px
+     * panel. The default flex alignment (START/START) top-aligned the
+     * labels, leaving the bottom ~2/3 of the panel empty and making the
+     * text appear vertically misaligned. LV_ALIGN_CENTER on the panel
+     * only positions the panel itself, not its contents. */
+    lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *title = label(panel, "The device is updating.",
+                            &lv_font_montserrat_24, COL_TEXT);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(title, LV_PCT(100));
+    /* Separate red warning line: its own label, so it renders on its
+     * own line, distinct from the two surrounding lines. */
+    lv_obj_t *warn = label(panel, "DO NOT TURN OFF",
+                           &lv_font_montserrat_24, COL_BAD);
+    lv_obj_set_style_text_align(warn, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(warn, LV_PCT(100));
+    lv_obj_t *sub = label(panel, "The device will reboot automatically",
+                          &lv_font_montserrat_16, COL_TEXT);
+    lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(sub, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(sub, LV_PCT(100));
+    /* Progress bar under the text lines, driven by the httpd task's
+     * flag-only progress counter on every 400 ms tick. No event handler
+     * or clickability: the overlay still absorbs touches. */
+    lv_obj_t *bar = lv_bar_create(panel);
+    lv_obj_set_size(bar, LV_PCT(100), 18);
+    lv_bar_set_min_value(bar, 0);
+    lv_bar_set_max_value(bar, 100);
+    lv_bar_set_value(bar, s_ota_progress < 0 ? 0 : (s_ota_progress > 100 ? 100 : s_ota_progress), false);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(COL_CARD2), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_radius(bar, 6, 0);
+    lv_obj_set_style_border_width(bar, 1, 0);
+    lv_obj_set_style_border_color(bar, lv_color_hex(COL_BORDER), 0);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    /* Status line: percentage while uploading, "Verifying firmware..."
+     * while the finalizer runs (bar held at 100%). */
+    lv_obj_t *status = label(panel, s_ota_finalizing ? "Verifying firmware..." : "Uploading: 0%",
+                             &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_set_style_text_align(status, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(status, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(status, LV_PCT(100));
+    s_ota_popup = overlay;
+    s_ota_bar = bar;
+    s_ota_status = status;
+    update_ota_popup_contents();
+}
+
 /* Rebuilds the root for the given screen and refreshes it (home/device). */
 void show_screen(screen_id_t id)
 {
     g_ui.screen = id;
     clear_ptrs();
+    s_ota_popup = NULL; /* Old popup, if any, is deleted by lv_obj_clean. */
+    s_ota_bar = NULL;
+    s_ota_status = NULL;
     lv_obj_clean(g_ui.root);
     if (id == SCR_WELCOME) build_welcome();
     else if (id == SCR_HOME) build_home();
@@ -215,12 +368,17 @@ void show_screen(screen_id_t id)
     else build_setup();
     if (id == SCR_HOME) refresh_home();
     if (id == SCR_DEVICE) refresh_device();
+    /* Re-apply the OTA popup after a screen rebuild (lv_obj_clean deleted
+     * it); the flag persists across rebuilds, so an OTA in progress stays
+     * visible on every screen until abort or reboot. */
+    refresh_ota_popup();
 }
 
 /* 400 ms LVGL timer: refresh clock, home/device, and Wi-Fi scan state. */
 static void on_tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
+    refresh_ota_popup();
     refresh_clock();
     if (g_ui.screen == SCR_HOME) refresh_home();
     else if (g_ui.screen == SCR_DEVICE) refresh_device();

@@ -184,6 +184,12 @@ button,input{font-family:inherit}
 .dialog h2{margin:0 0 8px;font-size:22px}
 .dialog p{margin:0 0 14px;color:var(--muted);font-size:15px;line-height:1.4}
 .dialog.strong{border-color:var(--bad)}
+.ota-dialog{width:560px;min-height:260px;background:var(--card);border:1px solid var(--warn);border-radius:14px;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+.ota-dialog h2{margin:0;color:var(--text);font-size:22px}
+.ota-dialog h3{margin:0;color:var(--bad);font-size:22px;font-weight:700}
+.ota-dialog p{margin:0;color:var(--text);font-size:15px;line-height:1.4}
+.ota-progress{width:100%;height:18px;background:var(--card2);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.ota-progress-fill{height:100%;background:var(--accent);border-radius:6px}
 .toast{position:absolute;left:12px;right:12px;bottom:68px;background:#1c2634;border:1px solid var(--ok);
   color:var(--ok);border-radius:10px;padding:10px 12px;font-weight:700;display:none}
 .toast.show{display:block}
@@ -213,7 +219,8 @@ const SCENES = [
   ['offline','Offline device'],
   ['empty','No devices'],
   ['keyboard','Keyboard'],
-  ['confirm','Output confirm']
+  ['confirm','Output confirm'],
+  ['ota','OTA update']
 ];
 
 const devices = [
@@ -283,6 +290,7 @@ function setScene(name){
   if(name==='empty'){ui.screen='empty'}
   if(name==='keyboard'){ui.screen='setup'; ui.setup='wifi'; ui.wifiSsid='Home-Solar'; ui.wifiPass=''; ui.kb='wifiPass'}
   if(name==='confirm'){ui.screen='device'; ui.selected=1; ui.tab='controls'; ui.dialog={kind:'strong', action:'off'}}
+  if(name==='ota'){ui.screen='ota'; ui.dialog=null}
   render();
 }
 
@@ -292,7 +300,7 @@ function renderScenes(){
 }
 
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.1.3</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.1.6</div><div class="grow"></div>
     <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
     <span class="pill ok"><span class="dot"></span>MQTT</span>
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
@@ -341,7 +349,13 @@ function homeScreen(){
    * dominant-horizontal press/release movement; a tap opens the device).
    * Swiping past the last page wraps to page 0 and past the first wraps
    * to the last page. The firmware animates the new page sliding in from
-   * +/-160 px over 300 ms; this mockup renders the settled page. */
+   * +/-160 px over 300 ms; this mockup renders the settled page.
+   * v1.1.4: firmware removed the view-1 GRID / INVERTER / ENERGY TOTAL
+   * detail row and enlarged the three rows above it (metrics 108 px,
+   * extra/health values Montserrat 24). v1.1.5: view-1 font increases
+   * using only already-enabled Montserrat sizes (extra/health values
+   * 24 -> 28, MIN/MAX 16 -> 20, captions 12 -> 14, metrics subs 14 -> 16);
+   * this mockup keeps its generic metrics3 card rendering. */
    * The view (single/dual/grid) follows the number of cards on the page. */
   const count = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
   const pages = Math.max(1, Math.ceil(list.length / count));
@@ -368,6 +382,27 @@ function emptyScreen(){
     <p>Add an inverter and its MQTT topic prefixes. Each device needs its own Growatt prefix, and a JK-BMS prefix if that pack is monitored.</p>
     <button class="btn primary" data-go="setup-devices">Add a device</button>
   </div></div></section>`;
+}
+
+function otaScreen(){
+  /* v1.1.9: OTA popup, centred and non-dismissible (no buttons) while an
+   * upload is in progress; the full-screen dim overlay blocks touches.
+   * The firmware shows this flag-set popup on the LVGL tick and dismisses
+   * it only on reboot. In v1.1.8 the panel content is vertically centred
+   * (flex centre) and the warning is a separate red "DO NOT TURN OFF"
+   * line, separate from "The device is updating." and
+   * "The device will reboot automatically". In v1.1.9 a progress bar
+   * under the text shows the upload percentage ("Verifying firmware..."
+   * while the finalizer runs, bar at 100%). In v1.1.10 no UI change:
+   * the fix is internal only (LVGL task to PSRAM, MQTT start backoff). */
+  return `<section class="screen">${headerHome()}<div class="body"></div>
+    <div class="overlay"><div class="ota-dialog">
+      <h2>The device is updating.</h2>
+      <h3>DO NOT TURN OFF</h3>
+      <p>The device will reboot automatically</p>
+      <div class="ota-progress"><div class="ota-progress-fill" style="width:70%"></div></div>
+      <p>Uploading: 70%</p>
+    </div></div></section>`;
 }
 
 function deviceScreen(){
@@ -711,6 +746,7 @@ function render(){
   renderScenes();
   let html = '';
   if(ui.screen==='home') html = homeScreen();
+  else if(ui.screen==='ota') html = otaScreen();
   else if(ui.screen==='empty') html = emptyScreen();
   else if(ui.screen==='device') html = deviceScreen();
   else if(ui.screen==='welcome') html = welcomeScreen();

@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.3`
+The home header shows the display firmware version as `ESPGrowatt v1.1.10`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.3 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.10 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -32,45 +32,72 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
 * Shows an all-devices overview, then a device dashboard with Overview,
   Inverter, Battery, and Controls. The overview uses a full-page layout
   for one device, two tall columns for two devices, and a filled grid for
-  three or four devices. In v1.1.0 the home screen pages enabled devices
-  by the `home_count` setting (1, 2, or 4 per page, default 4): `home_page_count()`
-  in `logic.c` computes `ceil(configured / count)` pages, and the view
-  per page is selected from the number of cards on that page (1 → view 1,
-  2 → view 2, ≥3 → view 3). Swiping left/right on a home card pages
-  through the remaining devices (with a header "n / pages" indicator),
-  and the last partial page uses the view for its card count. In v1.1.1
-  the card disables LVGL gesture bubbling (so gesture events reach the
-  card) and tracks press/release: a dominant-horizontal movement beyond
-  40 px pages, while a tap opens the device, with `swipe_suppress_click`
-  suppressing the trailing click after a swipe. In v1.1.2 the swipe
-  direction was reversed: a swipe LEFT (negative `dx` / `LV_EVENT_GESTURE_LEFT`)
-  now goes to the next page and a swipe RIGHT to the previous page, and
-  `home_page_step()` animates the newly rebuilt home body sliding in from
-  +/-160 px to x=0 over 300 ms (ease-out) instead of an instant rebuild.
-  In v1.1.3 home paging is circular: `home_page_step()` applies `delta`
-  modulo `pages` via the pure `home_next_page()` helper in `logic.c`, so
-  swiping past the last page wraps to page 0 and swiping past the first
-  page wraps to the last page. The animation uses the raw swipe delta
-  (not the wrapped page difference), preserving slide direction on wraps.
-  The `swipe_suppress_click` lifecycle, the "n / pages" indicator, and the
-  v1.0.8/v1.1.0/v1.1.1/v1.1.2 height fixes are preserved.
-* Overview uses the same solar / grid / inverter / load / battery power-flow
-  map as the web dashboard. The battery node, home battery power, and the
-  Battery tab use green for charging and red for discharging.
+  three or four devices.
 * Home views are selected by the number of cards on the current page (the
   `home_count` setting slices enabled devices into pages): one card uses
   view 1 (full-page single card), two use view 2 (two tall columns), and
-  three or four use view 3 (filled grid). View 1 shows SOLAR TODAY / LOAD TODAY /
-  BATTERY, the AVG CELL / CELL DIFF / MIN-MAX health strip, and a GRID /
-  INVERTER / ENERGY TOTAL detail row, plus `info` (inverter temperature)
-  and `more` (output/charge/BMS age) as single-line CLIP rows. The green
-  flow-story and bottom status lines were removed from view 1 in v1.0.7.
-  In v1.0.8 the detail row reserves an explicit 80 px height (min 72) for
-  its caption/value/sub-label content and `info`/`more` are fixed at 20 px,
-  so the GRID/INVERTER/ENERGY TOTAL sub-labels and the info/more rows no
-  longer clip at the card bottom; the extra and health rows flex-grow to
-  absorb the remaining free space and the card's 12 px bottom padding is
-  the internal bottom margin. Views 2 and 3 keep their flow/note rows.
+  three or four use view 3 (filled grid). `home_page_count()` in `logic.c`
+  computes `ceil(configured / count)` pages (1, 2, or 4 per page, default
+  4). Swiping left/right on a home card pages through the remaining
+  devices (with a header "n / pages" indicator), and the last partial page
+  uses the view for its card count. The card disables LVGL gesture
+  bubbling so gesture events reach the card, and tracks press/release:
+  a dominant-horizontal movement beyond 40 px pages, while a tap opens
+  the device, with `swipe_suppress_click` suppressing the trailing click
+  after a swipe. Swipe LEFT (negative `dx` / `LV_EVENT_GESTURE_LEFT`)
+  goes to the next page and a swipe RIGHT to the previous page. Paging
+  is circular: `home_page_step()` applies `delta` modulo `pages` via the
+  pure `home_next_page()` helper in `logic.c`, so swiping past the last
+  page wraps to page 0 and swiping past the first page wraps to the last
+  page. The animation uses the raw swipe delta (not the wrapped page
+  difference), preserving slide direction on wraps. `home_page_step()`
+  animates the newly rebuilt home body sliding in from +/-160 px to x=0
+  over 300 ms (ease-out) instead of an instant rebuild.
+* Overview uses the same solar / grid / inverter / load / battery power-flow
+  map as the web dashboard. The battery node, home battery power, and the
+  Battery tab use green for charging and red for discharging.
+* View 1 shows SOLAR TODAY / LOAD TODAY / BATTERY, the AVG CELL / CELL DIFF
+  / MIN-MAX health strip, plus `info` (inverter temperature) and `more`
+  (output/charge/BMS age) as single-line CLIP rows. View 1 has no
+  GRID / INVERTER / ENERGY TOTAL detail row and no flow-story / bottom
+  status lines; views 2/3 keep their flow/note rows. Metrics are
+  108 px (120x38 battery icon, captions Montserrat 14, subs Montserrat 16,
+  values Montserrat 28, SOC text Montserrat 16); extra/health values are
+  Montserrat 28, MIN/MAX Montserrat 20, captions Montserrat 14, with 6 px
+  `pad_row` and flex-grow absorbing the remaining space. `info`/`more`
+  (Montserrat 16) stay fixed at 20 px and the card's 12 px bottom padding
+  remains the internal bottom margin. Views 2/3 keep Montserrat 12/14
+  metrics captions/subs.
+* `POST /ota` shows a centred, non-dismissible OTA popup while the upload
+  is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
+  no LVGL access from the httpd task) before `esp_ota_begin()`, after
+  `mqtt_mon_pause_polling()`. The 400 ms LVGL tick in `ui.c` renders a
+  full-screen dim overlay with a centred panel. The overlay is created
+  last (on top) and absorbs touches, blocking navigation, until the flag
+  is cleared on an OTA abort/failure or the device reboots (fresh boot
+  resets the flag). The panel is centred with flex alignment
+  `LV_FLEX_ALIGN_CENTER` (main/cross/place). The warning is a separate
+  red (`COL_BAD`) `DO NOT TURN OFF` label on its own line, separate from
+  "The device is updating." (Montserrat 24, `COL_TEXT`) and "The device
+  will reboot automatically" (Montserrat 16, `COL_TEXT`). The panel
+  border remains `COL_WARN`. A progress bar under the text lines shows
+  the upload percentage: `ota_http.c` sets a flag-only
+  `ui_set_ota_progress()` counter after each successful `esp_ota_write()`
+  (computed as `received * 100 / Content-Length`, clamped 0..100), and
+  `ui_set_ota_finalizing()` while `ota_finalize_begin()` runs, holding
+  the bar at 100% with a "Verifying firmware..." status. The 400 ms LVGL
+  tick updates the bar (`lv_bar_set_value`, 560×260 panel) from the
+  volatile counters, never from the httpd task; aborts reset them via
+  `ota_popup_abort()`.
+* `esp_ota_end()` / `esp_ota_set_boot_partition()` run from an
+  internal-DRAM finalizer task (`ota_finalize.c`, 16 KiB internal stack,
+  created early in `app_main()` before LVGL/net_task), not from the
+  PSRAM-backed httpd task, because `esp_image_verify()` ->
+  `esp_mmu_map()` -> `esp_cache_freeze_caches_disable_interrupts()` asserts
+  a DRAM stack pointer. `mqtt_mon_pause_polling()` clears
+  `s_started`/`s_connected` and destroys the client, so no MQTT activity
+  occurs during finalize. `esp_ota_begin()`/`esp_ota_write()` still run in
+  the httpd task.
 * Growatt metrics older than 60 seconds (`METRICS_STALE_MS`) are stale and
   JK-BMS data older than 60 seconds (`JK_FRESH_MS`) is stale on the display.
   The inverter's own JK-BMS `online` flag still uses 15 s.
@@ -89,20 +116,28 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   hyphen; the em dash U+2014 is not in the Montserrat 14 glyph range), and
   `No IP` when not connected. The inverter Settings page likewise shows
   `wifi-current`/`wifi-sta` with the assigned IP in STA and AP modes.
-* In v1.0.11, `ota_http.c` increased the httpd task stack to 32768 (matching
-  `main/web_ui.c`) and allocated it in PSRAM (`MALLOC_CAP_SPIRAM`), since
-  the `net_task` stack was likewise allocated in PSRAM in `main.c` for the
-  same internal-heap reason, fixing `net_task` never running and hence no
-  MQTT polling.
-  free internal heap at boot is only ~15 KiB — below even a 16 KiB internal
-  stack — so the default internal allocation failed with
-  `ESP_ERR_HTTPD_TASK` and `httpd_start` failed every boot, leaving
-  `GET /version`/`POST /ota` unreachable. It also logs the `esp_err_t` from
-  `httpd_start()` and URI registration.
-  MQTT `ERROR`/`DISCONNECTED`/init/start failures are likewise logged in
-  `mqtt_mon.c` for serial diagnosis.
-* Dual OTA partitions (introduced in v1.0.9): `nvs` 0x9000/0x4000 (shrunk from
-  0x6000 to fit `otadata` before `phy_init`), `phy_init` 0xf000/0x1000,
+* The httpd task stack is 32768 bytes and allocated in PSRAM
+  (`MALLOC_CAP_SPIRAM`), since the `net_task` stack is likewise allocated
+  in PSRAM in `main.c` and free internal heap at boot is only ~15 KiB.
+  It also logs the `esp_err_t` from `httpd_start()` and URI registration.
+  MQTT `ERROR`/`DISCONNECTED`/init/start failures are likewise logged
+  in `mqtt_mon.c` for serial diagnosis.
+* `esp_mqtt_client_start()` requires internal heap for the upstream MQTT
+  worker task (6,144-byte internal-DRAM stack, plain
+  `xTaskCreate`/`xTaskCreatePinnedToCore`, no `MALLOC_CAP_SPIRAM`). The
+  LVGL adapter task (16 KiB) is moved to PSRAM (`stack_in_psram = true`)
+  in `main.c`, freeing enough internal heap for the MQTT worker task.
+  The upstream `WithCaps` variant
+  (`xTaskCreatePinnedToCoreWithCaps` / `xTaskCreateWithCaps` with
+  `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) is stored as
+  `display/patches/mqtt_client_psram.patch` for
+  `components/mqtt/esp-mqtt/mqtt_client.c` but is not applied by default
+  — no clean component override exists for the IDF mqtt component, so
+  patching `$IDF_PATH` is not reproducible. `mqtt_mon.c` logs
+  `esp_get_free_internal_heap_size()`/`esp_get_free_heap_size()` before
+  `esp_mqtt_client_init()`/`esp_mqtt_client_start()` and, on failure,
+  backs off 5 s -> 10 s -> 30 s instead of retrying every 500 ms.
+* Dual OTA partitions: `nvs` 0x9000/0x4000, `phy_init` 0xf000/0x1000,
   `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000 and
   `ota_1` 0x310000/0x300000 (3 MB each, `ota_0`/`ota_1` aligned to
   0x10000 as required for app partitions). The current firmware (~1.6 MB)
@@ -110,7 +145,8 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   `version`/`ui`/`partition`/`offset`/`size`; `POST /ota` (Content-Length
   required, no global device PIN on the display — LAN only) stops MQTT
   polling before `esp_ota_begin()`, then `esp_ota_end()` /
-  `esp_ota_set_boot_partition()` and reboots. After startup,
+  `esp_ota_set_boot_partition()` (run from the internal-DRAM
+  `ota_finalize` task) and reboots. After startup,
   `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image.
   Do not flash the root inverter build to `ttyACM0`.
 
@@ -131,7 +167,8 @@ idf.py -p /dev/ttyACM0 flash
 ```
 
 Subsequent updates are via OTA over the LAN (build from `display/`,
-`curl -T display/build/ESPGrowattDisplay.bin http://<display-ip>/ota`,
+`curl -X POST --data-binary @display/build/ESPGrowattDisplay.bin http://<display-ip>/ota`
+(POST, not `curl -T` — `-T` sends PUT and the display rejects it with 405),
 then verify with `GET /version`). Do not flash the root inverter build
 to `ttyACM0` and do not OTA the display from a different project.
 

@@ -4,7 +4,10 @@
 
 /* Initialises MQTT monitor state. MQTT connection failures are logged
  * (MQTT_EVENT_ERROR / DISCONNECTED / esp_mqtt_client_init/start failures)
- * in mqtt_mon.c so connectivity is diagnosable from serial logs. */
+ * in mqtt_mon.c so connectivity is diagnosable from serial logs. In
+ * v1.1.10, init/start failures log free_internal/free_heap before and
+ * after the call and back off 5 s -> 10 s -> 30 s instead of retrying
+ * every 500 ms; poll() is a no-op until the backoff expires. */
 void mqtt_mon_init(void);
 /* Releases the client and resets all devices (called on settings save). */
 void mqtt_mon_apply(void);

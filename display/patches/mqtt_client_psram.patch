@@ -1,0 +1,18 @@
+--- a/components/mqtt/esp-mqtt/mqtt_client.c
++++ b/components/mqtt/esp-mqtt/mqtt_client.c
+@@ -1867,13 +1867,13 @@
+     esp_err_t err = ESP_OK;
+ #if MQTT_CORE_SELECTION_ENABLED
+     ESP_LOGD(TAG, "Core selection enabled on %u", MQTT_TASK_CORE);
+-    if (xTaskCreatePinnedToCore(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle, MQTT_TASK_CORE) != pdTRUE) {
++    if (xTaskCreatePinnedToCoreWithCaps(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle, MQTT_TASK_CORE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE) {
+         ESP_LOGE(TAG, "Error create mqtt task");
+         err = ESP_FAIL;
+     }
+ #else
+     ESP_LOGD(TAG, "Core selection disabled");
+-    if (xTaskCreate(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle) != pdTRUE) {
++    if (xTaskCreateWithCaps(esp_mqtt_task, "mqtt_task", client->config->task_stack, client, client->config->task_prio, &client->task_handle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdTRUE) {
+         ESP_LOGE(TAG, "Error create mqtt task");
+         err = ESP_FAIL;
+     }

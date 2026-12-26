@@ -16,41 +16,60 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 | [configuration.md](configuration.md) | `config.h`, `sdkconfig.defaults`, partitions, build/flash |
 | [../display/README.md](../display/README.md) | Waveshare 800×480 MQTT monitor, setup, and flash |
 
-## Current status (2026-12-26, uncommitted display changes included, display v1.1.3)
+## Current status
 
 - Inverter firmware: `ESPGROWATT_VERSION` `1.1.0` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
   [ota.md](ota.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.3`
+- Display firmware: `DISPLAY_VERSION` `1.1.10`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
-  Home views are 1 (single), 2 (dual), and 3 (grid for three
-  or four devices) selected by the number of cards on the current page;
-  in v1.1.0 the `home_count` setting (1, 2, or 4, default 4) slices
-  enabled devices into `ceil(configured / count)` pages, with left/right
-  swipe paging and a header "n / pages" indicator. In v1.1.1 the card
-  disables gesture bubbling and press/release tracking pages only on a
-  dominant-horizontal movement beyond 40 px, distinguishing a swipe from
-  a tap. In v1.1.2 the swipe direction was reversed (left swipe -> next
-  page, right swipe -> previous page) and `home_page_step()` animates
-  the rebuilt home body sliding in from +/-160 px to x=0 over 300 ms
-  ease-out. In v1.1.3 home paging is circular: `home_page_step()` applies
-  `delta` modulo `pages` via `home_next_page()` in `logic.c`, wrapping
-  last -> first and first -> last, while preserving the swipe animation
-  direction, `swipe_suppress_click`, and the "n / pages" indicator.
-  View 1 lost its
-  flow-story / bottom-status lines in v1.0.7 and in v1.0.8 reserves
-  explicit height for the detail row's sub-labels and the info/more rows
-  so they no longer clip at the card bottom. Post-setup Settings open the
-  `SETUP_MAIN` landing page, which shows the home display count and the
-  assigned STA IP (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>`
-  (plain ASCII hyphen; the em dash U+2014 is not in the Montserrat 14
-  glyph range) when connected, `No IP` when not. The display treats Growatt and JK
-  data as stale after 60 s (the inverter's JK-BMS `online` flag still
-  uses 15 s). See [../display/README.md](../display/README.md) and
-  [ota.md](ota.md).
+  The LVGL adapter task moves to PSRAM, freeing 16 KiB of internal heap
+  so the upstream 6,144-byte MQTT worker task (`esp_mqtt_client_start()`)
+  allocates on a fresh boot; `mqtt_mon.c` logs free internal/heap before
+  init/start and backs off 5 s -> 10 s -> 30 s on repeated failures
+  instead of retrying every 500 ms.
+  `POST /ota` sets a flag before `esp_ota_begin()` that the LVGL tick
+  renders as a centred, non-dismissible popup blocking touches until
+  reboot or OTA abort. The popup's children are vertically centred
+  (flex `LV_FLEX_ALIGN_CENTER`) and the warning is a separate red
+  (`COL_BAD`) `DO NOT TURN OFF` label on its own line, separate from
+  "The device is updating." and "The device will reboot automatically".
+  A progress bar under the text lines shows the upload percentage
+  (flag-only `ui_set_ota_progress()` after each `esp_ota_write()`,
+  `received * 100 / Content-Length`, clamped 0..100) and "Verifying
+  firmware..." during finalize (bar held at 100%). `esp_ota_end()` /
+  `esp_ota_set_boot_partition()` run from an internal-DRAM `ota_finalize`
+  task (not the PSRAM httpd task) to avoid the
+  `s_task_stack_is_sane_when_cache_frozen()` crash after a successful
+  upload; MQTT is fully paused/destroyed before finalize.
+  Home views are 1 (single), 2 (dual), and 3 (grid for three or four
+  devices) selected by the number of cards on the current page; the
+  `home_count` setting (1, 2, or 4, default 4) slices enabled devices
+  into `ceil(configured / count)` pages, with left/right swipe paging
+  and a header "n / pages" indicator. The card disables gesture bubbling
+  and press/release tracking pages only on a dominant-horizontal
+  movement beyond 40 px, distinguishing a swipe from a tap. Swipe LEFT
+  goes to the next page, swipe RIGHT to the previous page, and
+  `home_page_step()` animates the rebuilt home body sliding in from
+  +/-160 px to x=0 over 300 ms ease-out. Paging is circular:
+  `home_page_step()` applies `delta` modulo `pages` via `home_next_page()`
+  in `logic.c`, wrapping last -> first and first -> last, while preserving
+  the swipe animation direction, `swipe_suppress_click`, and the
+  "n / pages" indicator. View 1 has no GRID / INVERTER / ENERGY TOTAL
+  detail row and no flow-story / bottom-status lines; metrics are 108 px
+  with extra/health values Montserrat 28 and MIN/MAX Montserrat 20,
+  captions Montserrat 14, while info/more stay fixed at 20 px. Views 2/3
+  keep their flow/note rows and Montserrat 12/14 metrics captions/subs.
+  Post-setup Settings open the `SETUP_MAIN` landing page, which shows the
+  home display count and the assigned STA IP (`wifi_app_ip()`) as
+  `Wi-Fi: <SSID> - <IP>` (plain ASCII hyphen; the em dash U+2014 is not
+  in the Montserrat 14 glyph range) when connected, `No IP` when not.
+  The display treats Growatt and JK data as stale after 60 s (the
+  inverter's JK-BMS `online` flag still uses 15 s). See
+  [../display/README.md](../display/README.md) and [ota.md](ota.md).
 - Polling reads input 0-97 and holding 0-112. Live writes go through
   `POST /write` behind the device PIN. See [modbus.md](modbus.md) and
   [web-ui.md](web-ui.md).

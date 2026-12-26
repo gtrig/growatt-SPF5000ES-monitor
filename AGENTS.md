@@ -18,10 +18,11 @@ diagnosing either device.
   `ttyACM0`, tracking which changes from multiple agents are pending,
   verifying each device after a flash/OTA with `GET /version` or
   `GET /jk_bms` / `GET /status.json`, and preventing concurrent or
-  out-of-order deployments when multiple agents have unmerged work),
-  or a senior documentation expert (responsible for keeping `AGENTS.md`,
-  `display/README.md`, `docs/*.md`, and UI mockups accurate and up to
-  date after every change).
+  out-of-order deployments when multiple agents have unmerged work.
+  This expert is the **only** agent allowed to build/flash/OTA — no other
+  agent may deploy a device), or a senior documentation expert (responsible
+  for keeping `AGENTS.md`, `display/README.md`, `docs/*.md`, and UI
+  mockups accurate and up to date after every change).
 - When receiving a message, delegate it to an expert subagent accordingly
   (do not do the implementation yourself unless the message is a direct
   question or a trivial, low-risk edit). Give the subagent the relevant
@@ -30,6 +31,30 @@ diagnosing either device.
 - Keep documentation up to date whenever a change is made (see
   ## Documentation — mandatory below), and never commit automatically —
   ask the user before committing.
+
+## Agent orchestration — PM rules
+
+- **One task, one agent.** Assign exactly one expert subagent per task;
+  give it one clear objective and wait for its report before launching a
+  parallel agent that touches the same files. Do not launch two agents
+  that can edit the same files (e.g. `ui_home.c`, `ui_common.h`, docs)
+  at the same time — the dirty tree is the shared state.
+- **Deployment is exclusive.** Only the senior distribution expert may
+  build, flash (`ttyACM0`), or push OTA updates. No other agent (UI/UX,
+  ESP-IDF, MQTT, documentation) may run `idf.py flash`, `curl ... /ota`,
+  or push a binary to a device. UI/UX and ESP-IDF agents may build and
+  report, but they must not deploy. The PM never deploys either.
+- **Commit is exclusive.** Only the senior Git expert may run `git commit`;
+  other agents leave changes uncommitted for the Git expert to split and
+  commit per feature. The PM never commits.
+- **Report back before next step.** Every subagent must report back with
+  its changes, verification, and dirty-tree state before the PM assigns
+  the next task. The PM does not launch a follow-up task until the previous
+  one is confirmed done and its report has been received.
+- **Conflict rule.** If two subagents report conflicting changes to the
+  same files (e.g. both bump `DISPLAY_VERSION`), the PM stops, reconciles
+  the diff, and asks the user before proceeding. Never let two agents
+  push the same device twice.
 
 ## Layout
 
@@ -99,90 +124,117 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   60 s (`JK_FRESH_MS`) are stale on the display. (The inverter's own
   JK-BMS `online` flag still uses 15 s.) Controls send PIN-protected
   MQTT commands.
+- Partitions (`display/partitions.csv`): `nvs` 0x9000/0x4000, `phy_init`
+  0xf000/0x1000, `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000,
+  `ota_1` 0x310000/0x300000 (3 MB each, total ≤ 8 MB; ~1.6 MB firmware
+  fits). Do not flash the root build to `ttyACM0` and do not OTA the
+  display from a different project.
 - Build and flash **only** from `display/`: `cd display && idf.py build &&
   idf.py -p /dev/ttyACM0 flash` for the first install. Subsequent updates
   are via OTA: `POST /ota` on the display (Content-Length required, no
   global device PIN — LAN only; stops MQTT polling before
   `esp_ota_begin()`, then `esp_ota_end()` / `esp_ota_set_boot_partition()`
   and reboots; `GET /version` returns `version`/`ui`/`partition`/`offset`/
-  `size`). Display partitions (introduced in v1.0.9): `nvs` 0x9000/0x4000 (shrunk
-  from 0x6000 to fit `otadata` before `phy_init`), `phy_init`
-  0xf000/0x1000, `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000,
-  `ota_1` 0x310000/0x300000 (3 MB each, total ≤ 8 MB; ~1.6 MB firmware
-  fits). Do not flash the root build to `ttyACM0` and do not OTA the
-  display from a different project.
-- The home header shows the display version as `ESPGrowatt v1.1.3`
+  `size`). `esp_ota_begin()`/`esp_ota_write()` run in the httpd task;
+  `esp_ota_end()`/`esp_ota_set_boot_partition()` run in the internal-DRAM
+  `ota_finalize.c` task (16 KiB internal stack, created early in
+  `app_main()` before LVGL/net_task), because `esp_image_verify()` ->
+  `esp_mmu_map()` -> `esp_cache_freeze_caches_disable_interrupts()` asserts
+  a DRAM stack pointer and the PSRAM httpd stack fails it. Before
+  finalize, `mqtt_mon_pause_polling()` clears `s_started`/`s_connected`
+  and destroys the client, so no MQTT activity occurs during finalize.
+  After startup, `esp_ota_mark_app_valid_cancel_rollback()` confirms the
+  new image. The httpd task stack is 32768 bytes, allocated in PSRAM
+  (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
+  URI-registration `esp_err_t`s are logged, as are MQTT
+  `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
+- The home header shows the display version as `ESPGrowatt v1.1.10`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.3 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.10 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
-- In v1.1.0, the home screen pages enabled devices by `home_count`
-  (1, 2, or 4, default 4): `home_page_count()`/`home_view_for_page()` in
-  `logic.c` compute `ceil(configured / count)` pages, and the view per
-  page is 1 (single), 2 (dual), or 3 (grid) from the number of cards on
-  that page. `SETUP_MAIN` shows "Show <n> per page" and opens
-  `SETUP_HOME_COUNT` to change it; swiping left/right on a home card
-  moves between pages, tracking `home_state.home_page` (reset in
-  `clear_ptrs()`), with a header page indicator "n / pages" and the swipe
-  suppressing the trailing card click. The last partial page uses the view
-  for its card count, preserving the v1.0.8/v1.0.10 view-1 height fixes.
-- In v1.1.1, swipe paging was fixed (`home_card()` in `ui_home.c`): LVGL
-  gesture events were bubbling to the screen root because the card
-  (and its children) default to `gesture_bubble=1`, so `home_gesture()`
-  never received `LV_EVENT_GESTURE_LEFT`/`RIGHT` and the trailing click
-  opened a device instead. The card now disables gesture bubbling so the
-  gesture reaches the card itself, and `home_press()`/`home_release()`
-  track the press point and page only on a dominant-horizontal release
-  movement beyond 40 px (above the 10 px scroll limit, below LVGL's
-  50 px gesture threshold, which also resets on slow drags). A swipe
-  sets `swipe_suppress_click` (consumed by `open_device()`) and the next
-  card press clears a stale flag, so a truncated release does not swallow
-  the next tap. `home_page_step()` clamped into 0..`pages`-1 (superseded
-  by the circular wrap in v1.1.3) and rebuilt via
-  `rebuild_home_body()`/`refresh_home()` for both gesture and manual
-  release paths.
-- In v1.1.2, the swipe direction was reversed (`home_gesture()` and
-  `home_release()` in `ui_home.c`): swipe LEFT (negative `dx` /
-  `LV_EVENT_GESTURE_LEFT`) now goes to the next page, swipe RIGHT
-  (positive `dx` / `LV_EVENT_GESTURE_RIGHT`) to the previous page —
-  the previous mapping (right → next) was reported as "in reverse".
-  `home_page_step()` now also animates the newly rebuilt home body:
-  `animate_home_page()` slides it in from `+/-160 px` (`home_page_anim_exec`
-  on `lv_obj_set_x`, 300 ms, `lv_anim_path_ease_out`, `early_apply`)
-  to `x=0`, so a page change is visible instead of an instant rebuild.
-  The animation is non-blocking and does not alter the `swipe_suppress_click`
-  lifecycle or the v1.0.8/v1.1.0/v1.1.1 height fixes.
-- In v1.1.3, home paging became circular: `home_page_step()` in `ui_home.c`
-  no longer clamps into 0..`pages`-1 but applies `delta` modulo `pages`
-  via the pure `home_next_page()` helper in `logic.c`, so swiping past the
-  last page wraps to page 0 and swiping past the first page wraps to the
-  last page. `animate_home_page()` keeps using the raw swipe delta (not
-  the wrapped page difference), so a wrap still slides in from the side
-  the finger swiped away from (+160 px for next, -160 px for previous).
-  The `swipe_suppress_click` lifecycle, the header "n / pages" indicator,
-  and the v1.0.8/v1.1.0/v1.1.1/v1.1.2 height fixes are preserved.
-  `rebuild_home_body()` still safety-clamps a stale `home_page` after a
-  settings/device change. Unit tests cover the wrap in
-  `display/tests/logic_test.c` (`home_next_page` cases).
-- In v1.0.11, `display/main/ota_http.c` increased the httpd task stack from
-  16384 to 32768 (matching `main/web_ui.c`) and logs the `esp_err_t` from
-  `httpd_start()`/URI registration; `display/main/mqtt_mon.c` logs
-  `MQTT_EVENT_ERROR`/`DISCONNECTED` and `esp_mqtt_client_init()`/`start()`
-  failures, so `httpd_start` / MQTT failures are diagnosable from serial logs.
+- **Home paging (`home_count`):** the home screen pages enabled devices
+  by `home_count` (1, 2, or 4, default 4): `home_page_count()`/
+  `home_view_for_page()` in `logic.c` compute `ceil(configured / count)`
+  pages, and the view per page is 1 (single), 2 (dual), or 3 (grid) from
+  the number of cards on that page. `SETUP_MAIN` shows "Show <n> per page"
+  and opens `SETUP_HOME_COUNT` to change it. Swiping on a home card moves
+  between pages, tracking `home_state.home_page` (reset in `clear_ptrs()`),
+  with a header page indicator "n / pages" and the swipe suppressing the
+  trailing card click. The last partial page uses the view for its card
+  count. The card disables LVGL gesture bubbling (`gesture_bubble=0`) so
+  gesture events reach the card itself; `home_press()`/`home_release()` in
+  `ui_home.c` track the press point and page only on a dominant-horizontal
+  release movement beyond 40 px (above the 10 px scroll limit, below
+  LVGL's 50 px gesture threshold, which also resets on slow drags). A
+  swipe sets `swipe_suppress_click` (consumed by `open_device()`) and the
+  next card press clears a stale flag, so a truncated release does not
+  swallow the next tap. Swipe LEFT (negative `dx` / `LV_EVENT_GESTURE_LEFT`)
+  goes to the next page and swipe RIGHT (positive `dx` /
+  `LV_EVENT_GESTURE_RIGHT`) to the previous page. Paging is circular:
+  `home_page_step()` applies `delta` modulo `pages` via the pure
+  `home_next_page()` helper in `logic.c`, so swiping past the last page
+  wraps to page 0 and past the first page wraps to the last. `rebuild_home_body()`
+  safety-clamps a stale `home_page` after a settings/device change. Unit
+  tests cover the wrap in `display/tests/logic_test.c` (`home_next_page`
+  cases). `home_page_step()` animates the newly rebuilt home body:
+  `animate_home_page()` slides it in from `+/-160 px`
+  (`home_page_anim_exec` on `lv_obj_set_x`, 300 ms,
+  `lv_anim_path_ease_out`, `early_apply`) to `x=0`, using the raw swipe
+  delta (not the wrapped page difference) so a wrap still slides in from
+  the side the finger swiped away from (+160 px for next, -160 px for
+  previous). The animation is non-blocking and does not alter the
+  `swipe_suppress_click` lifecycle.
+- **View 1 (single-device home, `home_fill_card`/`refresh_home`):** SOLAR/
+  LOAD/BATTERY metrics (108 px, captions Montserrat 14, subs Montserrat
+  16, values Montserrat 28, SOC text Montserrat 16), SOLAR TODAY/LOAD TODAY/
+  BATTERY power (values Montserrat 28, captions Montserrat 14), and
+  AVG CELL/CELL DIFF/MIN-MAX (values Montserrat 28, MIN/MAX Montserrat 20,
+  captions Montserrat 14), plus `info` (inverter temperature) and `more`
+  (output/charge/BMS age) as single-line CLIP rows (Montserrat 16). There
+  is no GRID/INVERTER/ENERGY TOTAL detail row in view 1, and no green
+  flow-story or bottom status lines. `info`/`more` are fixed at 20 px, with
+  6 px `pad_row` and extra/health flex-grow absorbing remaining space; the
+  12 px card pad-bottom is the internal bottom margin. Views 2/3 keep their
+  flow/note rows and their Montserrat 12/14 metrics captions/subs.
+- **OTA popup and progress:** `POST /ota` shows a centred, non-dismissible
+  OTA popup while the upload is in progress. `ota_http.c` sets
+  `ui_set_ota_updating(true)` (flag only, no LVGL access from the httpd
+  task) before `esp_ota_begin()`, after `mqtt_mon_pause_polling()`. The
+  400 ms LVGL tick in `ui.c` renders a full-screen dim overlay with a
+  centred panel (560×260) reading "The device is updating." (Montserrat
+  24, `COL_TEXT`), a separate red (`COL_BAD`) `DO NOT TURN OFF` label on
+  its own line, and "The device will reboot automatically" (Montserrat 16,
+  `COL_TEXT`), with flex alignment `LV_FLEX_ALIGN_CENTER` (main/cross/
+  place). A progress bar under the text lines shows the upload percentage:
+  `ota_http.c` sets a flag-only `ui_set_ota_progress()` counter after each
+  successful `esp_ota_write()` (computed as `received * 100 / Content-Length`,
+  clamped 0..100), and `ui_set_ota_finalizing()` while `ota_finalize_begin()`
+  runs, holding the bar at 100% with a "Verifying firmware..." status. The
+  LVGL tick renders/updates the bar (`lv_bar_set_value`) from the volatile
+  counters, never from the httpd task. Aborts reset the counters via
+  `ota_popup_abort()`. The overlay absorbs touches and blocks navigation
+  until the flag is cleared on an OTA abort/failure or the device reboots
+  (fresh boot resets the flag). The panel border stays `COL_WARN`.
+- **MQTT startup:** the upstream MQTT worker task allocates a 6,144-byte
+  internal-DRAM stack (plain `xTaskCreate`/`xTaskCreatePinnedToCore`, no
+  `MALLOC_CAP_SPIRAM`), so the LVGL adapter task (16 KiB) is moved to PSRAM
+  (`stack_in_psram = true`) in `display/main/main.c`, freeing enough
+  internal heap for the MQTT worker. The upstream `WithCaps` variant
+  (`xTaskCreatePinnedToCoreWithCaps` / `xTaskCreateWithCaps` with
+  `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) is stored at
+  `display/patches/mqtt_client_psram.patch` but is not applied by default:
+  no clean local component override exists for the IDF mqtt component, so
+  patching `$IDF_PATH` is not reproducible. `display/main/mqtt_mon.c` logs
+  `esp_get_free_internal_heap_size()`/`esp_get_free_heap_size()` before
+  `esp_mqtt_client_init()`/`esp_mqtt_client_start()` and, on failure, backs
+  off 5 s -> 10 s -> 30 s (capped) instead of retrying every 500 ms;
+  successful start, pause, resume, and settings apply reset the backoff.
+  The `ota_finalize` internal-DRAM task, the OTA popup/progress, and
+  `net_task`/httpd PSRAM stacks are unchanged.
 - `SETUP_MAIN` (Settings landing page) shows the assigned STA IP via
   `wifi_app_ip()`: `Wi-Fi: <SSID> - <IP>` when connected (plain ASCII
   hyphen, since the em dash U+2014 is not in the Montserrat 14 glyph
   range 0x20-0x7F/0xB0/0x2022), `No IP` when not connected.
-- Single-device home (view 1, `home_fill_card`/`refresh_home`): SOLAR/LOAD/
-  BATTERY metrics, SOLAR TODAY/LOAD TODAY/BATTERY power, AVG CELL/CELL
-  DIFF/MIN-MAX, and GRID/INVERTER/ENERGY TOTAL rows, plus info (inverter
-  temperature) and more (output/charge/BMS age) as single-line CLIP rows.
-  The green flow-story and bottom status lines were removed in v1.0.7.
-  In v1.0.8 the detail row reserves an explicit 80 px height (min 72) for
-  its three-line content and info/more are fixed at 20 px, so the
-  GRID/INVERTER/ENERGY TOTAL sub-labels and the info/more rows no longer
-  clip at the card bottom; extra/health keep flex-grow to absorb the
-  remaining free space, with the 12 px card bottom padding as the internal
-  bottom margin. Views 2/3 keep their flow/note rows.
 
 ## Versioning
 
@@ -191,9 +243,10 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
-- The next inverter update starts at `1.1.0` (subversion bump, not a patch).
-  Use `1.1.1`, `1.2.0`… going forward. Never reuse `1.0.42`/`1.0.43` — they
-  are superseded.
+  The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
+  (currently `1.1.10`); bump it on every display firmware change and
+  reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
+  `AGENTS.md`.
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in
   `/version`; a dirty build means uncommitted changes were flashed.
 
@@ -253,7 +306,8 @@ curl -X POST -H "X-ESPGrowatt-Pin: <pin>" --data-binary @build/ESPGrowatt.bin ht
 curl -X POST -H "X-ESPGrowatt-Pin: <pin>" --data-binary @build/ESPGrowatt.bin http://192.168.8.232/ota
 # Display: separate project, first install via ttyACM0, subsequent updates via OTA
 cd display && idf.py build && idf.py -p /dev/ttyACM0 flash
-# Display OTA: curl -T display/build/ESPGrowattDisplay.bin http://<display-ip>/ota
+# Display OTA: curl -X POST --data-binary @display/build/ESPGrowattDisplay.bin http://<display-ip>/ota
+# (use POST, not `curl -T`: -T sends PUT and the display rejects it with 405)
 # (no PIN — verify with GET /version; do not flash the root build to ttyACM0)
 ```
 

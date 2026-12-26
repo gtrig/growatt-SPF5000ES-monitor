@@ -15,8 +15,11 @@ int home_device_count(const display_settings_t *cfg);
 lv_obj_t *home_card(lv_obj_t *parent, int index, int pad);
 /* Adds a title row (device name + status badge) to a card. */
 void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font);
-/* Adds SOLAR/LOAD/BATTERY metrics, including the SOC battery icon with fill and nub. */
-void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height);
+/* Adds SOLAR/LOAD/BATTERY metrics, including the SOC battery icon with fill and nub.
+ * caption_font/sub_font let view 1 use larger caption/sub fonts (v1.1.5) while
+ * views 2/3 keep Montserrat 12/14. */
+void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height,
+                  const lv_font_t *caption_font, const lv_font_t *sub_font);
 /* Fills a home card for the 1/2/4-device layout (view 1/2/3). */
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view);
 /* Builds the home screen: header plus 1/2/4 device cards, or a no-devices placeholder. */

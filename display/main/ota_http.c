@@ -1,11 +1,19 @@
 /* HTTP OTA server: GET /version, POST /ota (mirrors main/web_ui.c).
- * Stops MQTT polling before esp_ota_begin() and restarts after a
- * successful esp_ota_end() + esp_ota_set_boot_partition(). */
+ * Stops MQTT polling and sets the OTA popup flag before esp_ota_begin()
+ * (ui.c renders it on the LVGL tick), and restarts after a successful
+ * esp_ota_end() + esp_ota_set_boot_partition(). The flag is cleared only
+ * on OTA abort/failure; a successful OTA leaves it set until reboot.
+ * v1.1.9: the upload loop also sets a flag-only progress counter
+ * (received / Content-Length, 0..100) after each esp_ota_write(), and
+ * sets the finalizing flag (bar at 100%, "Verifying firmware...") while
+ * ota_finalize_begin() runs; no LVGL access from this httpd task. */
 
 #include "ota_http.h"
 
 #include "mqtt_mon.h"
+#include "ota_finalize.h"
 #include "ui_common.h"
+#include "ui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +44,17 @@ static esp_err_t version_handler(httpd_req_t *req)
     return httpd_resp_send(req, buf, strlen(buf));
 }
 
+/* Clear the OTA popup state on an abort/failure: flag-only setters, no
+ * LVGL access from the httpd task (the LVGL tick / show_screen() remove
+ * the popup). Also resets progress and finalizing so a stale value can
+ * never linger after a failed upload. */
+static void ota_popup_abort(void)
+{
+    ui_set_ota_updating(false);
+    ui_set_ota_progress(0);
+    ui_set_ota_finalizing(false);
+}
+
 static esp_err_t ota_handler(httpd_req_t *req)
 {
     esp_ota_handle_t handle = 0;
@@ -47,11 +66,23 @@ static esp_err_t ota_handler(httpd_req_t *req)
     }
     ESP_LOGI(TAG, "OTA upload to partition %s at 0x%x size %u",
              update_partition->label, update_partition->address, (uint32_t)update_partition->size);
-    /* Stop MQTT polling / the MQTT client while flash is being written. */
+    /* Stop MQTT polling / the MQTT client while flash is being written.
+     * mqtt_mon_pause_polling() destroys the client and makes mqtt_mon_poll()
+     * a no-op, so no MQTT activity can occur during esp_ota_begin(),
+     * esp_ota_write(), or the finalizer's esp_ota_end() /
+     * esp_ota_set_boot_partition() below. */
     mqtt_mon_pause_polling();
+    /* Show the non-dismissible OTA popup before esp_ota_begin(): the flag
+     * is set only (no LVGL work from the httpd task); ui.c renders it on
+     * the next LVGL tick during the upload. It stays up until reboot.
+     * Reset the progress/finalizing counters so a stale value never shows. */
+    ui_set_ota_progress(0);
+    ui_set_ota_finalizing(false);
+    ui_set_ota_updating(true);
     esp_err_t begin_err = esp_ota_begin(update_partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (begin_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s)", (int)begin_err, esp_err_to_name(begin_err));
+        ota_popup_abort();
         mqtt_mon_resume_polling();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA begin failed", 15);
@@ -62,6 +93,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
     size_t expected = req->content_len;
     int timeouts = 0;
     if (expected == 0) {
+        esp_ota_abort(handle);
+        ota_popup_abort();
         mqtt_mon_resume_polling();
         httpd_resp_set_type(req, "text/plain");
         httpd_resp_set_status(req, "400 Bad Request");
@@ -73,6 +106,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
             if (++timeouts > 8) {
                 ESP_LOGE(TAG, "OTA receive timed out after %u/%u bytes", (uint32_t)received, (uint32_t)expected);
                 esp_ota_abort(handle);
+                ota_popup_abort();
                 mqtt_mon_resume_polling();
                 httpd_resp_set_type(req, "text/plain");
                 return httpd_resp_send(req, "OTA receive timed out", 21);
@@ -82,6 +116,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         if (ret <= 0) {
             ESP_LOGE(TAG, "OTA receive ended early at %u/%u bytes", (uint32_t)received, (uint32_t)expected);
             esp_ota_abort(handle);
+            ota_popup_abort();
             mqtt_mon_resume_polling();
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA incomplete", 14);
@@ -90,6 +125,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         if (received + (size_t)ret > expected) {
             ESP_LOGE(TAG, "OTA body longer than Content-Length");
             esp_ota_abort(handle);
+            ota_popup_abort();
             mqtt_mon_resume_polling();
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA length mismatch", 19);
@@ -99,34 +135,45 @@ static esp_err_t ota_handler(httpd_req_t *req)
         if (esp_ota_write(handle, buf, ret) != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_write failed");
             esp_ota_abort(handle);
+            ota_popup_abort();
             mqtt_mon_resume_polling();
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA write failed", 15);
         }
+        /* Progress: flag-only percentage (received / expected), clamped
+         * to 0..100 by ui_set_ota_progress(); the LVGL tick renders it. */
+        ui_set_ota_progress((int)((received * 100u) / expected));
     }
     if (received != expected) {
         ESP_LOGE(TAG, "OTA received %u of %u bytes", (uint32_t)received, (uint32_t)expected);
         esp_ota_abort(handle);
+        ota_popup_abort();
         mqtt_mon_resume_polling();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA incomplete", 14);
     }
-    esp_err_t end_err = esp_ota_end(handle); /* handle freed on success or failure */
-    if (end_err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_ota_end failed: %d (%s), received %u", (int)end_err, esp_err_to_name(end_err), (uint32_t)received);
+    /* Run esp_ota_end() / esp_ota_set_boot_partition() from the
+     * internal-DRAM finalizer task (ota_finalize.c), not from this PSRAM
+     * httpd task: esp_image_verify() -> esp_mmu_map() ->
+     * esp_cache_freeze_caches_disable_interrupts() asserts a DRAM stack
+     * pointer and crashes the PSRAM task (see ota_finalize.h). MQTT stays
+     * paused for the whole finalize; the handle is freed by esp_ota_end()
+     * on success or failure. Enter the verifying state first: the bar
+     * stays at 100% and the popup shows "Verifying firmware..." while
+     * the finalizer runs; a failure clears it via ota_popup_abort(). */
+    ui_set_ota_progress(100);
+    ui_set_ota_finalizing(true);
+    esp_err_t finalize_err = ota_finalize_begin(handle, update_partition);
+    if (finalize_err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA finalize failed: %d (%s), received %u", (int)finalize_err, esp_err_to_name(finalize_err), (uint32_t)received);
+        ota_popup_abort();
         mqtt_mon_resume_polling();
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA end failed", 13);
     }
-    /* esp_ota_end only validates the image; explicitly switch boot partition. */
-    esp_err_t boot_err = esp_ota_set_boot_partition(update_partition);
-    if (boot_err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %d (%s)", (int)boot_err, esp_err_to_name(boot_err));
-        mqtt_mon_resume_polling();
-        httpd_resp_set_type(req, "text/plain");
-        return httpd_resp_send(req, "OTA set boot failed", 16);
-    }
     ESP_LOGI(TAG, "OTA end OK, total %u bytes, restarting", (uint32_t)received);
+    /* Leave the OTA flag set: the popup stays up through the reboot
+     * (fresh boot resets the flag and shows the normal home screen). */
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_send(req, "OTA OK, rebooting", 13);
     esp_restart();

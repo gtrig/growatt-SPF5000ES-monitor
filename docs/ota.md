@@ -20,41 +20,70 @@ HTTP OTA writes only the app image, so a device whose bootloader was not
 reflashed with rollback enabled will not roll back until that bootloader
 is installed.
 
-## Display (v1.1.3)
+## Display
 
-The display now has dual `ota_0` / `ota_1` partitions (3 MB each) plus
-`otadata`, in `display/partitions.csv` (kept `nvs` offset 0x9000 — size
-shrunk 0x6000→0x4000 to fit `otadata` 0xd000/0x2000 before `phy_init`
-0xf000/0x1000, and `ota_0`/`ota_1` aligned to 0x10000/0x310000; total
-≤ 8 MB). The ~1.6 MB display firmware
+The display has dual `ota_0` / `ota_1` partitions (3 MB each) plus
+`otadata`, in `display/partitions.csv` (nvs 0x9000/0x4000, `phy_init`
+0xf000/0x1000, `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000,
+`ota_1` 0x310000/0x300000; total ≤ 8 MB). The ~1.6 MB display firmware
 fits in a 3 MB OTA partition. `GET /version` and `POST /ota` are served
 by `display/main/ota_http.c`, mirroring `web_ui.c`. The display has no
 global device PIN, so display OTA is unauthenticated (LAN only) and
 `POST /ota` stops MQTT polling (`mqtt_mon_pause_polling()`) before
 `esp_ota_begin()`, then `esp_ota_end()` / `esp_ota_set_boot_partition()`
-and reboots. After startup, `esp_ota_mark_app_valid_cancel_rollback()`
-confirms the new image, and the boot log reports the running partition.
-First install is still `idf.py -p /dev/ttyACM0 flash` from `display/`;
-do not flash the root inverter build to `ttyACM0`. In v1.0.11, `ota_http.c`
-increased the httpd task stack to 32768 (matching `main/web_ui.c`) and
-allocated it in PSRAM (`MALLOC_CAP_SPIRAM`), since free internal heap at
-boot is only ~15 KiB — below even a 16 KiB internal stack — so the default
-internal allocation failed with `ESP_ERR_HTTPD_TASK`; it also logs the
-`esp_err_t` from `httpd_start()` and URI registration, so a failure is
-diagnosable from the serial log; MQTT error/disconnect/start failures are
-likewise logged in `mqtt_mon.c`. In v1.1.0 the home screen pages enabled
-devices by the `home_count` NVS setting (1, 2, or 4 per page, default 4),
-with left/right swipe paging. In v1.1.1, swipe paging was fixed: the home
-card disables gesture bubbling so LVGL gesture events reach the card, and
-press/release tracking pages only on a dominant-horizontal movement beyond
-40 px, distinguishing a swipe from a tap. In v1.1.2 the swipe direction
-was reversed (left swipe -> next page, right swipe -> previous page) and
-`home_page_step()` animates the rebuilt home body sliding in from +/-160 px
-to x=0 over 300 ms ease-out. In v1.1.3 home paging is circular:
-`home_page_step()` applies `delta` modulo `pages` via `home_next_page()`
-in `logic.c`, wrapping last -> first and first -> last, while preserving
-the swipe animation direction, `swipe_suppress_click`, and the
-"n / pages" indicator.
+(run from the internal-DRAM `ota_finalize` task, not the PSRAM-backed
+httpd task) and reboots. After startup,
+`esp_ota_mark_app_valid_cancel_rollback()` confirms the new image, and
+the boot log reports the running partition.
+
+`esp_ota_end()` / `esp_ota_set_boot_partition()` run from the
+internal-DRAM `ota_finalize.c` task (16 KiB internal stack, created
+early in `app_main()` before LVGL/net_task), not from the PSRAM-backed
+httpd task, because `esp_image_verify()` -> `esp_mmu_map()` ->
+`esp_cache_freeze_caches_disable_interrupts()` asserts a DRAM stack
+pointer and the PSRAM httpd stack fails it. `mqtt_mon_pause_polling()`
+clears `s_started`/`s_connected` and destroys the client, so no MQTT
+activity occurs during finalize. `esp_ota_begin()`/`esp_ota_write()`
+still run in the httpd task.
+
+The httpd task stack is 32768 bytes and allocated in PSRAM
+(`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), since free internal heap
+at boot is only ~15 KiB. `httpd_start()` and URI-registration
+`esp_err_t`s are logged, and MQTT `ERROR`/`DISCONNECTED`/init/start
+failures are likewise logged in `mqtt_mon.c`.
+
+The LVGL adapter task (16 KiB) is moved to PSRAM (`stack_in_psram = true`
+in `main.c`), freeing enough internal heap for the upstream MQTT worker
+task (6,144-byte internal-DRAM stack, plain `xTaskCreate` /
+`xTaskCreatePinnedToCore`, no `MALLOC_CAP_SPIRAM`). `mqtt_mon.c` logs
+free internal/heap before `esp_mqtt_client_init()`/`esp_mqtt_client_start()`
+and backs off 5 s -> 10 s -> 30 s on repeated failures instead of retrying
+every 500 ms. The upstream `WithCaps` patch is stored at
+`display/patches/mqtt_client_psram.patch` but is not applied by default
+(no clean component override exists for the IDF mqtt component).
+
+`POST /ota` shows a centred, non-dismissible OTA popup while the upload
+is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
+no LVGL access from the httpd task) before `esp_ota_begin()`, after
+`mqtt_mon_pause_polling()`. The 400 ms LVGL tick in `ui.c` renders a
+full-screen dim overlay with a centred panel. The panel is centred with
+flex alignment `LV_FLEX_ALIGN_CENTER` (main/cross/place). The warning
+is a separate red (`COL_BAD`) `DO NOT TURN OFF` label on its own line,
+separate from "The device is updating." and "The device will reboot
+automatically". The overlay absorbs touches and blocks navigation until
+the flag is cleared on an OTA abort/failure or the device reboots (fresh
+boot resets the flag). A progress bar under the text lines shows the
+upload percentage: `ota_http.c` sets a flag-only `ui_set_ota_progress()`
+counter after each successful `esp_ota_write()` (computed as
+`received * 100 / Content-Length`, clamped 0..100), and
+`ui_set_ota_finalizing()` while `ota_finalize_begin()` runs, holding the
+bar at 100% with a "Verifying firmware..." status. The 400 ms LVGL tick
+updates the bar (`lv_bar_set_value`, 560x260 panel) from the volatile
+counters, never from the httpd task; aborts reset them via
+`ota_popup_abort()`.
+
+First install is `idf.py -p /dev/ttyACM0 flash` from `display/`; do not
+flash the root inverter build to `ttyACM0`.
 
 ## Inspect
 
@@ -66,3 +95,13 @@ the swipe animation direction, `swipe_suppress_click`, and the
 OTA over the Wi-Fi AP is unreliable: `curl` uploads of ~847 KB can return
 `exit 55`/`52`/`56`, `OTA end failed`, and the device may reboot or stay
 on `ota_0`/`ota_1`. Retry repeatedly — do not assume a code bug.
+
+Display OTA: `curl -T` sends PUT and the display `POST /ota` handler
+rejects it with `405 Method Not Allowed`; use
+`curl -X POST --data-binary @display/build/ESPGrowattDisplay.bin`.
+POST uploads have stalled after ~64 KB to ~790 KB (server closing the
+connection / `exit 56`), and a full upload can reset the device while
+`GET /version` still reports the previous partition — i.e. the new image
+did not mark valid and rolled back. The flaky link (intermittent
+`GET /version` timeouts, ping 20-66% loss) is the most likely cause;
+retry and confirm the partition swap before declaring success.

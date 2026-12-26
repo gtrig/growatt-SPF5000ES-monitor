@@ -15,9 +15,13 @@ you would on the touchscreen.
 * All-devices overview: view 1 (single full-page card), view 2 (two tall
   columns), or view 3 (filled grid for three or four devices), with
   live / fault / stale / offline states. View 1 shows SOLAR TODAY /
-  LOAD TODAY / BATTERY, the AVG CELL / CELL DIFF / MIN-MAX health strip,
-  and a GRID / INVERTER / ENERGY TOTAL detail row; the flow-story and
-  bottom status lines are omitted in view 1 (views 2/3 keep them)
+  LOAD TODAY / BATTERY and the AVG CELL / CELL DIFF / MIN-MAX health
+  strip; view 1 has no flow-story, bottom status lines, or
+  GRID / INVERTER / ENERGY TOTAL detail row (views 2/3 keep their
+  flow/note rows). Metrics are 108 px, extra/health values Montserrat 28,
+  MIN/MAX Montserrat 20, captions Montserrat 14, metrics subs
+  Montserrat 16, using only already-enabled Montserrat 12/14/16/20/24/28
+  sizes.
 * Device detail: Overview with the same solar / grid / inverter / load / battery power-flow map as the web dashboard, plus Inverter, Battery, and Controls
 * First boot and Settings: first boot walks the Wi-Fi scan / shared MQTT
   broker / device-list wizard; post-setup Settings open the `SETUP_MAIN`
@@ -25,6 +29,12 @@ you would on the touchscreen.
 * Per-device name, Growatt prefix, JK-BMS prefix, and command PIN
 * On-screen keyboard for passwords, prefixes, names, and PINs
 * Command confirms, with a stronger confirm for output off and reboot
+* OTA popup: a centred, non-dismissible overlay shown while an OTA upload
+  is in progress, with the vertically centred lines "The device is
+  updating.", red "DO NOT TURN OFF" (own line), and "The device will
+  reboot automatically"; a progress bar under the text shows the upload
+  percentage (with "Verifying firmware..." during finalize); it blocks
+  touch/navigation and dismisses only on reboot.
 * Empty state when no device is enabled
 
 Each saved device uses its own MQTT prefixes on one shared broker.

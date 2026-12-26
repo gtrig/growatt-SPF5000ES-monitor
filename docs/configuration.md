@@ -42,9 +42,12 @@ cd /home/gtrig/Projects/Personal/Arduino/ESPGrowatt
 idf.py build
 # Inverters (.231/.232): OTA only — POST /ota with the device PIN.
 # Do not flash the root build to /dev/ttyACM0 (that is the display project).
-# Display (v1.1.3): first install via ttyACM0, subsequent updates via
+# Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
-# display/partitions.csv, with otadata; verify with GET /version.
+# display/partitions.csv, with otadata; verify with GET /version. The
+# LVGL adapter task moves to PSRAM (stack_in_psram=true), freeing
+# internal heap for the upstream MQTT worker task; mqtt_mon.c logs free
+# internal/heap and backs off on repeated init/start failures.
 ```
 
 After an OTA update, verify with `GET /version`. If home Wi-Fi is

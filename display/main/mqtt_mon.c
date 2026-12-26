@@ -7,11 +7,14 @@
 #include "wifi_app.h"
 
 #include <stdio.h>
+#include <inttypes.h>
 #include <string.h>
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_mac.h"
+#include "esp_timer.h"
 #include "mqtt_client.h"
 
 static const char *TAG = "mqtt_mon";
@@ -25,6 +28,40 @@ static char s_topic[160];
 static char s_payload[6144];
 static int s_topic_len;
 static int s_payload_len;
+/* v1.1.10: backoff for repeated esp_mqtt_client_init()/start() failures.
+ * The upstream MQTT worker task allocates a 6,144-byte internal stack
+ * (xTaskCreate/xTaskCreatePinnedToCore, no MALLOC_CAP_SPIRAM) and failed
+ * on fresh boots when free_internal was only ~499 bytes. Retry at the
+ * 500 ms mqtt_mon_poll() cadence forever spammed the log; instead, a
+ * failure backs off 5 s -> 10 s -> 30 s (capped) and poll() returns
+ * early until the backoff expires. Successful start clears the backoff. */
+static uint64_t s_next_retry_ms;
+static int s_start_failures;
+
+static uint64_t now_ms_u64(void)
+{
+    return (uint64_t)(esp_timer_get_time() / 1000);
+}
+
+/* Records a start failure and schedules the next retry with backoff
+ * (5 s, 10 s, then 30 s cap). Logs the failure once per attempt. */
+static void record_start_failure(const char *what, esp_err_t err)
+{
+    s_start_failures++;
+    uint64_t delay_ms = s_start_failures == 1 ? 5000 : (s_start_failures == 2 ? 10000 : 30000);
+    s_next_retry_ms = now_ms_u64() + delay_ms;
+    ESP_LOGE(TAG, "%s failed (err=%s), backoff attempt=%d next_retry_in=%" PRIu64 " ms (free_internal=%d free_heap=%d)",
+             what, esp_err_to_name(err), s_start_failures, delay_ms,
+             (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
+    strncpy(s_error, "MQTT start failed (retrying)", sizeof(s_error) - 1);
+}
+
+/* Clears start-failure backoff (on successful start, pause, or apply). */
+static void reset_start_backoff(void)
+{
+    s_start_failures = 0;
+    s_next_retry_ms = 0;
+}
 
 /* Stops and destroys the MQTT client, clearing connection state. */
 static void release_client(void)
@@ -157,28 +194,32 @@ static void start_client(void)
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     config.buffer.size = 8192;
     config.buffer.out_size = 1024;
-    ESP_LOGI(TAG, "MQTT starting client_id=%s broker=%s:%d tls=%d user=%s",
+    ESP_LOGI(TAG, "MQTT starting client_id=%s broker=%s:%d tls=%d user=%s free_internal=%d free_heap=%d",
              s_client_id, cfg->mqtt_host,
              cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883,
-             cfg->mqtt_tls, cfg->mqtt_user[0] ? cfg->mqtt_user : "(none)");
+             cfg->mqtt_tls, cfg->mqtt_user[0] ? cfg->mqtt_user : "(none)",
+             (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
     s_client = esp_mqtt_client_init(&config);
     if (!s_client) {
-        ESP_LOGE(TAG, "esp_mqtt_client_init failed for broker=%s:%d",
-                 cfg->mqtt_host, cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883);
-        strncpy(s_error, "MQTT init failed", sizeof(s_error) - 1);
+        record_start_failure("esp_mqtt_client_init", ESP_FAIL);
         return;
     }
     esp_err_t reg_err = esp_mqtt_client_register_event(s_client, MQTT_EVENT_ANY, on_mqtt, NULL);
     if (reg_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_mqtt_client_register_event failed: %d (%s)", (int)reg_err, esp_err_to_name(reg_err));
     }
+    ESP_LOGI(TAG, "MQTT start: free_internal=%d free_heap=%d before esp_mqtt_client_start()",
+             (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
     esp_err_t start_err = esp_mqtt_client_start(s_client);
     if (start_err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_mqtt_client_start failed: %d (%s)", (int)start_err, esp_err_to_name(start_err));
-        strncpy(s_error, "MQTT start failed", sizeof(s_error) - 1);
+        /* The upstream task creation is the failure diagnosed in v1.1.10;
+         * record the heap state at failure and back off instead of
+         * retrying every 500 ms. */
         release_client();
+        record_start_failure("esp_mqtt_client_start", start_err);
         return;
     }
+    reset_start_backoff();
     s_started = true;
     strncpy(s_error, "Connecting to broker", sizeof(s_error) - 1);
 }
@@ -187,13 +228,21 @@ static void start_client(void)
 void mqtt_mon_init(void)
 {
     s_error[0] = '\0';
+    reset_start_backoff();
 }
 
 /* Pauses MQTT polling and releases the client (used before OTA flash writes).
- * mqtt_mon_poll() becomes a no-op until mqtt_mon_resume_polling(). */
+ * mqtt_mon_poll() becomes a no-op until mqtt_mon_resume_polling(), and
+ * release_client() stops + destroys the esp_mqtt_client task, so no MQTT
+ * activity (connect / publish / callback) can occur while the httpd task
+ * is writing flash or while ota_finalize_begin() freezes the cache. */
 void mqtt_mon_pause_polling(void)
 {
     s_paused = true;
+    s_started = false;
+    s_connected = false;
+    reset_start_backoff();
+    ESP_LOGI(TAG, "MQTT polling paused (client released)");
     release_client();
 }
 
@@ -201,11 +250,13 @@ void mqtt_mon_pause_polling(void)
 void mqtt_mon_resume_polling(void)
 {
     s_paused = false;
+    reset_start_backoff();
 }
 
 /* Releases the client and resets all devices (called on settings save). */
 void mqtt_mon_apply(void)
 {
+    reset_start_backoff();
     release_client();
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         model_lock();
@@ -230,7 +281,15 @@ void mqtt_mon_poll(void)
         }
         return;
     }
-    if (!s_started) start_client();
+    if (!s_started) {
+        /* Skip 500 ms retries while a start failure is backing off.
+         * The next attempt is logged once, in start_client(), when the
+         * backoff expires; polling during the backoff is a no-op. */
+        if (s_next_retry_ms && now_ms_u64() < s_next_retry_ms) {
+            return;
+        }
+        start_client();
+    }
 }
 
 /* Returns whether the MQTT client is currently connected. */

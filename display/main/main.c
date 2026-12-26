@@ -2,6 +2,7 @@
 
 #include "model.h"
 #include "mqtt_mon.h"
+#include "ota_finalize.h"
 #include "ota_http.h"
 #include "settings.h"
 #include "ui.h"
@@ -45,6 +46,11 @@ void app_main(void)
     settings_init();
     model_init();
     mqtt_mon_init();
+    /* Create the OTA finalizer task early, before LVGL / net_task exhaust
+     * internal heap, so its 16 KiB internal stack is allocatable. It must
+     * not be a PSRAM stack: esp_ota_end() asserts a DRAM stack pointer
+     * when freezing the cache (see ota_finalize.h). */
+    ota_finalize_start();
 
     const esp_lv_adapter_rotation_t rotation = ESP_LV_ADAPTER_ROTATE_0;
     const esp_lv_adapter_tear_avoid_mode_t tear_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL;
@@ -56,7 +62,15 @@ void app_main(void)
 
     esp_lv_adapter_config_t adapter_config = ESP_LV_ADAPTER_DEFAULT_CONFIG();
     adapter_config.task_stack_size = 16 * 1024;
-    adapter_config.stack_in_psram = false;
+    /* v1.1.10: move the LVGL adapter task to PSRAM. Its 16 KiB internal
+     * stack was one of the last large internal allocations; freeing it
+     * leaves enough internal heap for the upstream MQTT worker task
+     * (6,144-byte internal stack, esp_mqtt_client_start()) to allocate
+     * on a fresh boot, where free_internal was ~499 bytes at httpd_start.
+     * See display/patches/mqtt_client_psram.patch for the upstream
+     * WithCaps variant, which is not applied here (no clean component
+     * override exists for the IDF mqtt component). */
+    adapter_config.stack_in_psram = true;
     ESP_ERROR_CHECK(esp_lv_adapter_init(&adapter_config));
 
     esp_lv_adapter_display_config_t disp_config = ESP_LV_ADAPTER_DISPLAY_RGB_DEFAULT_CONFIG(
