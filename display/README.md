@@ -8,9 +8,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.11`
+The home header shows the display firmware version as `ESPGrowatt v1.1.12`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.11 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.12 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -152,7 +152,13 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   is set in `display/sdkconfig.defaults`, so a failed boot rolls back to
   the previous slot; it was not enabled before v1.1.11. On a 30 s
   `ota_finalize_begin()` timeout, pending handle/partition state is
-  cleared and the handle is aborted via `esp_ota_abort()`.
+  cleared and the handle is aborted via `esp_ota_abort()`. In v1.1.12,
+  `g_ui.selected`/`g_ui.edit_slot` are bounds-checked (`0 <= index <
+  DISPLAY_MAX_DEVICES`) before every `settings_get()->devices[...]` access
+  in `ui_device.c`/`ui_flow.c`/`ui_setup.c`, `build_home()` resets stale
+  selection/edit-slot state on return home, and `model_enqueue_topic()`
+  stores truncated lengths (so `model_apply_topic()` does not drop
+  messages) while `model_init()` checks `xSemaphoreCreateMutex()` results.
   Do not flash the root inverter build to `ttyACM0`.
 
 ## Build

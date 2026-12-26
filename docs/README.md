@@ -23,7 +23,7 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
   [ota.md](ota.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.11`
+- Display firmware: `DISPLAY_VERSION` `1.1.12`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
   Display bootloader rollback is now enabled (v1.1.11, `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`

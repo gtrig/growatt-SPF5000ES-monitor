@@ -15,6 +15,12 @@
 #include <string.h>
 #include "lvgl.h"
 
+/* Validates a device index before any settings_get()->devices[index] access. */
+static bool valid_device_index(int index)
+{
+    return index >= 0 && index < DISPLAY_MAX_DEVICES;
+}
+
 /* Creates a key/value row inside a panel and stores the value label pointer. */
 lv_obj_t *kv_row(lv_obj_t *parent, const char *key, lv_obj_t **value)
 {
@@ -51,6 +57,7 @@ void ask_bms(lv_event_t *e);
 /* Builds the Inverter tab (output, energy, heat, priority) or an offline placeholder. */
 void build_inverter(void)
 {
+    if (!valid_device_index(g_ui.selected)) return;
     uint32_t now = now_ms();
     if (model_view_state(g_ui.selected, now) == DEV_VIEW_OFFLINE) {
         lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
@@ -106,6 +113,7 @@ void build_inverter(void)
 /* Builds the Battery tab (SOC, pack, cells, MOSFETs) or a no-BMS/offline placeholder. */
 void build_battery(void)
 {
+    if (!valid_device_index(g_ui.selected)) return;
     display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
     if (!dev->jk[0]) {
         lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
@@ -190,6 +198,7 @@ void build_battery(void)
 /* Asks before sending a command: requires a PIN, then shows the confirmation dialog. */
 void ask_cmd_id(cmd_id_t cmd)
 {
+    if (!valid_device_index(g_ui.selected)) return;
     if (!settings_get()->devices[g_ui.selected].pin[0]) {
         g_ui.edit_slot = g_ui.selected;
         g_ui.draft = settings_get()->devices[g_ui.selected];
@@ -213,6 +222,7 @@ void ask_cmd(lv_event_t *e)
 /* Event handler: toggles a BMS switch (charge/discharge/emergency), toasting if state unseen. */
 void ask_bms(lv_event_t *e)
 {
+    if (!valid_device_index(g_ui.selected)) return;
     int which = (int)(intptr_t)lv_event_get_user_data(e);
     model_lock();
     device_live_t *live = model_device(g_ui.selected);
@@ -243,6 +253,7 @@ void dialog_cancel(lv_event_t *e)
 void dialog_ok(lv_event_t *e)
 {
     LV_UNUSED(e);
+    if (!valid_device_index(g_ui.selected)) return;
     bool ok = cmd_uses_jk(g_ui.pending_cmd)
         ? mqtt_mon_send_jk(g_ui.selected, cmd_leaf(g_ui.pending_cmd), cmd_word(g_ui.pending_cmd))
         : mqtt_mon_send(g_ui.selected, cmd_leaf(g_ui.pending_cmd), cmd_word(g_ui.pending_cmd));
@@ -293,6 +304,7 @@ void select_tab(lv_event_t *e)
 /* Builds the device screen: header, tab body, right sidebar tabs, toast and confirmation dialog. */
 void build_device(void)
 {
+    if (!valid_device_index(g_ui.selected)) return;
     display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
     make_header(g_ui.root, dev->name[0] ? dev->name : "Device", false, true);
     device_state.body = lv_obj_create(g_ui.root);
@@ -357,6 +369,7 @@ void build_device(void)
 /* Refreshes the device screen from the live model snapshot (badge, tabs, flow). */
 void refresh_device(void)
 {
+    if (!valid_device_index(g_ui.selected)) return;
     uint32_t now = now_ms();
     model_lock();
     device_live_t *live = model_device(g_ui.selected);

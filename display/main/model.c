@@ -11,6 +11,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
+
+static const char *TAG = "model";
 
 static device_live_t s_dev[DISPLAY_MAX_DEVICES];
 static SemaphoreHandle_t s_lock;
@@ -162,17 +165,33 @@ static SemaphoreHandle_t s_queue_lock;
 static int s_queue_head;
 static int s_queue_count;
 
-/* Initialises the model mutexes, the PSRAM message queue, and resets all devices. */
+/* Initialises the model mutexes, the PSRAM message queue, and resets all devices.
+ * If a mutex creation fails, bail crash-safely: model_lock()/model_unlock()
+ * become no-ops, model_enqueue_topic()/model_dequeue() drop messages, and
+ * the device state is still reset below so no caller dereferences an
+ * uninitialised s_dev array. */
 void model_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
     s_queue_lock = xSemaphoreCreateMutex();
+    if (!s_lock || !s_queue_lock) {
+        ESP_LOGE(TAG, "model_init: semaphore creation failed (s_lock=%p, s_queue_lock=%p)",
+                  (void *)s_lock, (void *)s_queue_lock);
+        memset(s_dev, 0, sizeof(s_dev));
+        for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
+        return;
+    }
     /* Allocate the queue in PSRAM: a static .bss array exhausts internal
      * DMA-capable SRAM, causing the LCD bounce buffer allocation
      * (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) to fail and boot-loop. */
     s_queue = heap_caps_malloc(sizeof(model_msg_t) * MODEL_QUEUE_DEPTH,
                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_queue) return;
+    if (!s_queue) {
+        ESP_LOGE(TAG, "model_init: queue allocation failed");
+        memset(s_dev, 0, sizeof(s_dev));
+        for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
+        return;
+    }
     memset(s_queue, 0, sizeof(model_msg_t) * MODEL_QUEUE_DEPTH);
     s_queue_head = 0;
     s_queue_count = 0;
@@ -180,10 +199,11 @@ void model_init(void)
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
 }
 
-/* Takes the model mutex (blocks until free). */
-void model_lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
-/* Releases the model mutex. */
-void model_unlock(void) { xSemaphoreGive(s_lock); }
+/* Takes the model mutex (blocks until free). No-op if the mutex was not
+ * created (see model_init() failure path) so callers never dereference NULL. */
+void model_lock(void) { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
+/* Releases the model mutex. No-op if the mutex was not created. */
+void model_unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
 /* Returns the device_live_t pointer for index, or NULL if the index is invalid. */
 device_live_t *model_device(int index)
@@ -215,10 +235,16 @@ void model_enqueue_topic(const char *topic, int topic_len, const char *payload, 
         return; /* full: drop new message, keep callback non-blocking */
     }
     int tail = (s_queue_head + s_queue_count) % MODEL_QUEUE_DEPTH;
-    memcpy(s_queue[tail].topic, topic, (size_t)topic_len < sizeof(s_queue[tail].topic) ? (size_t)topic_len : sizeof(s_queue[tail].topic) - 1);
-    s_queue[tail].topic_len = topic_len;
-    memcpy(s_queue[tail].payload, payload, (size_t)payload_len < sizeof(s_queue[tail].payload) ? (size_t)payload_len : sizeof(s_queue[tail].payload) - 1);
-    s_queue[tail].payload_len = payload_len;
+    /* Store the truncated lengths actually copied, not the original
+     * lengths: model_apply_topic() compares them against its buffers, and
+     * storing an original length larger than the copy would cause a
+     * legitimate message to be dropped on a length mismatch. */
+    int topic_copy_len = (int)((size_t)topic_len < sizeof(s_queue[tail].topic) ? (size_t)topic_len : sizeof(s_queue[tail].topic) - 1);
+    int payload_copy_len = (int)((size_t)payload_len < sizeof(s_queue[tail].payload) ? (size_t)payload_len : sizeof(s_queue[tail].payload) - 1);
+    memcpy(s_queue[tail].topic, topic, (size_t)topic_copy_len);
+    s_queue[tail].topic_len = topic_copy_len;
+    memcpy(s_queue[tail].payload, payload, (size_t)payload_copy_len);
+    s_queue[tail].payload_len = payload_copy_len;
     s_queue_count++;
     xSemaphoreGive(s_queue_lock);
 }

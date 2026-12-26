@@ -45,7 +45,12 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.1.11 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# firmware is v1.1.12 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# v1.1.12 bounds-checks `g_ui.selected`/`g_ui.edit_slot` before
+# `settings_get()->devices[...]` access in `ui_device.c`/`ui_flow.c`/
+# `ui_setup.c`, resets stale selection in `build_home()`, and stores
+# truncated lengths in `model_enqueue_topic()` (checked `xSemaphoreCreateMutex`
+# in `model_init()`).
 # Display bootloader rollback is now enabled (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
 # in `display/sdkconfig.defaults`, matching the root project) — it was not
 # enabled before v1.1.11, so a failed boot previously could not roll back.

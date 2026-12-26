@@ -27,6 +27,12 @@ static const lv_point_precise_t s_load_door[] = {{10, 21}, {10, 14}, {14, 14}, {
 static const lv_point_precise_t s_batt_term[] = {{19, 10}, {21, 10}, {21, 14}, {19, 14}};
 static const lv_point_precise_t s_batt_bar[] = {{7, 12}, {13, 12}};
 
+/* Validates a device index before any settings_get()->devices[index] access. */
+static bool valid_device_index(int index)
+{
+    return index >= 0 && index < DISPLAY_MAX_DEVICES;
+}
+
 /* flows_for() lives in logic.c — see logic.h. */
 
 /* Creates a transparent, non-clickable icon container centred inside an orb. */
@@ -274,6 +280,7 @@ void set_flow_line(int line, int from, int to, bool active, uint32_t color)
 void update_flow(void)
 {
     if (!flow_state.flow || g_ui.screen != SCR_DEVICE || g_ui.tab != TAB_OVERVIEW) return;
+    if (!valid_device_index(g_ui.selected)) return;
     uint32_t now = now_ms();
     model_lock();
     device_live_t *live = model_device(g_ui.selected);

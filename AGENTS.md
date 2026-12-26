@@ -154,10 +154,23 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), and `httpd_start()` /
   URI-registration `esp_err_t`s are logged, as are MQTT
   `ERROR`/`DISCONNECTED`/init/start failures in `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.11`
+- The home header shows the display version as `ESPGrowatt v1.1.12`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.11 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.12 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
+- **P0-2 (v1.1.12) bounds-checks and model-queue safety:** `g_ui.selected`
+  and `g_ui.edit_slot` are validated (`0 <= index < DISPLAY_MAX_DEVICES`)
+  before every `settings_get()->devices[...]` access in `ui_device.c`
+  (`build_device`/`build_inverter`/`build_battery`/`ask_cmd_id`/`dialog_ok`,
+  plus `refresh_device`/`ask_bms`), `ui_flow.c` (`update_flow`), and
+  `ui_setup.c` (`edit_slot`/`save_device`/`delete_device`). `build_home()`
+  resets `g_ui.selected`/`g_ui.edit_slot` to -1 when returning home;
+  `clear_ptrs()` intentionally preserves them because `show_screen()` runs
+  it after `open_device()`/`edit_slot()` set them. `model_enqueue_topic()`
+  now stores the truncated lengths actually copied, so `model_apply_topic()`
+  no longer drops messages on a length mismatch; `model_init()` checks both
+  `xSemaphoreCreateMutex()` results and bails crash-safely (resetting device
+  state, making `model_lock()`/`model_unlock()` no-ops if a mutex fails).
 - **Home paging (`home_count`):** the home screen pages enabled devices
   by `home_count` (1, 2, or 4, default 4): `home_page_count()`/
   `home_view_for_page()` in `logic.c` compute `ceil(configured / count)`
@@ -250,7 +263,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
-  (currently `1.1.11`); bump it on every display firmware change and
+  (currently `1.1.12`); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
   `AGENTS.md`.
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in

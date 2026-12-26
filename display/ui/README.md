@@ -35,9 +35,10 @@ you would on the touchscreen.
   reboot automatically"; a progress bar under the text shows the upload
   percentage (with "Verifying firmware..." during finalize); it blocks
   touch/navigation and dismisses only on reboot.
-* The mockup is unchanged in v1.1.11: the release is firmware-only
-  (display bootloader rollback enabled in `display/sdkconfig.defaults`
-  and `ota_finalize_begin()` timeout handling), with no UI change.
+* The mockup is unchanged in v1.1.12: the release is firmware-only
+  (bounds-checks on `g_ui.selected`/`g_ui.edit_slot`, truncated-length
+  handling in `model_enqueue_topic()` and `xSemaphoreCreateMutex()` checks
+  in `model_init()`), with no UI change.
 * Empty state when no device is enabled
 
 Each saved device uses its own MQTT prefixes on one shared broker.

@@ -625,6 +625,12 @@ void rebuild_home_body(void)
 /* Builds the home screen: header plus the current home page. */
 void build_home(void)
 {
+    /* Reset any stale device/edit selection when returning home: a previous
+     * device or edit slot must not survive into the next device or setup
+     * screen. Handlers that open a device or edit a slot set the index
+     * before calling show_screen(), so clear_ptrs() must preserve it. */
+    g_ui.selected = -1;
+    g_ui.edit_slot = -1;
     make_header(g_ui.root, "", true, false);
     home_state.home_page = 0;
     rebuild_home_body();

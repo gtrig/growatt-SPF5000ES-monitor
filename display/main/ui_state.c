@@ -8,7 +8,11 @@ device_state_t device_state;
 flow_state_t flow_state;
 setup_state_t setup_state;
 
-/* Resets every widget pointer and cached value (called before rebuilding a screen). */
+/* Resets every widget pointer and cached value (called before rebuilding a screen).
+ * g_ui.selected / g_ui.edit_slot are intentionally preserved here: show_screen()
+ * invokes clear_ptrs() after open_device()/edit_slot() have set them, so
+ * resetting them would discard a valid selection. They are reset in
+ * build_home() when the user returns home. */
 void clear_ptrs(void)
 {
     g_ui.wifi_pill = g_ui.mqtt_pill = g_ui.clock = NULL;

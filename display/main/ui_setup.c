@@ -226,10 +226,18 @@ void toggle_tls(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
+/* Validates an edit-slot index before any settings_get()->devices[edit_slot] access. */
+static bool valid_edit_slot(int slot)
+{
+    return slot >= 0 && slot < DISPLAY_MAX_DEVICES;
+}
+
 /* Event handler: edit a device slot's fields. */
 void edit_slot(lv_event_t *e)
 {
-    g_ui.edit_slot = (int)(intptr_t)lv_event_get_user_data(e);
+    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!valid_edit_slot(slot)) return;
+    g_ui.edit_slot = slot;
     g_ui.draft = settings_get()->devices[g_ui.edit_slot];
     g_ui.draft.pin[0] = '\0';
     g_ui.setup = SETUP_EDIT;
@@ -273,6 +281,7 @@ void toggle_enable(lv_event_t *e)
 void save_device(lv_event_t *e)
 {
     LV_UNUSED(e);
+    if (!valid_edit_slot(g_ui.edit_slot)) return;
     display_settings_t *cfg = settings_get();
     display_device_cfg_t previous = cfg->devices[g_ui.edit_slot];
     if (!g_ui.draft.pin[0] && previous.pin[0]) strncpy(g_ui.draft.pin, previous.pin, sizeof(g_ui.draft.pin) - 1);
@@ -298,6 +307,7 @@ void save_device(lv_event_t *e)
 void delete_device(lv_event_t *e)
 {
     LV_UNUSED(e);
+    if (!valid_edit_slot(g_ui.edit_slot)) return;
     if (!g_ui.hold_delete) {
         g_ui.hold_delete = true;
         show_screen(SCR_SETUP);
