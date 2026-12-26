@@ -36,7 +36,8 @@ and `warnings`. The default MQTT password `test1234` (same as the recovery
 AP password) is insecure — change it on first setup. Display: the display is
 STA-only (no AP fallback, no 30-minute reboot — `wifi_app.c` calls
 `esp_wifi_connect()` immediately on disconnect), while the inverter falls
-back STA -> AP with 8 retries every 2 s, then reboots after 30 minutes.
+back STA -> AP with 8 retries every 2 s, then reboots after 5 minutes
+(reduced from 30 in v1.1.14; see `AP_STA_RETRY_REBOOT_MS`).
 Persisted in NVS `settings` (`mqtt_topic`, `jk_bms_topic`, `mqtt_host`,
 `mqtt_user`, `mqtt_password`, `mqtt_port`, `mqtt_enabled`, `mqtt_use_tls`).
 

@@ -305,7 +305,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.10`). It is also stamped into all six page footers in
+  (currently `1.1.14`). It is also stamped into all six page footers in
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
@@ -469,14 +469,24 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   every `STA_RECONNECT_GAP_MS` (2000 ms) before falling back to the
   recovery AP. A later disconnect after a successful join is retried the
   same way. After the AP fallback, the device reboots after
-  `AP_STA_RETRY_REBOOT_MS` (30 minutes) to try the configured Wi-Fi again
+  `AP_STA_RETRY_REBOOT_MS` (5 minutes) to try the configured Wi-Fi again
   (intentional AP mode with no STA config does not reboot). If no STA
   setup, start AP. `POST /wifi_config` sets STA SSID/password +
   `enabled` and reboots; `GET /wifi_status` reports mode/STA state/IP.
+- **FAILSAFE_OUTPUT:** gated by `FAILSAFE_OUTPUT` in `main/config.h`
+  (currently `1`). When `1`, `wifi_failsafe_reenable_output()` in
+  `main/main.c` auto-re-enables the inverter output (queues
+  `inverter_write_holding_async(0, 0x0000)`) only on a Wi-Fi STA failure
+  transition (first disconnect or retries exhausted -> AP fallback),
+  if `holding_valid && holding[0] == 0x0100` and polling is enabled,
+  throttled to once per 30 s, and never during OTA. When `0`, the
+  helper returns immediately and Wi-Fi failure only falls back to AP
+  / reboots on the 5-minute timer. The 5-minute timer applies regardless
+  of `FAILSAFE_OUTPUT`.
 - **Display divergence:** the display is STA-only — `wifi_app.c` calls
   `esp_wifi_connect()` immediately on `WIFI_EVENT_STA_DISCONNECTED`, with
-  no AP fallback, no retry counter / gap, and no 30-minute reboot. The
-  inverter fallback is STA -> AP with 8 retries every 2 s, then a 30-minute
+  no AP fallback, no retry counter / gap, and no 5-minute reboot. The
+  inverter fallback is STA -> AP with 8 retries every 2 s, then a 5-minute
   reboot. Do not copy the inverter AP-fallback behaviour to the display.
 
 ## Build / flash workflow

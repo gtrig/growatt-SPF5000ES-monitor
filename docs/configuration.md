@@ -16,12 +16,13 @@
 | `MODBUS_RESPONSE_TIMEOUT_MS` | 1000 | Response timeout |
 | `MIN_COMMAND_GAP_MS` | 900 | Minimum gap between commands |
 | `POLL_INTERVAL_MS` | 5000 | Default poll interval (persisted via `poll_interval_ms`) |
-| `ENABLE_WRITE_TEST` | 0 | Enforced (v1.1.2, P0-4): holding writes are blocked unless `ENABLE_WRITE_TEST=1`. `inverter_write_holding()` / `inverter_write_holding_async()` in `main/state.c`, the MQTT `command/toggle` / `command/output` paths in `main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers in `main/growatt_modbus.c` return / block with a clear log when 0. When 1, writes are allowed; HTTP writes still require the device PIN and MQTT writes still require a PIN token. |
+| `ENABLE_WRITE_TEST` | 1 | Enforced (v1.1.2, P0-4), enabled in v1.1.13: holding writes are blocked unless `ENABLE_WRITE_TEST=1`. `inverter_write_holding()` / `inverter_write_holding_async()` in `main/state.c`, the MQTT `command/toggle` / `command/output` paths in `main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers in `main/growatt_modbus.c` return / block with a clear log when 0. When 1 (current default), writes are allowed; HTTP writes still require the device PIN and MQTT writes still require a PIN token. |
 | `WEB_PORT` | 80 | HTTP port |
-| `AP_STA_RETRY_REBOOT_MS` | 1800000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 30 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
+| `FAILSAFE_OUTPUT` | 1 | Wi-Fi failsafe (v1.1.14): when 1, a Wi-Fi STA failure transition (first disconnect consumed by `wifi_monitor_task()` or retries exhausted in `wifi_fallback_to_ap()`) auto-re-enables the output via `wifi_failsafe_reenable_output()` when `holding_valid` and `holding[0] == 0x0100`, polling is enabled, and not paused (OTA). It queues `inverter_write_holding_async(0, 0x0000)`, guards against a pending write via `write_is_pending()`, and throttles to one attempt per 30 s. When 0, Wi-Fi failure only falls back to the recovery AP / reboots on the 5-minute timer without touching `holding[0]`. The AP retry timer is independent of this flag. Not triggered by MQTT/HTTP toggle requests. |
+| `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again (reduced from 30 minutes in v1.1.14). Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.10` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.1.14` | UI version shown on the right side of the page footer |
 
 ## `sdkconfig.defaults`
 
@@ -81,6 +82,35 @@ all `modbus_set_*()` helpers in `main/growatt_modbus.c` also return
 `MB_ERR_INVALID_PARAMS` when `ENABLE_WRITE_TEST` is 0. Writes are blocked
 unless `ENABLE_WRITE_TEST=1`. This is an inverter-only change — it does not
 touch the display firmware.
+
+In v1.1.13, `ENABLE_WRITE_TEST` is set to `1` in `main/config.h` and
+`ESPGROWATT_VERSION` is bumped to `1.1.13` (all six page footers in
+`main/web_ui.c` stamped). The guards above are unchanged; writes are now
+allowed through `POST /toggle` / `POST /write` (device PIN required, polling
+enabled) and MQTT `command/toggle` / `command/output` (PIN token required).
+This is an inverter-only change — it does not touch the display firmware.
+
+## Wi-Fi failsafe and 5-minute AP retry (v1.1.14, inverter only)
+
+`AP_STA_RETRY_REBOOT_MS` is reduced from 30 minutes (1800000 ms) to 5 minutes
+(300000 ms) in v1.1.14. The recovery-AP reboot timer applies regardless of
+`FAILSAFE_OUTPUT`.
+
+`FAILSAFE_OUTPUT` (default `1` in `main/config.h`) gates a new
+`wifi_failsafe_reenable_output()` helper in `main/main.c`. It is called only
+on a Wi-Fi STA failure transition: when `wifi_monitor_task()` consumes the
+first disconnect and when retries are exhausted in `wifi_fallback_to_ap()`.
+It never runs on every poll, never during OTA (`polling_is_paused()`), and
+never when Wi-Fi is still connected (`wifi_sta_connected`). It reads
+`g_state` under `app_state_take_lock()` and acts only if `holding_valid`
+is true and `holding[0] == 0x0100` (output disabled) and `polling_is_enabled()`.
+It queues `inverter_write_holding_async(0, 0x0000)` (not the blocking
+`inverter_write_holding()`), checks `write_is_pending()` under the write
+lock, and throttles to one attempt per 30 s via `s_last_failsafe_ms`. When
+`FAILSAFE_OUTPUT` is 0, the helper returns immediately and no write is
+queued. `ESPGROWATT_VERSION` is bumped to `1.1.14` and all six page
+footers in `main/web_ui.c` are stamped. The failsafe is not triggered by
+MQTT/HTTP toggle requests and does not touch JK-BMS.
 
 ## P0-3 safety fixes (v1.1.1, inverter only)
 
@@ -272,8 +302,8 @@ change `AP_PASSWORD` without hardware testing. Display: the display is
 `wifi_app.c` calls `esp_wifi_connect()` immediately (no retry counter or
 gap). The inverter fallback is STA -> AP with `STA_RECONNECT_MAX=8` retries
 every `STA_RECONNECT_GAP_MS=2000 ms`, then a reboot after
-`AP_STA_RETRY_REBOOT_MS=1800000 ms` (30 min). This is an inverter-only
-version bump — `DISPLAY_VERSION` stays `1.1.15`.
+`AP_STA_RETRY_REBOOT_MS=300000 ms` (5 min, reduced from 30 min in v1.1.14).
+This is an inverter-only version bump — `DISPLAY_VERSION` stays `1.1.15`.
 
 ## Build / Flash
 

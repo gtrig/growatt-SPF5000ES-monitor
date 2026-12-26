@@ -102,11 +102,76 @@ static int s_sta_reconnects = 0;
 static uint64_t s_sta_reconnect_at_ms = 0;
 
 static void wifi_fallback_to_ap(void);
+
+/* Wi-Fi failsafe (v1.1.14, gated by FAILSAFE_OUTPUT). Triggered only on a
+ * Wi-Fi STA failure transition — first disconnect consumed by
+ * wifi_monitor_task() or retries exhausted in wifi_fallback_to_ap() —
+ * never on every poll and never during OTA (polling_is_paused()). It
+ * queues an async write of holding[0] = 0x0000 only when the last poll
+ * saw holding_valid and holding[0] == 0x0100 (output disabled) and
+ * polling is enabled. Throttled to at most one attempt per 30 s and
+ * guards against a write already pending via write_is_pending(). */
+#define WIFI_FAILSAFE_THROTTLE_MS 30000
+static uint64_t s_last_failsafe_ms = 0;
+
+static void wifi_failsafe_reenable_output(void)
+{
+    if (!FAILSAFE_OUTPUT) {
+        return;
+    }
+    if (!g_state) {
+        return;
+    }
+    if (polling_is_paused()) {
+        return;
+    }
+    if (!polling_is_enabled()) {
+        return;
+    }
+    if (write_is_pending()) {
+        ESP_LOGW(TAG, "Wi-Fi failsafe: write already pending, skipping");
+        app_state_log("Wi-Fi failsafe: write already pending, skipping");
+        return;
+    }
+    uint64_t now_ms = app_now_ms();
+    if ((now_ms - s_last_failsafe_ms) < WIFI_FAILSAFE_THROTTLE_MS) {
+        return;
+    }
+    app_state_take_lock();
+    bool holding_valid = g_state->growatt.holding_valid;
+    uint16_t holding0 = g_state->growatt.holding[0];
+    bool sta_connected = g_state->wifi_sta_connected;
+    app_state_give_lock();
+    if (!holding_valid || holding0 != 0x0100 || sta_connected) {
+        return;
+    }
+    /* Mark the attempt before queuing so duplicate calls within 30 s are
+     * suppressed even if the queue attempt fails. */
+    s_last_failsafe_ms = now_ms;
+    ESP_LOGW(TAG, "Wi-Fi failsafe: output disabled (holding[0]=0x0100), re-enabling output");
+    app_state_log("Wi-Fi failsafe: output disabled (holding[0]=0x0100), re-enabling output");
+    if (inverter_write_holding_async(0, 0x0000)) {
+        ESP_LOGW(TAG, "Wi-Fi failsafe: queued holding[0] = 0x0000");
+        app_state_log("Wi-Fi failsafe: queued holding[0] = 0x0000");
+    } else {
+        ESP_LOGW(TAG, "Wi-Fi failsafe: failed to queue holding[0] = 0x0000 (write pending or disabled)");
+        app_state_log("Wi-Fi failsafe: failed to queue holding[0] = 0x0000");
+    }
+}
+
 static void wifi_monitor_task(void *arg)
 {
     while (true) {
         if (s_wifi_sta_disconnected) {
             s_wifi_sta_disconnected = false;
+            /* First STA disconnect is a Wi-Fi failure transition: try the
+             * FAILSAFE_OUTPUT re-enable at most once per 30 s (throttled in
+             * wifi_failsafe_reenable_output()). Do not call it here on
+             * every poll — only when a disconnect is consumed, and again
+             * from wifi_fallback_to_ap() when retries are exhausted. */
+            if (s_wifi_sta_attempted && !s_wifi_fallback_done) {
+                wifi_failsafe_reenable_output();
+            }
             /* Retry the first join a few times before the recovery AP.
              * The AP then reboots on AP_STA_RETRY_REBOOT_MS so the next boot
              * can try the configured home Wi-Fi again. */
@@ -411,6 +476,10 @@ static void wifi_fallback_to_ap(void)
             g_state->wifi_sta_connected = false;
             app_state_give_lock();
         }
+    /* Retries exhausted -> AP fallback is the second Wi-Fi failure
+     * transition. The failsafe is throttled to 30 s, so a first-disconnect
+     * attempt already made in wifi_monitor_task() is not repeated. */
+    wifi_failsafe_reenable_output();
     esp_wifi_disconnect();
     ESP_ERROR_CHECK(esp_wifi_stop());
     esp_wifi_set_mode(WIFI_MODE_AP);
@@ -448,8 +517,8 @@ static void wifi_fallback_to_ap(void)
     if (s_wifi_sta_attempted) {
         s_ap_retry_started_ms = app_now_ms();
         s_ap_retry_armed = true;
-        ESP_LOGW(TAG, "Configured Wi-Fi unavailable; rebooting in 30 minutes to retry");
-        app_state_log("Configured Wi-Fi unavailable; recovery AP will reboot in 30 minutes to retry");
+        ESP_LOGW(TAG, "Configured Wi-Fi unavailable; rebooting in 5 minutes to retry");
+        app_state_log("Configured Wi-Fi unavailable; recovery AP will reboot in 5 minutes to retry");
     }
 }
 

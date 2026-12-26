@@ -24,11 +24,19 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.10` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.1.14` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.10 (P1-10) fixes a first-online MQTT publish-burst
+  [ota.md](ota.md). v1.1.14 reduces the AP retry reboot from 30 minutes to
+  5 minutes and adds a `FAILSAFE_OUTPUT`-gated Wi-Fi failsafe: on STA
+  failure only, `wifi_failsafe_reenable_output()` queues
+  `holding[0] = 0x0000` when output is disabled (see
+  [configuration.md](configuration.md)). v1.1.13 enables
+  `ENABLE_WRITE_TEST=1` (writes allowed through `POST /toggle` /
+  `POST /write` and MQTT `command/toggle` / `command/output`, still PIN /
+  PIN-token gated) and stamps the six page footers in `main/web_ui.c`. v1.1.12 fixes the broker connect (init after
+  `settings_load`, preserved credentials, MQTT 3.1.0). v1.1.10 (P1-10) fixes a first-online MQTT publish-burst
   crash: `mqtt_snapshot_prefix()` now reads `topic_base`/`jk_topic_base`
   under `mqtt_lock`, `handle`/`connected` are guarded consistently under
   `mqtt_lock` in publish/release/start/stop/is_connected/service, and
@@ -129,12 +137,13 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   inverter's JK-BMS `online` flag still uses 15 s). The display is
   STA-only: no AP fallback, no 30-minute reboot — on disconnect it calls
   `esp_wifi_connect()` immediately; the inverter falls back STA -> AP with
-  8 retries every 2 s, then reboots after 30 minutes. See
-  [../display/README.md](../display/README.md) and [ota.md](ota.md).
+  8 retries every 2 s, then reboots after 5 minutes (reduced from 30
+  minutes in v1.1.14). See [../display/README.md](../display/README.md)
+  and [ota.md](ota.md).
 - Polling reads input 0-97 and holding 0-112. Live writes go through
-  `POST /write` behind the device PIN, but are blocked unless
-  `ENABLE_WRITE_TEST=1` (v1.1.2, P0-4). See [modbus.md](modbus.md) and
-  [web-ui.md](web-ui.md).
+  `POST /write` behind the device PIN and are enabled in v1.1.13
+  (`ENABLE_WRITE_TEST=1`, v1.1.2, P0-4 enforcement unchanged). See
+  [modbus.md](modbus.md) and [web-ui.md](web-ui.md).
 - MQTT: publishes `growatt/status` + `growatt/metrics` (replicating legacy
   octal-ip payload) and JK-BMS HA-style state topics under configurable
   `growatt` / `jk-bms` prefixes. v1.1.7 (P1-5) enforces distinct prefixes:

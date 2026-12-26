@@ -51,7 +51,7 @@ static void write_unlock(void)
     if (s_write_mutex) xSemaphoreGive(s_write_mutex);
 }
 
-static bool write_is_pending(void)
+bool write_is_pending(void)
 {
     if (!s_write_mutex) return s_write_pending;
     if (xSemaphoreTake(s_write_mutex, pdMS_TO_TICKS(10)) != pdTRUE) return s_write_pending;

@@ -38,10 +38,10 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `STA_RECONNECT_GAP_MS` (2000 ms) before the recovery AP (via
    `wifi_monitor_task`, started next). After a successful join, a later
    disconnect is retried the same way. The recovery AP reboots after
-   `AP_STA_RETRY_REBOOT_MS` (30 minutes). With no STA config, stay on
+   `AP_STA_RETRY_REBOOT_MS` (5 minutes, reduced from 30 in v1.1.14). With no STA config, stay on
    the AP. SNTP starts after STA gets an IP (`error_clock_start()`).
 5. `wifi_scan_init()` and `wifi_monitor_task` (priority 8) — STA
-   reconnect / AP fallback and 30-minute AP retry reboot
+   reconnect / AP fallback and 5-minute AP retry reboot
 6. `web_ui_init()`, `tcp_debug_start()`
 7. `polling_task` (reads input 0-97 and holding 0-112 in Modbus chunks;
    calls `mqtt_client_service()` / `inverter_write_service()`)

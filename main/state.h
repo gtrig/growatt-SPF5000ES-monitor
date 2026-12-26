@@ -73,6 +73,9 @@ uint64_t app_now_ms(void);
 bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, modbus_result_t *result);
 /* Queue a write and return immediately. Used by MQTT so the event task is not blocked. */
 bool inverter_write_holding_async(uint16_t addr, uint16_t value);
+/* True if a write is queued / in flight (s_write_pending under s_write_mutex).
+ * Used by the Wi-Fi failsafe to avoid double-queueing. */
+bool write_is_pending(void);
 void inverter_write_service(void);
 
 void app_state_init(void);
