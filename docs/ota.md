@@ -132,12 +132,15 @@ value instead of rescanning from the message start) and guards the inverter
 Data to the syslog record (real Proc ID, monotonic `MSG-%06lu` Msg ID, and
 one `[syslog@32473 ...]` element before the MSG, so Sloggo decodes
 `procId`/`msgId`/`structuredData` instead of `-`/`-`/`-`). The 1.2.6 syslog build fix (both `main/syslog_client.c` and `display/main/syslog_client.c`)
-raises `SYSLOG_QUEUE_LEN` 256 → 512, `sd` 192 → 512, changes the Msg ID
-format to `MSG-%06lu`. In v1.2.8 the `record[2048]` stack buffer is removed:
-the record is written directly into the 512-byte queue entry via
+raises the `sd` work buffer 192 → 512 B, changes the Msg ID
+format to `MSG-%06lu`, and does not grow the queue entry, which remains
+256 B (`SYSLOG_QUEUE_LEN 256`). In v1.2.8 the `record[2048]` stack buffer is removed:
+the record is written directly into the 256-byte queue entry via
 `snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN, ...)` with explicit
 truncation handling, and all intermediate buffers are heap-allocated once
-in `syslog_client_init()` and reused under `syslog_lock_queue()`. v1.2.3 fixes the syslog
+via `syslog_alloc_work_buffers()` in `syslog_client_init()` (`s_work_msg` is
+`SYSLOG_QUEUE_LEN - 160` (96 B), `s_work_sd` is 512 B) and reused under
+`syslog_lock_queue()`. v1.2.3 fixes the syslog
 RFC 5424 severity/priority mapping (DEBUG `<15>1`, INFO `<14>1`, WARN
 `<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2`
 and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot

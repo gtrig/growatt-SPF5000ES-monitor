@@ -364,19 +364,22 @@ RFC 5424 (`syslog_escape_sd()`). Example:
 Hello, world`. The pre-v1.2.5 form emitted `- - -` (no Structured Data), so
 Sloggo stored `procId`/`msgId` as `-` and `structuredData` as `-`. The 1.2.6
 build fix (applied in both `main/syslog_client.c` and
-`display/main/syslog_client.c`) raised `SYSLOG_QUEUE_LEN` 256 → 512, `sd`
-192 → 512, and changed `MSG-%06u` → `MSG-%06lu` (matching the `uint32_t`
-`s_msg_id`). v1.2.8 removes the stack-local `record[2048]`: `syslog_client_log_v()`
+`display/main/syslog_client.c`) raised the `sd` work buffer 192 → 512 B
+and changed `MSG-%06u` → `MSG-%06lu` (matching the `uint32_t`
+`s_msg_id`); the queue entry was not grown and remains 256 B
+(`SYSLOG_QUEUE_LEN 256`). v1.2.8 removes the stack-local `record[2048]`: `syslog_client_log_v()`
 no longer allocates `record[2048]`, `sd[512]`, or `msg[352]` (or the other
 `ts`/`hostname`/`tag`/`host`/`tag_esc`/`host_esc`/`proc_id`/`msg_id` buffers)
-on the caller stack. The buffers are allocated once in `syslog_client_init()`
-with `heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`, matching
+on the caller stack. The buffers are allocated once in
+`syslog_client_init()` via `syslog_alloc_work_buffers()` with
+`heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`, matching
 the queue allocation) and reused under `syslog_lock_queue()`; the record is
-written directly into the 512-byte queue entry via
+written directly into the 256-byte queue entry via
 `snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN, ...)` with explicit
 truncation handling (negative return → empty entry; `written >= SYSLOG_QUEUE_LEN`
-→ enforce NUL termination at the last byte). The 512-byte queue entry is the
-destination — it is not grown to 2048. No `CONFIG_MAIN_TASK_STACK_SIZE` change.
+→ enforce NUL termination at the last byte). The 256-byte queue entry is the
+destination — it is not grown to 2048. `s_work_msg` is `SYSLOG_QUEUE_LEN - 160`
+(96 B) and `s_work_sd` is 512 B. No `CONFIG_MAIN_TASK_STACK_SIZE` change.
 
 Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
 `syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub rescanned
@@ -389,7 +392,7 @@ iteration cap (32) is a final safety net. It still redacts
 `password=/passwd=/pin=/token=` values (10+ character values) and the
 default password `test1234` as defence in depth. Timestamp is SNTP-synced UTC when available,
 otherwise the `esp_timer` monotonic time mapped onto the epoch.
-A bounded PSRAM queue (32 x 512 B, drop-oldest) is drained by a dedicated
+A bounded PSRAM queue (32 x 256 B, drop-oldest) is drained by a dedicated
 low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
 (100 ms `SO_SNDTIMEO`). Enqueue never blocks `poll_once()`,
 `mqtt_client_service()`, `watchdog_heartbeat_task`, or the LVGL task.

@@ -23,10 +23,12 @@ change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.8`).
 v1.2.8 fixes a stack-overflow boot loop in both projects: `syslog_client_log_v()`
 previously built the record in a stack-local `record[2048]` (plus `sd[512]`
 and `msg[352]`) on the ~4 KiB main-task stack. The buffers are now allocated
-once in `syslog_client_init()` with `heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM
-| MALLOC_CAP_8BIT`, matching the queue allocation) and reused under `syslog_lock_queue()`;
-the record is written directly into the 512-byte queue entry (`SYSLOG_QUEUE_LEN`)
-with explicit truncation handling. Queue capacity, Structured Data, scrubbing,
+once in `syslog_client_init()` via `syslog_alloc_work_buffers()` with
+`heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`, matching the
+queue allocation) and reused under `syslog_lock_queue()`; the record is written
+directly into the 256-byte queue entry (`SYSLOG_QUEUE_LEN 256`, `s_work_msg`
+is `SYSLOG_QUEUE_LEN - 160` (96 B) and `s_work_sd` is 512 B) with explicit
+truncation handling. Queue capacity, Structured Data, scrubbing,
 and severity mapping are unchanged. No `CONFIG_MAIN_TASK_STACK_SIZE` change.
 
 v1.2.7 bumps the display version for consistency only: the inverter adds a
@@ -115,16 +117,18 @@ configured `tag`/`host`/`port`, escaping `"`/`\`/`]` in values per RFC 5424.
 The pre-v1.2.5 form used `-` for both Proc ID and Msg ID and had no
 Structured Data, so Sloggo stored `procId`/`msgId` as `-` and `structuredData`
 as `-`. `syslog_client_get_config()` and `GET /syslog_status` are unchanged.
-The 1.2.6 build fix (mirroring `main/syslog_client.c`) raised `SYSLOG_QUEUE_LEN`
-256 → 512, `sd` 192 → 512, and changed the Msg ID format to `MSG-%06lu`
-(matching the `uint32_t` `s_msg_id`). In v1.2.8 the `record[2048]` stack
-buffer is removed: the record is written directly into the 512-byte queue
+The 1.2.6 build fix (mirroring `main/syslog_client.c`) raised the `sd`
+work buffer 192 → 512 B and changed the Msg ID format to `MSG-%06lu`
+(matching the `uint32_t` `s_msg_id`); the queue entry was not grown and
+remains 256 B (`SYSLOG_QUEUE_LEN 256`). In v1.2.8 the `record[2048]` stack
+buffer is removed: the record is written directly into the 256-byte queue
 entry via `snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN, ...)` with
 explicit truncation handling (negative return → empty entry; `written >=
 SYSLOG_QUEUE_LEN` → enforce NUL termination at the last byte), and all
-intermediate buffers (`msg[352]`, `sd[512]`, `ts`/`hostname`/`tag`/`host`/
-`tag_esc`/`host_esc`/`proc_id`/`msg_id`) are heap-allocated once in
-`syslog_client_init()` and reused under `syslog_lock_queue()`.
+intermediate buffers (`s_work_msg` `SYSLOG_QUEUE_LEN - 160` (96 B),
+`s_work_sd` 512 B, `ts`/`hostname`/`tag`/`host`/`tag_esc`/`host_esc`/
+`proc_id`/`msg_id`) are heap-allocated once in `syslog_client_init()` via
+`syslog_alloc_work_buffers()` and reused under `syslog_lock_queue()`.
 
 Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
 `syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub
@@ -134,7 +138,7 @@ The v1.2.4 scrub only redacts a key immediately followed by `=`, advances
 monotonically past the redacted value (`val_end`), and never rescans from
 the message start; a bounded iteration cap (32) is a final safety net. The
 level filter, drop-oldest queue, and `syslog_client_get_config()` are
-unchanged. Delivery: a bounded PSRAM queue (32 x 512 B, drop-oldest) drained by a
+unchanged. Delivery: a bounded PSRAM queue (32 x 256 B, drop-oldest) drained by a
 dedicated low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
 (100 ms `SO_SNDTIMEO`). Enqueue never blocks `net_task`, `mqtt_mon_poll()`,
 LVGL, or the httpd task. The worker gates on `wifi_app_connected()` and

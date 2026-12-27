@@ -404,7 +404,7 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
     }
     if (s_queue_count < SYSLOG_QUEUE_CAP) {
         /* Build the RFC 5424 record at enqueue time, directly into the
-         * 512-byte queue entry (SYSLOG_QUEUE_LEN) — no record[2048] and
+         * 256-byte queue entry (SYSLOG_QUEUE_LEN) — no record[2048] and
          * no other stack buffers. Truncation is handled explicitly. */
         vsnprintf(s_work_msg, SYSLOG_QUEUE_LEN - 160, fmt, args);
         syslog_scrub(s_work_msg);

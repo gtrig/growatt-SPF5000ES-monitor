@@ -30,9 +30,11 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   flash the root build to `ttyACM0` (that device is the display). See
   [ota.md](ota.md). v1.2.8 fixes the syslog stack-overflow boot loop in both
   projects: `syslog_client_log_v()` no longer allocates `record[2048]`/`sd[512]`/
-  `msg[352]` on the main-task stack; buffers are heap-allocated once in
-  `syslog_client_init()` and reused under `syslog_lock_queue()`, and the
-  record is written directly into the 512-byte queue entry with explicit
+  `msg[352]` on the main-task stack; buffers are heap-allocated once via
+  `syslog_alloc_work_buffers()` in `syslog_client_init()` and reused under
+  `syslog_lock_queue()`, and the record is written directly into the
+  256-byte queue entry (`SYSLOG_QUEUE_LEN 256`, `s_work_msg` is
+  `SYSLOG_QUEUE_LEN - 160` (96 B), `s_work_sd` is 512 B) with explicit
   truncation handling (see [configuration.md](configuration.md)). v1.2.7 adds a Syslog card to the Web UI Settings page
   (populated from `GET /syslog_status`, saved via `POST /syslog_config`,
   no reboot; see [web-ui.md](web-ui.md)). v1.2.6 ports `ota_finalize` from the display to the
