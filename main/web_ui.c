@@ -50,7 +50,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.4</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -142,7 +142,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.4</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -196,7 +196,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.4</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -317,7 +317,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.4</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -418,7 +418,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.4</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -609,7 +609,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.4</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -2248,6 +2248,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
     }
     ESP_LOGI(TAG, "OTA upload to partition %s at 0x%x size %u",
              update_partition->label, update_partition->address, (uint32_t)update_partition->size);
+    syslog_client_info("OTA upload to partition %s at 0x%x size %u",
+                       update_partition->label, update_partition->address, (uint32_t)update_partition->size);
     /* Stop Modbus polling / UART activity while flash is being written.
      * poll_once() refuses to run when s_polling_enabled is false. */
     polling_pause();
@@ -2261,6 +2263,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         return httpd_resp_send(req, "OTA begin failed", 15);
     }
     ESP_LOGI(TAG, "esp_ota_begin OK, handle=%d", (int)handle);
+    syslog_client_info("esp_ota_begin OK, handle=%d", (int)handle);
     static char buf[4096];
     size_t received = 0;
     size_t expected = req->content_len;
@@ -2334,6 +2337,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         return httpd_resp_send(req, "OTA set boot failed", 16);
     }
     ESP_LOGI(TAG, "OTA end OK, total %u bytes, restarting", (uint32_t)received);
+    syslog_client_info("OTA end OK, total %u bytes, restarting", (uint32_t)received);
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_send(req, "OTA OK, rebooting", 13);
     esp_restart();
@@ -2529,4 +2533,5 @@ void web_ui_init(void)
     }
     web_ui_register_handlers();
     ESP_LOGI(TAG, "HTTP server started on port %d", WEB_PORT);
+    syslog_client_info("HTTP server started on port %d", WEB_PORT);
 }

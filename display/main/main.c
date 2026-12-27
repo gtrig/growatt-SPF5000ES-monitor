@@ -51,6 +51,7 @@ static void watchdog_heartbeat_task(void *arg)
     }
     ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
              (int)WATCHDOG_TIMEOUT_MS);
+    syslog_client_info("watchdog_heartbeat subscribed (timeout %d ms)", (int)WATCHDOG_TIMEOUT_MS);
     while (true) {
         /* Feed the watchdog for this task only. No I/O, no locks, no
          * blocking calls: this is the sole heartbeat source. */
@@ -81,6 +82,8 @@ static void watchdog_init(void)
     }
     ESP_LOGI(TAG, "task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
               (int)WATCHDOG_TIMEOUT_MS);
+    syslog_client_info("task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
+                       (int)WATCHDOG_TIMEOUT_MS);
     BaseType_t ret = xTaskCreate(watchdog_heartbeat_task, "watchdog_heartbeat",
                                  WATCHDOG_HEARTBEAT_STACK, NULL,
                                  WATCHDOG_HEARTBEAT_PRIORITY, NULL);
@@ -168,6 +171,8 @@ void app_main(void)
     if (running) {
         ESP_LOGI(TAG, "Running partition: %s at 0x%x size %u", running->label,
                  (uint32_t)running->address, (uint32_t)running->size);
+        syslog_client_info("Running partition: %s at 0x%x size %u", running->label,
+                           (uint32_t)running->address, (uint32_t)running->size);
     }
 
     wifi_app_start();
@@ -185,9 +190,11 @@ void app_main(void)
                  (int)net_ret, (int)esp_get_free_internal_heap_size());
     } else {
         ESP_LOGI(TAG, "net_task created");
+        syslog_client_info("net_task created");
     }
     /* Confirm this firmware boots only after startup finished, so a crash
      * during init can still roll back to the previous OTA image. */
     esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "LCD monitor v%s ready", DISPLAY_VERSION);
+    syslog_client_info("LCD monitor v%s ready", DISPLAY_VERSION);
 }

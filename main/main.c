@@ -57,6 +57,7 @@ static void watchdog_heartbeat_task(void *arg)
     }
     ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
              (int)WATCHDOG_TIMEOUT_MS);
+    syslog_client_info("watchdog_heartbeat subscribed (timeout %d ms)", (int)WATCHDOG_TIMEOUT_MS);
     while (true) {
         /* Feed the watchdog for this task only. No I/O, no locks, no
          * blocking calls: this is the sole heartbeat source. */
@@ -87,6 +88,8 @@ static void watchdog_init(void)
     }
     ESP_LOGI(TAG, "task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
               (int)WATCHDOG_TIMEOUT_MS);
+    syslog_client_info("task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
+                       (int)WATCHDOG_TIMEOUT_MS);
     BaseType_t ret = xTaskCreate(watchdog_heartbeat_task, "watchdog_heartbeat",
                                  WATCHDOG_HEARTBEAT_STACK, NULL,
                                  WATCHDOG_HEARTBEAT_PRIORITY, NULL);
@@ -237,6 +240,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             ESP_LOGI(TAG, "STA got IP: %d.%d.%d.%d",
                      esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
                      esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
+            syslog_client_info("STA got IP: %d.%d.%d.%d",
+                               esp_ip4_addr_get_byte(&info->ip, 0), esp_ip4_addr_get_byte(&info->ip, 1),
+                               esp_ip4_addr_get_byte(&info->ip, 2), esp_ip4_addr_get_byte(&info->ip, 3));
             s_wifi_sta_got_ip = true;
             s_sta_reconnects = 0;
             s_sta_reconnect_at_ms = 0;
@@ -259,6 +265,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         ESP_LOGI(TAG, "STA disconnected (got_ip=%d attempted=%d)", s_wifi_sta_got_ip, s_wifi_sta_attempted);
+        syslog_client_info("STA disconnected (got_ip=%d attempted=%d)", (int)s_wifi_sta_got_ip, (int)s_wifi_sta_attempted);
         if (g_state) {
             app_state_take_lock();
             g_state->wifi_sta_connected = false;
@@ -273,9 +280,11 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STACONNECTED) {
         ESP_LOGI(TAG, "Station joined");
+        syslog_client_info("Station joined");
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STADISCONNECTED) {
         ESP_LOGI(TAG, "Station left");
+        syslog_client_info("Station left");
     }
 }
 
@@ -335,6 +344,8 @@ void poll_once(void)
         error_log_note_growatt(input_buf[40], input_buf[41], input_buf[42]);
         app_state_log("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
                       growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
+        syslog_client_info("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
+                           growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
     } else {
         poll_chunk_failed(true, "Input poll");
     }
@@ -372,6 +383,8 @@ void poll_once(void)
         app_state_give_lock();
         app_state_log("Holding poll OK: output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
                       holding_buf[1], holding_buf[39], holding_buf[43], holding_buf[30]);
+        syslog_client_info("Holding poll OK: output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
+                           holding_buf[1], holding_buf[39], holding_buf[43], holding_buf[30]);
     } else {
         poll_chunk_failed(false, "Holding poll");
     }
@@ -413,6 +426,7 @@ void poll_once(void)
 static void polling_task(void *arg)
 {
     app_state_log("Polling task started");
+    syslog_client_info("Polling task started");
     while (true) {
         if (!s_polling_enabled) {
             mqtt_client_service();
@@ -521,6 +535,8 @@ static void wifi_fallback_to_ap(void)
     ESP_ERROR_CHECK(esp_wifi_start());
     configure_softap_radio();
     ESP_LOGI(TAG, "SoftAP fallback '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+    /* No password in syslog: AP password is the public default (see scrub). */
+    syslog_client_info("SoftAP fallback '%s' ready at 192.168.4.1", AP_SSID);
     /* AP mode is Wi-Fi ready for MQTT (broker may be reachable via AP);
      * notify only, let mqtt_client_service() start it. */
     mqtt_client_notify_wifi_ready();
@@ -544,6 +560,7 @@ static void init_wifi(void)
     if (g_state && g_state->wifi_enabled && g_state->wifi_ssid[0]) {
         /* Client mode: join the configured network. */
         ESP_LOGI(TAG, "Wi-Fi STA mode: trying to join '%s'", g_state->wifi_ssid);
+        syslog_client_info("Wi-Fi STA mode: trying to join '%s'", g_state->wifi_ssid);
         if (g_state) {
             app_state_take_lock();
             snprintf(g_state->wifi_mode, sizeof(g_state->wifi_mode), "STA");
@@ -615,6 +632,7 @@ static void init_wifi(void)
         ESP_ERROR_CHECK(esp_wifi_start());
         configure_softap_radio();
         ESP_LOGI(TAG, "SoftAP '%s' ready at 192.168.4.1 (password: %s)", AP_SSID, AP_PASSWORD);
+        syslog_client_info("SoftAP '%s' ready at 192.168.4.1", AP_SSID);
     }
 }
 
@@ -645,6 +663,7 @@ void app_main(void)
         app_state_log("CRC self-test failed: 0x%04x", crc);
     } else {
         ESP_LOGI(TAG, "CRC self-test OK: 0x%04x", crc);
+        syslog_client_info("CRC self-test OK: 0x%04x", crc);
     }
 
     init_uart();
@@ -653,6 +672,7 @@ void app_main(void)
      * init_wifi() so the worker can gate on mqtt_client_wifi_ready() and
      * polling_is_paused(). SYSLOG_ENABLED=0 makes this a no-op. */
     syslog_client_init();
+    syslog_client_info("Boot: ESPGrowatt starting (CRC self-test %s)", crc == 0x0A84 ? "OK" : "FAILED");
     wifi_scan_init();
     xTaskCreate(wifi_monitor_task, "wifi_monitor", 2048, NULL, 8, NULL);
     web_ui_init();

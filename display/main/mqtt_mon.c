@@ -100,6 +100,7 @@ static void subscribe_all(esp_mqtt_client_handle_t client)
         }
     }
     ESP_LOGI(TAG, "subscribe_all: %d topics subscribed", subscribed);
+    syslog_client_info("subscribe_all: %d topics subscribed", subscribed);
 }
 
 /* Enqueues a complete MQTT message (topic+payload) without parsing it. */
@@ -129,6 +130,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             s_connected = true;
             s_error[0] = '\0';
             ESP_LOGI(TAG, "MQTT connected (session_present=%d)", event->session_present);
+            syslog_client_info("MQTT connected (session_present=%d)", (int)event->session_present);
             subscribe_all(event->client);
             break;
         case MQTT_EVENT_DISCONNECTED:
@@ -267,6 +269,7 @@ void mqtt_mon_pause_polling(void)
     s_connected = false;
     reset_start_backoff();
     ESP_LOGI(TAG, "MQTT polling paused (client released)");
+    syslog_client_info("MQTT polling paused (client released)");
     release_client();
 }
 

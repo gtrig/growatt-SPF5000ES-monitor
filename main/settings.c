@@ -127,7 +127,17 @@ void settings_load(void)
     settings_get_u8(handle, "syslog_enabled", &syslog_en, SYSLOG_ENABLED ? 1 : 0);
     g_state->syslog_enabled = (SYSLOG_ENABLED && syslog_en != 0);
     settings_get_str(handle, "syslog_host", g_state->syslog_host, sizeof(g_state->syslog_host));
-    if (!g_state->syslog_host[0]) strncpy(g_state->syslog_host, SYSLOG_DEFAULT_HOST, sizeof(g_state->syslog_host) - 1);
+    bool syslog_host_migrated = false;
+    if (!g_state->syslog_host[0]) {
+        strncpy(g_state->syslog_host, SYSLOG_DEFAULT_HOST, sizeof(g_state->syslog_host) - 1);
+        g_state->syslog_host[sizeof(g_state->syslog_host) - 1] = '\0';
+    } else if (strcmp(g_state->syslog_host, SYSLOG_LEGACY_DEFAULT_HOST) == 0) {
+        /* v1.2.2 migration: devices that stored the pre-v1.2.2 default
+         * host get the new default. Custom hosts are untouched. */
+        strncpy(g_state->syslog_host, SYSLOG_DEFAULT_HOST, sizeof(g_state->syslog_host) - 1);
+        g_state->syslog_host[sizeof(g_state->syslog_host) - 1] = '\0';
+        syslog_host_migrated = true;
+    }
     settings_get_i32(handle, "syslog_port", &g_state->syslog_port, SYSLOG_DEFAULT_PORT);
     if (g_state->syslog_port <= 0 || g_state->syslog_port > 65535) g_state->syslog_port = SYSLOG_DEFAULT_PORT;
     settings_get_str(handle, "syslog_tag", g_state->syslog_tag, sizeof(g_state->syslog_tag));
@@ -141,6 +151,22 @@ void settings_load(void)
         ESP_LOGW(TAG, "Loaded MQTT password is the insecure default (test1234); change it on first setup");
 
     nvs_close(handle);
+    if (syslog_host_migrated) {
+        ESP_LOGW(TAG, "Migrated stored syslog host %s -> %s (v1.2.2 default)",
+                 SYSLOG_LEGACY_DEFAULT_HOST, SYSLOG_DEFAULT_HOST);
+        syslog_client_warn("Migrated stored syslog host to %s", SYSLOG_DEFAULT_HOST);
+        /* Persist the migrated host so the next boot uses it, not the
+         * legacy value still in NVS. settings_save_syslog() snapshots
+         * the loaded g_state under the app_state lock, so only call it
+         * once the mutex exists (app_state_init() creates it before
+         * settings_load(), mirroring the display settings_init()).
+         * Custom hosts are untouched (see the migration branch above). */
+        if (app_state_mutex_created()) {
+            settings_save_syslog();
+        } else {
+            ESP_LOGW(TAG, "Skipping syslog host migration persist: app_state mutex not created");
+        }
+    }
     ESP_LOGI(TAG, "Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u device=%s",
              g_state->wifi_ssid[0] ? g_state->wifi_ssid : "(default)",
              g_state->mqtt_host[0] ? g_state->mqtt_host : "(default)",
@@ -149,6 +175,15 @@ void settings_load(void)
              g_state->jk_bms.mac[0] ? g_state->jk_bms.mac : "(none)",
              g_state->jk_bms.enabled, s_polling_enabled, g_state->poll_interval_ms,
              g_state->device_id[0] ? g_state->device_id : "(none)");
+    /* No Wi-Fi/MQTT passwords or device PIN in syslog (host/topic only). */
+    syslog_client_info("Loaded settings: wifi=%s mqtt=%s/%s port=%d enabled=%d jk_mac=%s enabled=%d polling=%d interval=%u device=%s",
+                       g_state->wifi_ssid[0] ? g_state->wifi_ssid : "(default)",
+                       g_state->mqtt_host[0] ? g_state->mqtt_host : "(default)",
+                       g_state->mqtt_topic[0] ? g_state->mqtt_topic : "(default)",
+                       g_state->mqtt_client.port, g_state->mqtt_enabled,
+                       g_state->jk_bms.mac[0] ? g_state->jk_bms.mac : "(none)",
+                       g_state->jk_bms.enabled, s_polling_enabled, g_state->poll_interval_ms,
+                       g_state->device_id[0] ? g_state->device_id : "(none)");
 }
 
 static void settings_save_internal(void)
@@ -200,6 +235,7 @@ static void settings_save_internal(void)
     nvs_commit(handle);
     nvs_close(handle);
     ESP_LOGI(TAG, "Settings saved to NVS");
+    syslog_client_info("Settings saved to NVS");
 }
 
 void settings_save_all(void) { settings_save_internal(); }

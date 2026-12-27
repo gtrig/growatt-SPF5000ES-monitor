@@ -86,7 +86,17 @@ void settings_init(void)
     uint8_t syslog_en = SYSLOG_ENABLED ? 1 : 0;
     if (nvs_get_u8(h, "syslog_enabled", &syslog_en) == ESP_OK) s_cfg.syslog_enabled = SYSLOG_ENABLED && (syslog_en != 0);
     load_str(h, "syslog_host", s_cfg.syslog_host, sizeof(s_cfg.syslog_host));
-    if (!s_cfg.syslog_host[0]) strncpy(s_cfg.syslog_host, SYSLOG_DEFAULT_HOST, sizeof(s_cfg.syslog_host) - 1);
+    bool syslog_host_migrated = false;
+    if (!s_cfg.syslog_host[0]) {
+        strncpy(s_cfg.syslog_host, SYSLOG_DEFAULT_HOST, sizeof(s_cfg.syslog_host) - 1);
+        s_cfg.syslog_host[sizeof(s_cfg.syslog_host) - 1] = '\0';
+    } else if (strcmp(s_cfg.syslog_host, SYSLOG_LEGACY_DEFAULT_HOST) == 0) {
+        /* v1.2.2 migration: devices that stored the pre-v1.2.2 default
+         * host get the new default. Custom hosts are untouched. */
+        strncpy(s_cfg.syslog_host, SYSLOG_DEFAULT_HOST, sizeof(s_cfg.syslog_host) - 1);
+        s_cfg.syslog_host[sizeof(s_cfg.syslog_host) - 1] = '\0';
+        syslog_host_migrated = true;
+    }
     int32_t syslog_port = SYSLOG_DEFAULT_PORT;
     if (nvs_get_i32(h, "syslog_port", &syslog_port) == ESP_OK && syslog_port > 0 && syslog_port <= 65535) s_cfg.syslog_port = syslog_port;
     load_str(h, "syslog_tag", s_cfg.syslog_tag, sizeof(s_cfg.syslog_tag));
@@ -114,6 +124,15 @@ void settings_init(void)
         else if (i > 0) s_cfg.devices[i].enabled = false;
     }
     nvs_close(h);
+    if (syslog_host_migrated) {
+        ESP_LOGW("settings", "Migrated stored syslog host %s -> %s (v1.2.2 default)",
+                 SYSLOG_LEGACY_DEFAULT_HOST, SYSLOG_DEFAULT_HOST);
+        syslog_client_warn("Migrated stored syslog host to %s", SYSLOG_DEFAULT_HOST);
+        /* Persist the migrated host so the next boot uses it, not the
+         * legacy value still in NVS. settings_save() snapshots s_cfg
+         * under the settings mutex and writes all settings. */
+        settings_save();
+    }
 }
 
 /* Returns a pointer to the global settings. Only the LVGL task may

@@ -15,6 +15,7 @@
 #include "ota_http.h"
 
 #include "mqtt_mon.h"
+#include "settings.h"
 #include "syslog_client.h"
 #include "ota_finalize.h"
 #include "ui_common.h"
@@ -80,6 +81,106 @@ static esp_err_t syslog_status_handler(httpd_req_t *req)
     return httpd_resp_send(req, buf, strlen(buf));
 }
 
+static bool httpd_get_query_int(httpd_req_t *req, const char *key, int *out)
+{
+    char qstr[512];
+    if (httpd_req_get_url_query_str(req, qstr, sizeof(qstr)) != ESP_OK) return false;
+    char val[32] = {0};
+    if (httpd_query_key_value(qstr, key, val, sizeof(val)) != ESP_OK) return false;
+    *out = strtol(val, NULL, 10);
+    return true;
+}
+
+static bool httpd_get_query_str(httpd_req_t *req, const char *key, char *out, size_t out_size)
+{
+    char qstr[512];
+    if (httpd_req_get_url_query_str(req, qstr, sizeof(qstr)) != ESP_OK) return false;
+    return httpd_query_key_value(qstr, key, out, out_size) == ESP_OK;
+}
+
+static int hex_digit(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void url_decode_inplace(char *s)
+{
+    char *r = s;
+    char *w = s;
+    if (!s) return;
+    while (*r) {
+        /* Only read r[1]/r[2] when both exist; a trailing '%' (or one
+         * followed by a single char) must be left untouched, not decoded
+         * from out-of-bounds bytes. */
+        int hi = -1;
+        int lo = -1;
+        if (*r != '\0' && *(r + 1) != '\0' && *(r + 2) != '\0') {
+            hi = hex_digit(r[1]);
+            lo = hex_digit(r[2]);
+        }
+        if (*r == '+') {
+            *w++ = ' ';
+            r++;
+        } else if (*r == '%' && hi >= 0 && lo >= 0) {
+            *w++ = (char)((hi << 4) | lo);
+            r += 3;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = '\0';
+}
+
+/* POST /syslog_config?host=&port=&tag=&enabled=&level= (no PIN — LAN only,
+ * matching GET /syslog_status, unlike the inverter's PIN-protected handler).
+ * Updates settings_get(), persists via settings_save(), and refreshes the
+ * syslog worker. No reboot. */
+static esp_err_t syslog_config_handler(httpd_req_t *req)
+{
+    char host[128] = {0}, tag[32] = {0}, port_str[16] = {0}, level_str[16] = {0};
+    bool have_host = httpd_get_query_str(req, "host", host, sizeof(host));
+    if (have_host) url_decode_inplace(host);
+    bool have_port = httpd_get_query_str(req, "port", port_str, sizeof(port_str));
+    bool have_tag = httpd_get_query_str(req, "tag", tag, sizeof(tag));
+    if (have_tag) url_decode_inplace(tag);
+    int enabled = -1;
+    if (httpd_get_query_int(req, "enabled", &enabled)) { }
+    int level = -1;
+    if (httpd_get_query_str(req, "level", level_str, sizeof(level_str))) level = (int)strtol(level_str, NULL, 10);
+    int port = -1;
+    if (have_port) port = (int)strtol(port_str, NULL, 10);
+    if (have_port && (port < 1 || port > 65535)) {
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "Invalid syslog port", 19);
+    }
+    settings_take_lock();
+    display_settings_t *cfg = settings_get();
+    if (cfg) {
+        if (have_host && host[0]) {
+            strncpy(cfg->syslog_host, host, sizeof(cfg->syslog_host) - 1);
+            cfg->syslog_host[sizeof(cfg->syslog_host) - 1] = '\0';
+        }
+        if (have_port && port >= 0) cfg->syslog_port = port;
+        if (have_tag && tag[0]) {
+            strncpy(cfg->syslog_tag, tag, sizeof(cfg->syslog_tag) - 1);
+            cfg->syslog_tag[sizeof(cfg->syslog_tag) - 1] = '\0';
+        }
+        if (enabled >= 0) cfg->syslog_enabled = (enabled != 0);
+        if (level >= 0 && level <= 3) cfg->syslog_level = level;
+    }
+    settings_give_lock();
+    settings_save();
+    syslog_client_update_config();
+    ESP_LOGI(TAG, "Syslog config updated");
+    syslog_client_info("Syslog config updated");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "Syslog configured", 15);
+}
+
 static esp_err_t ota_handler(httpd_req_t *req)
 {
     esp_ota_handle_t handle = 0;
@@ -92,6 +193,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
     }
     ESP_LOGI(TAG, "OTA upload to partition %s at 0x%x size %u",
              update_partition->label, update_partition->address, (uint32_t)update_partition->size);
+    syslog_client_info("OTA upload to partition %s at 0x%x size %u",
+                       update_partition->label, update_partition->address, (uint32_t)update_partition->size);
     /* Stop MQTT polling / the MQTT client while flash is being written.
      * mqtt_mon_pause_polling() destroys the client and makes mqtt_mon_poll()
      * a no-op, so no MQTT activity can occur during
@@ -124,6 +227,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         return httpd_resp_send(req, "OTA begin failed", 15);
     }
     ESP_LOGI(TAG, "ota_finalize_begin_ota OK, handle=%d", (int)handle);
+    syslog_client_info("ota_finalize_begin_ota OK, handle=%d", (int)handle);
     static char buf[4096];
     size_t received = 0;
     size_t expected = req->content_len;
@@ -215,6 +319,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
         return httpd_resp_send(req, "OTA end failed", 13);
     }
     ESP_LOGI(TAG, "OTA end OK, total %u bytes, restarting", (uint32_t)received);
+    syslog_client_info("OTA end OK, total %u bytes, restarting", (uint32_t)received);
     /* Leave the OTA flag set: the popup stays up through the reboot
      * (fresh boot resets the flag and shows the normal home screen). */
     httpd_resp_set_type(req, "text/plain");
@@ -258,6 +363,12 @@ void ota_http_start(void)
     }
     httpd_uri_t ota = { .uri = "/ota", .method = HTTP_POST, .handler = ota_handler };
     httpd_uri_t syslog_status = { .uri = "/syslog_status", .method = HTTP_GET, .handler = syslog_status_handler };
+    httpd_uri_t syslog_config = { .uri = "/syslog_config", .method = HTTP_POST, .handler = syslog_config_handler };
+    esp_err_t syslog_config_err = httpd_register_uri_handler(s_server, &syslog_config);
+    if (syslog_config_err != ESP_OK) {
+        ESP_LOGE(TAG, "register /syslog_config failed: %d (%s)", (int)syslog_config_err, esp_err_to_name(syslog_config_err));
+        return;
+    }
     esp_err_t syslog_err = httpd_register_uri_handler(s_server, &syslog_status);
     if (syslog_err != ESP_OK) {
         ESP_LOGE(TAG, "register /syslog_status failed: %d (%s)", (int)syslog_err, esp_err_to_name(syslog_err));
@@ -269,6 +380,7 @@ void ota_http_start(void)
         return;
     }
     ESP_LOGI(TAG, "OTA HTTP server started on port 80");
+    syslog_client_info("OTA HTTP server started on port 80");
 }
 
 void ota_http_stop(void)

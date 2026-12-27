@@ -9,6 +9,7 @@
 #include "mqtt_mon.h"
 #include "settings.h"
 #include "wifi_app.h"
+#include "syslog_client.h"
 
 #include <math.h>
 #include <inttypes.h>
@@ -18,6 +19,12 @@
 #include "esp_log.h"
 
 static const char *TAG = "ui_home";
+
+/* Throttle for syslog forwarding of refresh_home diagnostics: at most
+ * once per 10 s per device (refresh_home runs on the 400 ms LVGL tick).
+ * The ESP_LOGI diagnostic itself is still emitted on every refresh. */
+static uint32_t s_last_refresh_syslog_ms[DISPLAY_MAX_DEVICES] = {0};
+#define REFRESH_HOME_SYSLOG_THROTTLE_MS 10000u
 
 /* Children of a home card must not intercept the card's click. Generic
  * lv_obj instances are clickable by default, and LVGL hit-tests the deepest
@@ -941,6 +948,12 @@ void refresh_home(void)
             ESP_LOGI(TAG, "refresh_home[%d]: metrics_fresh=%d load_pct=%.1f today=%.1f load_today=%.1f ss=%d%% metrics_ms=%" PRIu32,
                      i, (int)metrics_fresh, snap.load_pct, snap.today_kwh, snap.load_today_kwh,
                      (int)lroundf(ss_diag), snap.metrics_ms);
+            if (now_ms() - s_last_refresh_syslog_ms[i] >= REFRESH_HOME_SYSLOG_THROTTLE_MS) {
+                s_last_refresh_syslog_ms[i] = now_ms();
+                syslog_client_info("refresh_home[%d]: metrics_fresh=%d load_pct=%.1f today=%.1f load_today=%.1f ss=%d%% metrics_ms=%" PRIu32,
+                                   i, (int)metrics_fresh, snap.load_pct, snap.today_kwh, snap.load_today_kwh,
+                                   (int)lroundf(ss_diag), snap.metrics_ms);
+            }
         }
         if (home_state.self_sufficiency[i]) {
             if (metrics_fresh && snap.load_today_kwh > 0) {

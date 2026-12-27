@@ -85,6 +85,8 @@ static void jk_bms_log(const char *fmt, ...)
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     app_state_log("[JK-BMS] %s", buf);
+    /* Forward curated JK-BMS milestones (settings/device/cell throttled above). */
+    syslog_client_info("[JK-BMS] %s", buf);
 }
 
 static void jk_bms_store_bms(jk_bms_ble_t *ble, const jk_bms_state_t *src)
@@ -473,6 +475,7 @@ static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, co
             }
             app_state_give_lock();
             ESP_LOGI(TAG, "Scan updated %s rssi=%d ffe0=%d", mac, rssi, s_scan_devices[i].has_ffe0);
+            syslog_client_info("Scan updated %s rssi=%d ffe0=%d", mac, rssi, s_scan_devices[i].has_ffe0);
             return;
         }
     }
@@ -488,6 +491,7 @@ static void jk_bms_record_scan_device(const struct ble_hs_adv_fields *fields, co
         e->last_seen_ms = app_now_ms();
         e->has_ffe0 = fields && fields->num_uuids16 > 0;
         ESP_LOGI(TAG, "Scan found %s rssi=%d ffe0=%d name=%s", mac, rssi, e->has_ffe0, e->name);
+        syslog_client_info("Scan found %s rssi=%d ffe0=%d name=%s", mac, rssi, e->has_ffe0, e->name);
     } else {
         ESP_LOGW(TAG, "Scan list full (%d devices), ignoring %s", JK_BMS_MAX_SCAN_DEVICES, mac);
     }
@@ -566,6 +570,7 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
                 break;
             }
             ESP_LOGI(TAG, "Connected conn_handle=%d", event->connect.conn_handle);
+            syslog_client_info("JK connected conn_handle=%d", (int)event->connect.conn_handle);
             if (s_ble) {
                 jk_bms_reset_session();
                 s_connected_at_ms = app_now_ms();
@@ -577,6 +582,7 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             break;
         case BLE_GAP_EVENT_DISCONNECT:
             ESP_LOGI(TAG, "Disconnected conn_handle=%d reason=%d", event->disconnect.conn.conn_handle, event->disconnect.reason);
+            syslog_client_info("JK disconnected conn_handle=%d reason=%d", (int)event->disconnect.conn.conn_handle, (int)event->disconnect.reason);
             s_connecting = false;
             jk_bms_reset_session();
             if (s_ble) {
@@ -611,6 +617,7 @@ static int jk_bms_cccd_write_cb(uint16_t conn_handle, const struct ble_gatt_erro
         s_notify_ready = true;
         s_notify_ready_at_ms = app_now_ms();
         ESP_LOGI(TAG, "Notifications enabled");
+        syslog_client_info("JK notifications enabled");
     } else {
         ESP_LOGE(TAG, "Enable notify failed status=%d", error ? error->status : -1);
     }
@@ -622,6 +629,7 @@ static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error 
     (void)arg;
     if (svc != NULL && error && error->status == 0) {
         ESP_LOGI(TAG, "Service discovered start=%u end=%u", svc->start_handle, svc->end_handle);
+        syslog_client_info("JK service discovered start=%u end=%u", (unsigned)svc->start_handle, (unsigned)svc->end_handle);
         s_svc_end = svc->end_handle;
         ble_gattc_disc_all_chrs(conn_handle, svc->start_handle, svc->end_handle, jk_bms_disc_chr_cb, NULL);
         return 0;
@@ -939,6 +947,7 @@ void jk_bms_ble_task(void *arg)
                 /* JK beeps on every command write. Send the startup pair once
                  * notifications are on; cell info then streams by itself. */
                 ESP_LOGI(TAG, "Handshake attempt %u: sending 0x96 (settings) + 0x97 (device info)", s_handshake_tries + 1);
+                syslog_client_info("JK handshake attempt %u: sending 0x96 (settings) + 0x97 (device info)", (unsigned)(s_handshake_tries + 1));
                 jk_bms_ble_request_settings();
                 vTaskDelay(400 / portTICK_PERIOD_MS);
                 jk_bms_ble_request_device_info();

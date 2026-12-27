@@ -26,19 +26,24 @@
 #define COL_DARK_TEXT 0x111111
 
 /* Display firmware version, shown in the home header next to the brand. */
-#define DISPLAY_VERSION "1.2.0"
+#define DISPLAY_VERSION "1.2.4"
 
 /* Syslog (v1.2.0): compile-time enablement for RFC 5424 UDP syslog to
  * Sloggo. Runtime settings (syslog_enabled/host/port/tag/level) are in
  * NVS "lcdmon" (see display/main/settings.c). When SYSLOG_ENABLED is 0,
  * syslog_client is a no-op and its task is not created. */
 #define SYSLOG_ENABLED 1
-#define SYSLOG_DEFAULT_HOST "logs.arctosweblabs.gr"
+#define SYSLOG_DEFAULT_HOST "10.0.0.2"
+/* Legacy default host (pre-v1.2.2): settings_init() migrates a stored
+ * SYSLOG_LEGACY_DEFAULT_HOST to SYSLOG_DEFAULT_HOST on first boot after
+ * the update, only when the stored value is exactly the legacy default. */
+#define SYSLOG_LEGACY_DEFAULT_HOST "logs.arctosweblabs.gr"
 #define SYSLOG_DEFAULT_PORT 5514
 #define SYSLOG_DEFAULT_TAG "ESPGrowattDisplay"
-/* Default runtime level: WARN (2) — only ESP_LOGW/ESP_LOGE and curated
- * failure sites are forwarded; no ESP_LOGI chatter. */
-#define SYSLOG_DEFAULT_LEVEL 2
+/* Default runtime level: INFO (1) — INFO/WARN/ERROR are forwarded by
+ * default (via syslog_client_info/debug helpers); DEBUG (0) is available
+ * via the SETUP_SYSLOG page. No passwords/PINs/payloads are sent. */
+#define SYSLOG_DEFAULT_LEVEL 1
 
 /* Screen / layout geometry. All screen builds derive from these. */
 #define SCREEN_W 800

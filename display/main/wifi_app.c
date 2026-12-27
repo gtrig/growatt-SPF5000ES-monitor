@@ -42,6 +42,7 @@ static void start_sntp(void)
     }
     s_sntp_started = true;
     ESP_LOGI(TAG, "SNTP started");
+    syslog_client_info("SNTP started");
 }
 
 /* Wi-Fi/IP event handler: connect/reconnect, handle scans, record IP and start SNTP. */
@@ -79,6 +80,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
                 esp_wifi_clear_ap_list();
             }
             ESP_LOGI(TAG, "scan found %d networks", s_scan_count);
+            syslog_client_info("Wi-Fi scan found %d networks", s_scan_count);
             if (s_scan_count == 0) strncpy(s_error, "No networks found", sizeof(s_error) - 1);
             else s_error[0] = '\0';
         }
@@ -89,6 +91,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_connected = true;
         s_error[0] = '\0';
         ESP_LOGI(TAG, "STA IP %s", s_ip);
+        syslog_client_info("STA IP %s", s_ip);
         start_sntp();
     }
 }
@@ -150,6 +153,7 @@ void wifi_app_scan_start(void)
         syslog_client_warn("Wi-Fi scan start failed: %s", esp_err_to_name(err));
     } else {
         ESP_LOGI(TAG, "scan started");
+        syslog_client_info("Wi-Fi scan started");
     }
 }
 

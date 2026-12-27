@@ -22,9 +22,9 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again (reduced from 30 minutes in v1.1.14). Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.2.0` | UI version shown on the right side of the header menu (all six pages) |
+| `ESPGROWATT_VERSION` | `1.2.4` | UI version shown on the right side of the header menu (all six pages) |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement (v1.2.0, inverter `main/config.h`). When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
-| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `logs.arctosweblabs.gr` / 5514 / `ESPGrowatt` / 2 (WARN) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. |
+| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default in v1.2.1 (unchanged in v1.2.2, v1.2.3, and v1.2.4); DEBUG (0) via `POST /syslog_config?level=0`. v1.2.2 changes the default host from `logs.arctosweblabs.gr` to `10.0.0.2` and migrates a stored legacy default host on first boot after the update. v1.2.3 fixes the RFC 5424 severity/priority mapping (see [syslog](#syslog) below). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects and guards the inverter `settings_load()` migration with the app_state mutex (see [syslog](#syslog) below). |
 
 ## `sdkconfig.defaults`
 
@@ -308,19 +308,53 @@ every `STA_RECONNECT_GAP_MS=2000 ms`, then a reboot after
 `AP_STA_RETRY_REBOOT_MS=300000 ms` (5 min, reduced from 30 min in v1.1.14).
 This is an inverter-only version bump — `DISPLAY_VERSION` stays `1.1.15`.
 
-## Syslog (v1.2.0, both projects)
+## Syslog (v1.2.4, both projects)
 
 `SYSLOG_ENABLED` is compile-time (1, `main/config.h` / `display/main/ui_common.h`;
 display `sdkconfig.defaults` only documents it — there is no Kconfig option).
 When 0, `syslog_client.c` is a no-op and its task is not created. Runtime
 config is persisted in NVS: inverter namespace `settings` keys
-`syslog_enabled` (default true), `syslog_host` (`logs.arctosweblabs.gr`),
+`syslog_enabled` (default true), `syslog_host` (`10.0.0.2` in v1.2.2;
+`logs.arctosweblabs.gr` was the pre-v1.2.2 default),
 `syslog_port` (5514), `syslog_tag` (`ESPGrowatt` / `ESPGrowattDisplay`),
-`syslog_level` (default WARN=2). The display stores the same keys in
-`lcdmon`.
+`syslog_level` (default INFO=1 in v1.2.1, unchanged in v1.2.2, v1.2.3, v1.2.4,
+and v1.2.4). The display stores the same keys in `lcdmon`. In v1.2.2,
+`settings_load()` (inverter) and `settings_init()` (display) migrate a stored
+host that is exactly `SYSLOG_LEGACY_DEFAULT_HOST` (`logs.arctosweblabs.gr`)
+to `SYSLOG_DEFAULT_HOST` (`10.0.0.2`) on first boot after the update and
+persist it via `settings_save_syslog()` / `settings_save()`; custom user-set
+hosts are untouched. The change takes effect without a `POST /syslog_config`
+on already-flashed devices. In v1.2.4 the inverter moves `s_state.mutex`
+creation before `settings_load()` and guards the migration persist with
+`app_state_mutex_created()` (mirroring the display's `settings_init()`
+mutex-first ordering); the v1.2.2 migration behaviour for custom hosts is
+unchanged.
 
-Delivery: UDP only, RFC 5424 `<10>1 <ISO8601> <MAC-hex hostname> <tag> - - - <msg>`
-(facility 10, version 1). Timestamp is SNTP-synced UTC when available,
+Delivery: UDP only, RFC 5424
+`<priority>1 <ISO8601> <MAC-hex hostname> <tag> <procId> <msgId> <structuredData> <msg>`
+(facility 1, version 1). In v1.2.3, the priority is computed in
+`syslog_client_log_v()` from the level as `(1 << 3) + severity`: DEBUG ->
+`<15>1` (severity 7), INFO -> `<14>1` (severity 6), WARN -> `<12>1` (severity
+4), ERROR -> `<11>1` (severity 3); unknown levels default to WARN (`<12>1`).
+Before v1.2.3 the record was hardcoded as `<10>1` (facility 1, severity 2 /
+`critical`) for every message. The level filter, drop-oldest queue
+behaviour, and `syslog_client_get_config()` are unchanged in v1.2.3 and
+v1.2.4.
+
+Format (v1.2.4): `syslog_client_log_v()` emits `<priority>1 <timestamp> <hostname> <tag> - - - <msg>`
+(e.g. `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowatt - - - Hello, world`).
+There is no Structured Data and Proc ID / Msg ID are `-`.
+
+Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
+`syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub rescanned
+from the message start after a redaction and looped forever on `pin`
+substrings followed by `=` (e.g. `wifi=HomePinNet`, `name=MyPinDevice`, and
+`Cell info: SOC=100%` style INFO messages). The v1.2.4 scrub only redacts a
+key immediately followed by `=`, advances monotonically past the redacted
+value (`val_end`), and never rescans from the message start; a bounded
+iteration cap (32) is a final safety net. It still redacts
+`password=/passwd=/pin=/token=` values (10+ character values) and the
+default password `test1234` as defence in depth. Timestamp is SNTP-synced UTC when available,
 otherwise the `esp_timer` monotonic time mapped onto the epoch.
 A bounded PSRAM queue (32 x 256 B, drop-oldest) is drained by a dedicated
 low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
@@ -336,18 +370,33 @@ now sets `s_started = true` before `xTaskCreateWithCaps()` (resetting it
 to `false` if task creation fails), and the task loop no longer exits on
 `!s_started`. Enqueue already checks `s_started`.
 
-Forwarding is WARN/ERROR only: `ESP_LOGW`/`ESP_LOGE` and curated
-`app_state_log()` failure sites (poll chunk failures, write blocked/failed,
-STA retries/AP fallback, watchdog/CRC, NVS, MQTT, OTA, JK-BMS). No
-`ESP_LOGI` chatter, and no Wi-Fi/MQTT passwords, device PINs, or Modbus
-payloads are sent (the client scrubs `password=/passwd=/pin=/token=` values
-and the default password `test1234` as defence in depth).
+Forwarding in v1.2.1 is INFO and above by default (`SYSLOG_DEFAULT_LEVEL=1`).
+`syslog_client_info()` / `syslog_client_debug()` helpers (wrapping
+`syslog_client_log(SYSLOG_LEVEL_INFO/DEBUG, ...)`) forward selected,
+high-value events — boot, watchdog, Wi-Fi STA got IP/disconnected, polling
+started/stopped, CRC self-test OK, OTA begin/end, `app_state_log()` poll/write
+OK paths, MQTT connected/reconnect, JK-BMS scan/connected/handshake,
+settings loaded/saved — not every Modbus byte or discarding-noise line.
+`syslog_client_warn()` / `syslog_client_error()` keep WARN/ERROR forwarding
+(poll chunk failures, write blocked/failed, STA retries/AP fallback,
+watchdog/CRC, NVS, MQTT, OTA, JK-BMS). DEBUG (0) is available via
+`POST /syslog_config?level=0` or the display `SETUP_SYSLOG` page. The
+`parse_metrics()` / `refresh_home()` diagnostics are throttled to once per
+10 s per device (single global throttle in `parse_metrics()`, per-device in
+`refresh_home()`) to avoid flooding Sloggo. No Wi-Fi/MQTT passwords, device
+PINs, or Modbus/MQTT payloads are sent (the client scrubs
+`password=/passwd=/pin=/token=` values and the default password `test1234`
+as defence in depth).
 
-Inverter HTTP: `POST /syslog_config` (PIN-protected, `?host=&port=&tag=&enabled=&level=`)
+Inverter HTTP: `POST /syslog_config` (PIN-protected, `?host=&port=&tag=&enabled=&level=`,
+`level=0` DEBUG / `1` INFO / `2` WARN / `3` ERROR; default INFO=1 in v1.2.1)
 and `GET /syslog_status` (`enabled`, `compile_enabled`, `host`, `port`,
 `tag`, `level`, `sent`, `dropped`, `queued`; `max_uri_handlers` 59).
 Display: a `SETUP_SYSLOG` page in `ui_setup.c` (host/port/tag fields, enable
-toggle, level buttons, Save) plus `GET /syslog_status` (no PIN, LAN only).
+toggle, level buttons, Save) plus `GET /syslog_status` (no PIN, LAN only) and,
+in v1.2.2, `POST /syslog_config` (`?host=&port=&tag=&enabled=&level=`, no PIN —
+LAN only, port 1–65535) in `ota_http.c`, which updates `settings_get()`,
+persists via `settings_save()`, and calls `syslog_client_update_config()`.
 
 ## Build / Flash
 
@@ -360,8 +409,7 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.2.0 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# v1.2.0 adds syslog (RFC 5424 UDP) with a `SETUP_SYSLOG` settings page and
+# firmware is v1.2.4 (`DISPLAY_VERSION` in `display/main/ui_common.h`). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects (see Syslog above). v1.2.3 fixes the syslog RFC 5424 severity/priority mapping (DEBUG `<15>1`, INFO `<14>1`, WARN `<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2` and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot. v1.2.1 forwards INFO/DEBUG to syslog (default INFO=1, throttled parse_metrics/refresh_home diagnostics). v1.2.0 adds syslog (RFC 5424 UDP) with a `SETUP_SYSLOG` settings page and
 # `GET /syslog_status` (see Syslog above), fixes the syslog `s_started`
 # race, and moves `esp_ota_begin()` into the internal-DRAM `ota_finalize`
 # task. v1.1.21 fixes a printf-format bug:

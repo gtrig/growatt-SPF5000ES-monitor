@@ -178,6 +178,7 @@ void mqtt_client_mark_start_pending(void)
     if (!s_next_retry_ms) s_next_retry_ms = app_now_ms();
     mqtt_state_unlock();
     ESP_LOGI(TAG, "MQTT start marked pending (waiting for Wi-Fi)");
+    syslog_client_info("MQTT start marked pending (waiting for Wi-Fi)");
 }
 
 void mqtt_client_notify_wifi_ready(void)
@@ -190,6 +191,7 @@ void mqtt_client_notify_wifi_ready(void)
     s_next_retry_ms = app_now_ms();
     mqtt_state_unlock();
     ESP_LOGI(TAG, "MQTT notified Wi-Fi ready, start pending");
+    syslog_client_info("MQTT notified Wi-Fi ready, start pending");
 }
 /* Legacy growatt/metrics scaling, matched to the old dongle payload.
  * Power H is the 32-bit pair * 0.1. Power L is that same value * 256.
@@ -233,6 +235,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
     switch ((esp_mqtt_event_id_t)event_id) {
         case MQTT_EVENT_CONNECTED:
             ESP_LOGI(TAG, "MQTT connected");
+            syslog_client_info("MQTT connected");
             if (s_mqtt) {
                 /* connected is guarded by mqtt_lock, not the state spinlock.
                  * Set it and snapshot the prefixes under the same lock
@@ -492,6 +495,7 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     mqtt_unlock();
     if (already_connected) {
         ESP_LOGI(TAG, "MQTT start ignored: already connected");
+        syslog_client_debug("MQTT start ignored: already connected");
         return ESP_OK;
     }
     /* Defer until Wi-Fi STA has an IP (or AP fallback). Starting before
@@ -586,6 +590,7 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
         mqtt_unlock();
         settings_save_mqtt();
         app_state_log("MQTT started");
+        syslog_client_info("MQTT started");
     } else {
         mqtt_unlock();
     }
@@ -1146,6 +1151,7 @@ void mqtt_client_service(void)
         s_mqtt_start_pending = false;
         mqtt_state_unlock();
         ESP_LOGI(TAG, "MQTT reconnect attempt %d", attempt);
+        syslog_client_info("MQTT reconnect attempt %d", attempt);
         mqtt_client_start(s_mqtt);
     }
     uint8_t reg = 0;

@@ -87,6 +87,7 @@ bool write_is_pending(void);
 void inverter_write_service(void);
 
 void app_state_init(void);
+bool app_state_mutex_created(void);
 void app_state_log(const char *fmt, ...);
 void app_state_take_lock(void);
 void app_state_give_lock(void);

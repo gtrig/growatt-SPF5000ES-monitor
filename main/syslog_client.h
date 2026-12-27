@@ -3,8 +3,9 @@
 #include <stdint.h>
 
 /* Syslog levels forwarded to Sloggo (RFC 5424, UDP only, no TLS/auth).
- * Default level is SYSLOG_LEVEL_WARN (config.h SYSLOG_DEFAULT_LEVEL);
- * only WARN/ERROR callers are forwarded unless the runtime level is lowered. */
+ * Default level is SYSLOG_LEVEL_INFO (config.h SYSLOG_DEFAULT_LEVEL);
+ * INFO and above are forwarded by default, DEBUG (0) is available via
+ * POST /syslog_config?level=0. */
 typedef enum {
     SYSLOG_LEVEL_DEBUG = 0,
     SYSLOG_LEVEL_INFO = 1,
@@ -30,12 +31,16 @@ void syslog_client_update_config(void);
  * polling_is_paused() (OTA) or Wi-Fi is not ready (mqtt_client_wifi_ready). */
 void syslog_client_pause(bool paused);
 bool syslog_client_is_paused(void);
-/* Enqueues a message at the given level if >= the runtime level.
+/* Enqueues a message at the given level if >= the runtime level. The
+ * RFC 5424 priority is computed from the level (facility 1): DEBUG -> <15>1,
+ * INFO -> <14>1, WARN -> <12>1, ERROR -> <11>1, unknown -> <12>1.
  * Non-blocking: drops oldest on a full queue (32 x 256 B) and never blocks
  * the caller. Callers must not pass Wi-Fi/MQTT passwords, device PINs, or
  * Modbus payloads; the client scrubs password/passwd/pin/token= values and
  * the default password "test1234" as defence in depth. */
 void syslog_client_log(int level, const char *fmt, ...);
+void syslog_client_debug(const char *fmt, ...);
+void syslog_client_info(const char *fmt, ...);
 void syslog_client_warn(const char *fmt, ...);
 void syslog_client_error(const char *fmt, ...);
 /* Snapshot of the effective runtime config (compile-time flag and

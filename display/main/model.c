@@ -9,12 +9,19 @@
 #include <string.h>
 #include "cJSON.h"
 #include "ui_common.h"
+#include "syslog_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 
 static const char *TAG = "model";
+
+/* Throttle for syslog forwarding of parse_metrics diagnostics: at most
+ * once per 10 s (parse_metrics runs on every MQTT poll). The ESP_LOGI
+ * diagnostic itself is still emitted on every parse. */
+static uint32_t s_last_metrics_syslog_ms = 0;
+#define METRICS_SYSLOG_THROTTLE_MS 10000u
 
 static device_live_t s_dev[DISPLAY_MAX_DEVICES];
 static SemaphoreHandle_t s_lock;
@@ -87,6 +94,12 @@ static void parse_metrics(device_live_t *d, const char *payload)
     if (ss_diag > 100) ss_diag = 100;
     ESP_LOGI(TAG, "parse_metrics: load_pct=%.1f today=%.1f load_today=%.1f ss=%d%% metrics_ms=%" PRIu32,
               d->load_pct, d->today_kwh, d->load_today_kwh, (int)lroundf(ss_diag), d->metrics_ms);
+    /* Forward the same diagnostic to syslog, throttled to once per 10 s. */
+    if (now_ms() - s_last_metrics_syslog_ms >= METRICS_SYSLOG_THROTTLE_MS) {
+        s_last_metrics_syslog_ms = now_ms();
+        syslog_client_info("parse_metrics: load_pct=%.1f today=%.1f load_today=%.1f ss=%d%% metrics_ms=%" PRIu32,
+                           d->load_pct, d->today_kwh, d->load_today_kwh, (int)lroundf(ss_diag), d->metrics_ms);
+    }
     cJSON_Delete(root);
 }
 
@@ -308,8 +321,10 @@ static void model_apply_topic(const char *topic, int topic_len, const char *payl
             if (topic_is(rest, "status")) strncpy(temp.mqtt_status, payload_buf, sizeof(temp.mqtt_status) - 1);
             else if (topic_is(rest, "metrics")) {
                 parse_metrics(&temp, payload_buf);
-                if (temp.metrics_valid)
+                if (temp.metrics_valid) {
                     ESP_LOGI(TAG, "metrics received for device %d (%s)", i, cfg->devices[i].name);
+                    syslog_client_debug("metrics received for device %d (%s)", i, cfg->devices[i].name);
+                }
             }
             else if (topic_is(rest, "errors")) strncpy(temp.errors, payload_buf, sizeof(temp.errors) - 1);
             else if (topic_is(rest, "holding") || topic_is(rest, "controls")) parse_holding(&temp, payload_buf);

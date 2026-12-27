@@ -15,39 +15,92 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.2.0`
+The home header shows the display firmware version as `ESPGrowatt v1.2.4`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.2.0 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.0`).
+`LCD monitor v1.2.4 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.4`).
 
-v1.2.0 fixes two bugs: `esp_ota_begin()` now runs from the internal-DRAM
+v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects (see
+`## Syslog (v1.2.4)` below): the old code rescanned the message from its
+start after a redaction, re-found the same key and `=` and redacted the same
+value forever, hanging on messages such as `wifi=HomePinNet mqtt=192.168.8.200`
+or `name=MyPinDevice hw=123456789012`. The fixed scrub only redacts a key
+immediately followed by `=`, advances monotonically past the redacted value
+(`val_end`), and never rescans from the message start; a bounded iteration
+cap is a final safety net. The v1.2.3 severity/priority mapping is preserved.
+
+v1.2.3 fixes the syslog RFC 5424 severity/priority mapping: `syslog_client_log_v()`
+no longer hardcodes `<10>1` (facility 1, severity 2 / `critical`) for every
+message. The priority is now computed from the level as `(1 << 3) + severity`
+(facility 1): DEBUG -> `<15>1` (severity 7), INFO -> `<14>1` (severity 6),
+WARN -> `<12>1` (severity 4), ERROR -> `<11>1` (severity 3); unknown levels
+default to WARN (`<12>1`). The level filter, `syslog_scrub()`, the drop-oldest
+queue, and `syslog_client_get_config()` were unchanged in v1.2.3.
+
+v1.2.2 changes the syslog default host to `10.0.0.2` and migrates a stored
+`logs.arctosweblabs.gr` host on first boot after the update (only when the
+stored value is exactly the legacy default; custom hosts are untouched).
+v1.2.1 forwards INFO/DEBUG to syslog (default INFO=1, throttled
+`parse_metrics`/`refresh_home` diagnostics) alongside WARN/ERROR. v1.2.0 fixes two bugs: `esp_ota_begin()` now runs from the internal-DRAM
 `ota_finalize` task (via `ota_finalize_begin_ota()`), not the PSRAM-backed
 httpd task, because with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` it
 freezes caches and asserts a DRAM stack pointer; and the syslog worker
 sets `s_started` before `xTaskCreateWithCaps()` and no longer exits on
 `!s_started`, fixing a boot-loop crash.
 
-## Syslog (v1.2.0)
+## Syslog (v1.2.4)
 
 The display sends RFC 5424 UDP syslog to Sloggo (no TLS/auth, no VPN).
 Compile-time flag `SYSLOG_ENABLED` (1, `display/main/ui_common.h`; documented
 in `display/sdkconfig.defaults` — no Kconfig option). Runtime config is in
 NVS `lcdmon`: `syslog_enabled` (default true), `syslog_host`
-(`logs.arctosweblabs.gr`), `syslog_port` (5514), `syslog_tag`
-(`ESPGrowattDisplay`), `syslog_level` (default WARN=2). The `SETUP_SYSLOG`
-page in `ui_setup.c` (host/port/tag fields, enable toggle, level buttons)
-saves via `settings_save()` and refreshes the worker with
-`syslog_client_update_config()`.
+(`10.0.0.2`), `syslog_port` (5514), `syslog_tag`
+(`ESPGrowattDisplay`), `syslog_level` (default INFO=1 in v1.2.1).
+The `SETUP_SYSLOG` page in `ui_setup.c` (host/port/tag fields, enable toggle,
+level buttons) saves via `settings_save()` and refreshes the worker with
+`syslog_client_update_config()`. v1.2.2 also adds `POST /syslog_config`
+(`?host=&port=&tag=&enabled=&level=`, no PIN — LAN only, like
+`GET /syslog_status`) in `ota_http.c`, which updates `settings_get()`,
+persists via `settings_save()`, and calls `syslog_client_update_config()`.
+It validates `port` 1–65535. `settings_init()` migrates a stored
+`logs.arctosweblabs.gr` host to `10.0.0.2` on first boot after the update
+only when the stored value is exactly the legacy default.
 
-Delivery: a bounded PSRAM queue (32 x 256 B, drop-oldest) drained by a
+Severity: the RFC 5424 priority is computed from the level in
+`syslog_client_log_v()` as `(1 << 3) + severity` (facility 1): DEBUG ->
+`<15>1` (severity 7), INFO -> `<14>1` (severity 6), WARN -> `<12>1` (severity
+4), ERROR -> `<11>1` (severity 3); unknown levels default to WARN (`<12>1`).
+This replaces the pre-v1.2.3 hardcoded `<10>1` (severity 2 / `critical`) for
+every message.
+
+Format (v1.2.4): the record is `<priority>1 <timestamp> <hostname> <tag> - - - <msg>`,
+e.g. `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowattDisplay - - - Hello, world`.
+Proc ID and Msg ID are `-` and there is no Structured Data. `syslog_client_get_config()`
+and `GET /syslog_status` are unchanged.
+
+Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
+`syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub
+rescanned from the message start after a redaction and could loop forever
+on `pin` substrings followed by `=` (e.g. `wifi=HomePinNet`, `name=MyPinDevice`).
+The v1.2.4 scrub only redacts a key immediately followed by `=`, advances
+monotonically past the redacted value (`val_end`), and never rescans from
+the message start; a bounded iteration cap (32) is a final safety net. The
+level filter, drop-oldest queue, and `syslog_client_get_config()` are
+unchanged. Delivery: a bounded PSRAM queue (32 x 256 B, drop-oldest) drained by a
 dedicated low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
 (100 ms `SO_SNDTIMEO`). Enqueue never blocks `net_task`, `mqtt_mon_poll()`,
 LVGL, or the httpd task. The worker gates on `wifi_app_connected()` and
 pauses on OTA (`mqtt_mon_is_paused()` / `syslog_client_pause()`). Backoff
-on send/resolve failure: 5 s -> 10 s -> 30 s (capped). Forwarding is
-WARN/ERROR only — no `ESP_LOGI` chatter, no Wi-Fi/MQTT passwords, device
-PINs, or MQTT payloads (the client scrubs `password=/passwd=/pin=/token=`
-values and the default password `test1234`). `GET /syslog_status` (no PIN,
+on send/resolve failure: 5 s -> 10 s -> 30 s (capped). Forwarding in v1.2.1 is INFO and above by default via
+`syslog_client_info()` / `syslog_client_debug()` helpers — selected
+high-value events (watchdog, running partition, net_task, LCD ready,
+SNTP, Wi-Fi scan/STA IP, MQTT connected/subscribe_all/paused,
+`parse_metrics` / `refresh_home` diagnostics throttled to once per
+10 s per device, OTA begin/end/httpd, finalize) — not every MQTT
+message. DEBUG (0) is available via the `SETUP_SYSLOG` page. No
+Wi-Fi/MQTT passwords, device PINs, or MQTT payloads are sent (the
+client scrubs `password=/passwd=/pin=/token=` values and the
+default password `test1234`). `GET /syslog_status` (no PIN,
 LAN only) reports `enabled`, `compile_enabled`, `host`, `port`, `tag`,
 `level`, `sent`, `dropped`, `queued`.
 

@@ -24,11 +24,22 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.2.0` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.2.4` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.2.0 adds RFC 5424 UDP syslog to Sloggo
+  [ota.md](ota.md). v1.2.4 fixes the `syslog_scrub()` infinite loop in both
+  projects (only redacts a key immediately followed by `=`, advances past
+  the redacted value instead of rescanning from the message start) and
+  guards the `settings_load()` syslog-host migration with the app_state
+  mutex (created before `settings_load()`, guarded by
+  `app_state_mutex_created()`). v1.2.3 fixes the syslog RFC 5424
+  severity/priority mapping
+  (DEBUG `<15>1`, INFO `<14>1`, WARN `<12>1`, ERROR `<11>1`, facility 1).
+  v1.2.2 changes the syslog default host to `10.0.0.2`
+  and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot
+  after the update. v1.2.1 forwards INFO/DEBUG to syslog (default INFO=1)
+  alongside WARN/ERROR. v1.2.0 adds RFC 5424 UDP syslog to Sloggo
   (`SYSLOG_ENABLED=1`, runtime `syslog_*` in NVS `settings`, `POST /syslog_config`
   PIN-protected + `GET /syslog_status`; see [configuration.md](configuration.md)),
   fixes the syslog `s_started` race, and moves the version to the right
@@ -81,9 +92,18 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.2.0`
+- Display firmware: `DISPLAY_VERSION` `1.2.4`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
+  v1.2.4 fixes the `syslog_scrub()` infinite loop (only redacts a key
+  immediately followed by `=`, advances past the redacted value instead of
+  rescanning from the message start). v1.2.3 fixes the syslog RFC 5424
+  severity/priority mapping (DEBUG `<15>1`,
+  INFO `<14>1`, WARN `<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2`, migrates a stored
+  legacy `logs.arctosweblabs.gr` host on first boot, and adds
+  `POST /syslog_config` (no PIN — LAN only) alongside `GET /syslog_status`.
+  v1.2.1 forwards INFO/DEBUG to syslog (default INFO=1, throttled
+  `parse_metrics`/`refresh_home` diagnostics) alongside WARN/ERROR.
   v1.2.0 adds RFC 5424 UDP syslog to Sloggo (`SYSLOG_ENABLED=1` in
   `ui_common.h`, runtime `syslog_*` in NVS `lcdmon`, a `SETUP_SYSLOG`
   settings page, and `GET /syslog_status` without a PIN; see

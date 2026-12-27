@@ -81,6 +81,7 @@ void polling_start(void)
     app_state_give_lock();
     settings_save_polling();
     app_state_log("Polling started");
+    syslog_client_info("Polling started");
 }
 
 void polling_stop(void)
@@ -94,6 +95,7 @@ void polling_stop(void)
     app_state_give_lock();
     settings_save_polling();
     app_state_log("Polling stopped");
+    syslog_client_info("Polling stopped");
 }
 
 void polling_uart_begin(void)
@@ -208,6 +210,7 @@ void inverter_write_service(void)
         }
         app_state_give_lock();
         app_state_log("Write holding %u = %u OK", addr, value);
+        syslog_client_info("Write holding %u = %u OK", addr, value);
     } else {
         app_state_log("Write holding %u = %u failed: %s", addr, value, g_state->modbus.last_error);
         /* Syslog (v1.1.15): write failures only (no Modbus payload values). */
@@ -348,6 +351,17 @@ void app_state_init(void)
     strncpy(s_state.syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(s_state.syslog_tag) - 1);
     s_state.syslog_tag[sizeof(s_state.syslog_tag) - 1] = '\0';
     s_state.syslog_level = SYSLOG_DEFAULT_LEVEL;
+    /* Create the app_state mutex before settings_load(): the v1.2.2
+     * syslog-host migration in settings_load() calls
+     * settings_save_syslog(), which snapshots g_state under this lock.
+     * Mirrors the display, where settings_init() creates its mutex first.
+     * Previously the mutex was created after settings_load(), so the
+     * migration save ran with app_state_take_lock()/give_lock() as no-ops. */
+    s_state.mutex = xSemaphoreCreateMutex();
+    if (!s_state.mutex) {
+        ESP_LOGE(TAG, "Failed to create app_state mutex");
+        syslog_client_error("Failed to create app_state mutex");
+    }
     /* Load persisted settings (NVS) over defaults BEFORE mqtt_client_init,
      * so the client is populated from the loaded settings (host/user/password/
      * topics) instead of the hard-coded defaults. Init before load used to
@@ -356,11 +370,6 @@ void app_state_init(void)
     memset(s_state.device_pin, 0, sizeof(s_state.device_pin));
     settings_load();
     mqtt_client_init(&s_state.mqtt_client);
-    s_state.mutex = xSemaphoreCreateMutex();
-    if (!s_state.mutex) {
-        ESP_LOGE(TAG, "Failed to create app_state mutex");
-        syslog_client_error("Failed to create app_state mutex");
-    }
     s_write_mutex = xSemaphoreCreateMutex();
     if (!s_write_mutex) {
         ESP_LOGE(TAG, "Failed to create write mutex");
@@ -407,6 +416,11 @@ bool device_pin_store(const char *pin)
     app_state_give_lock();
     settings_save_pin();
     return true;
+}
+
+bool app_state_mutex_created(void)
+{
+    return s_state.mutex != NULL;
 }
 
 void app_state_take_lock(void)

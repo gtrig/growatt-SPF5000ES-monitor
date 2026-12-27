@@ -69,7 +69,10 @@ The httpd task stack is 32768 bytes and allocated in PSRAM
 (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), since free internal heap
 at boot is only ~15 KiB. `httpd_start()` and URI-registration
 `esp_err_t`s are logged, and MQTT `ERROR`/`DISCONNECTED`/init/start
-failures are likewise logged in `mqtt_mon.c`.
+failures are likewise logged in `mqtt_mon.c`. In v1.2.1, selected
+OTA events (upload, `ota_finalize_begin_ota`, end, httpd start,
+finalize OK / free_internal) are also forwarded to syslog via
+`syslog_client_info()` (default INFO=1).
 
 The LVGL adapter task (16 KiB) is moved to PSRAM (`stack_in_psram = true`
 in `main.c`), freeing enough internal heap for the upstream MQTT worker
@@ -106,8 +109,18 @@ flash the root inverter build to `ttyACM0`.
 
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": ..., "partition": ...,
-"offset": ..., "size": ...}` for the running partition.
+`GET /version` returns `{"version": ..., "ui": "1.2.4", "partition": ...,
+"offset": ..., "size": ...}` for the running partition (both projects
+bumped together to 1.2.4 in v1.2.4; v1.2.3 bumped both to 1.2.3; v1.2.2
+bumped both to 1.2.2; v1.2.1 bumped both to 1.2.1; v1.2.0 bumped both to
+1.2.0). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects
+(only redacts a key immediately followed by `=`, advances past the redacted
+value instead of rescanning from the message start) and guards the inverter
+`settings_load()` migration with the app_state mutex. v1.2.3 fixes the syslog
+RFC 5424 severity/priority mapping (DEBUG `<15>1`, INFO `<14>1`, WARN
+`<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2`
+and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot
+after the update.
 
 ## Known issues
 

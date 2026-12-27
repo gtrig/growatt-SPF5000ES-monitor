@@ -55,6 +55,8 @@ void syslog_client_update_config(void) { }
 void syslog_client_pause(bool paused) { (void)paused; }
 bool syslog_client_is_paused(void) { return true; }
 void syslog_client_log(int level, const char *fmt, ...) { (void)level; (void)fmt; }
+void syslog_client_debug(const char *fmt, ...) { (void)fmt; }
+void syslog_client_info(const char *fmt, ...) { (void)fmt; }
 void syslog_client_warn(const char *fmt, ...) { (void)fmt; }
 void syslog_client_error(const char *fmt, ...) { (void)fmt; }
 void syslog_client_get_config(syslog_config_t *out) { if (out) memset(out, 0, sizeof(*out)); }
@@ -74,43 +76,69 @@ static void syslog_unlock_stats(void) { portEXIT_CRITICAL(&s_stats_mux); }
 static void syslog_scrub(char *msg)
 {
     /* Defence in depth: redact "password=/passwd=/pin=/token=" values and
-     * the insecure default password. Callers must not pass secrets. */
+     * the insecure default password. Callers must not pass secrets.
+     *
+     * A key is only redacted when it is immediately followed by '=' (so a
+     * "pin" substring inside a value such as "HomePinNet" or "MyPinDevice",
+     * or "SOC=100%", does not trigger redaction). The search advances
+     * monotonically past the redacted value (val_end) and never rescans
+     * from the start of the message, so a single occurrence cannot loop
+     * forever. A bounded iteration cap is a final safety net. */
     const char *keys[] = {"password", "passwd", "pin", "token"};
     for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
-        char *p = msg;
-        while (p) {
-            size_t pos = 0;
-            for (size_t i = 0; i + strlen(keys[k]) <= (size_t)strlen(msg); i++) {
-                if (strncasecmp(msg + i, keys[k], strlen(keys[k])) == 0) { pos = i; break; }
+        const char *key = keys[k];
+        size_t key_len = strlen(key);
+        char *search = msg;
+        int iterations = 0;
+        while (*search && iterations < 32) {
+            char *found = NULL;
+            for (char *i = search; i + key_len <= msg + strlen(msg); i++) {
+                if (strncasecmp(i, key, key_len) == 0) { found = i; break; }
             }
-            if (pos == 0) break;
-            p = msg + pos;
-            char *eq = strchr(p, '=');
-            if (!eq) break;
-            char *val_start = eq + 1;
+            if (!found) break;
+            if (*(found + key_len) != '=') {
+                /* Substring occurrence not a field: skip past it. */
+                search = found + key_len;
+                iterations++;
+                continue;
+            }
+            char *val_start = found + key_len + 1;
             char *val_end = val_start;
             while (*val_end && *val_end != ' ' && *val_end != ',' && *val_end != ';' && *val_end != '<') val_end++;
+            if (val_start == val_end) {
+                /* Empty value: advance past this occurrence and continue. */
+                search = val_end;
+                iterations++;
+                continue;
+            }
             size_t len = (size_t)(val_end - val_start);
-            if (len == 0) break;
             char *red = "[REDACTED]";
             size_t red_len = strlen(red);
             if (red_len <= len) {
                 memcpy(val_start, red, red_len);
                 memset(val_start + red_len, ' ', len - red_len);
-                p = val_end;
-            } else {
-                break;
             }
+            /* Advance monotonically past the value regardless of whether it
+             * was redacted (red_len > len) or not. */
+            if (val_end <= search) break;
+            search = val_end;
+            iterations++;
         }
     }
-    char *hit = strstr(msg, "test1234");
-    if (hit) {
-        char *red = "[REDACTED]";
+    /* Default password: bounded, advance past each hit. */
+    char *search = msg;
+    int iterations = 0;
+    while (*search && iterations < 8) {
+        char *hit = strstr(search, "test1234");
+        if (!hit) break;
         size_t len = strlen("test1234");
+        char *red = "[REDACTED]";
         if (strlen(red) <= len) {
             memcpy(hit, red, strlen(red));
             memset(hit + strlen(red), ' ', len - strlen(red));
         }
+        search = hit + len;
+        iterations++;
     }
 }
 
@@ -207,6 +235,9 @@ void syslog_client_init(void)
     }
     ESP_LOGI(TAG, "syslog task started (host=%s port=%d tag=%s level=%d)",
               s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level);
+    /* s_started is already true here, so this enqueues via the new INFO helper. */
+    syslog_client_info("syslog task started host=%s port=%d tag=%s level=%d",
+                       s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level);
 }
 
 void syslog_client_update_config(void)
@@ -218,6 +249,20 @@ void syslog_client_update_config(void)
 
 void syslog_client_pause(bool paused) { s_paused = paused; }
 bool syslog_client_is_paused(void) { return s_paused; }
+
+/* RFC 5424 priority = facility * 8 + severity (facility 1).
+ * Map the internal level to the correct severity: DEBUG -> 7, INFO -> 6,
+ * WARN -> 4, ERROR -> 3. Unknown levels default to WARN (4). */
+static int syslog_priority_for_level(int level)
+{
+    switch (level) {
+        case SYSLOG_LEVEL_DEBUG: return (1 << 3) + 7;  /* <15>1 */
+        case SYSLOG_LEVEL_INFO:  return (1 << 3) + 6;  /* <14>1 */
+        case SYSLOG_LEVEL_WARN:  return (1 << 3) + 4;  /* <12>1 */
+        case SYSLOG_LEVEL_ERROR: return (1 << 3) + 3;  /* <11>1 */
+        default:                 return (1 << 3) + 4;  /* <12>1 */
+    }
+}
 
 static void syslog_client_log_v(int level, const char *fmt, va_list args)
 {
@@ -251,7 +296,8 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         tag[sizeof(tag) - 1] = '\0';
         syslog_unlock_cfg();
         snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN,
-                 "<10>1 %s %s %s - - - %s", ts, hostname, tag, msg);
+                 "<%d>1 %s %s %s - - - %s", syslog_priority_for_level(level),
+                 ts, hostname, tag, msg);
         s_queue_tail = (s_queue_tail + 1) % SYSLOG_QUEUE_CAP;
         s_queue_count++;
     } else {
@@ -268,6 +314,14 @@ void syslog_client_log(int level, const char *fmt, ...)
     va_start(args, fmt);
     syslog_client_log_v(level, fmt, args);
     va_end(args);
+}
+void syslog_client_debug(const char *fmt, ...)
+{
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_DEBUG, fmt, args); va_end(args);
+}
+void syslog_client_info(const char *fmt, ...)
+{
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_INFO, fmt, args); va_end(args);
 }
 void syslog_client_warn(const char *fmt, ...)
 {

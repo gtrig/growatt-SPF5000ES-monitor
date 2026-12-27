@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "syslog_client.h"
 #include "esp_heap_caps.h"
 
 static const char *TAG = "ota_finalize";
@@ -104,6 +105,8 @@ static void ota_finalize_task(void *arg)
                     s_result = boot_err;
                 } else {
                     ESP_LOGI(TAG, "OTA finalize OK, boot partition set");
+    /* Forward only if handle state is clean; finalize task does not call syslog pause here. */
+    syslog_client_info("OTA finalize OK, boot partition set");
                 }
             }
         }
@@ -124,6 +127,8 @@ void ota_finalize_start(void)
     }
     ESP_LOGI(TAG, "finalize: free_internal=%d before task creation",
              (int)esp_get_free_internal_heap_size());
+    syslog_client_info("finalize: free_internal=%d before task creation",
+                       (int)esp_get_free_internal_heap_size());
     /* Internal stack only: no PSRAM caps. Created early in app_main(),
      * before LVGL/net_task exhaust internal heap, so the 16 KiB stack is
      * allocatable. */
@@ -137,6 +142,7 @@ void ota_finalize_start(void)
     }
     s_ready = true;
     ESP_LOGI(TAG, "ota_finalize task created");
+    syslog_client_info("ota_finalize task created");
 }
 
 bool ota_finalize_ready(void)
