@@ -9,8 +9,10 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
 - Command header: `AA 55 90 EB`, response header: `55 AA EB 90`.
 - 20-byte commands, 300-byte response frames.
 - CRC = sum8 of all bytes except the CRC byte.
-- Commands: `0x96` settings, `0x97` device info. After both, cell info (`0x02`) streams on its own.
-- The BMS beeps when it accepts a command write. A stable session beeps for the startup requests, then stays quiet.
+- Commands: `0x96` settings, `0x97` device info. After both, cell info
+  (`0x02`) streams on its own.
+- The BMS beeps when it accepts a command write. A stable session beeps
+  for the startup requests, then stays quiet.
 
 ## Implementation
 
@@ -18,19 +20,18 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
 
 - `jk_bms_host_task()` — runs `nimble_port_run()` (registered via
   `nimble_port_freertos_init`).
-- `jk_bms_ble_task()` — scan / re-request every 5 s if connected but stale.
-  **v1.1.9 (P1-9):** if connected but notify/GATT discovery never
-  completes (`!s_notify_ready`, e.g. CCCD `0x2902` not found or notify
-  write failed), the task now terminates after `JK_NOTIFY_TIMEOUT_MS`
-  (10 s, from `s_connected_at_ms` on `BLE_GAP_EVENT_CONNECT`) instead of
-  looping forever connected and never sending the `0x96`/`0x97`
-  handshake. Discovery failures are logged in the service / character-
-  istic / descriptor / CCCD callbacks, handshake attempts are logged
+- `jk_bms_ble_task()` — scan / re-request every 5 s if connected but
+  stale. If connected but notify/GATT discovery never completes
+  (`!s_notify_ready`, e.g. CCCD `0x2902` not found or notify write
+  failed), the task terminates after `JK_NOTIFY_TIMEOUT_MS` (10 s, from
+  `s_connected_at_ms` on `BLE_GAP_EVENT_CONNECT`) instead of looping
+  forever connected and never sending the `0x96`/`0x97` handshake.
+  Discovery failures are logged in the service / characteristic /
+  descriptor / CCCD callbacks, handshake attempts are logged
   (`Handshake attempt N: sending 0x96 + 0x97`), and frame CRC mismatches
-  are logged with computed/expected values. Handshake retries go up to
-  `JK_HANDSHAKE_MAX_TRIES` (5) every `JK_HANDSHAKE_RETRY_MS` (15 s),
-  giving up after `JK_HANDSHAKE_GIVE_UP_MS` (60 s), instead of the old
-  2 tries / 20 s give-up.
+  are logged with computed/expected values. Handshake retries go up
+  to `JK_HANDSHAKE_MAX_TRIES` (5) every `JK_HANDSHAKE_RETRY_MS` (15 s),
+  giving up after `JK_HANDSHAKE_GIVE_UP_MS` (60 s).
 - Scan: `ble_gap_disc` with `BLE_HS_FOREVER`, passive, filter duplicates;
   on `BLE_GAP_EVENT_DISC`, connect only when the advertised MAC matches
   the configured MAC. The first `0xFFE0` advertiser is not auto-bound,
@@ -68,8 +69,8 @@ accepted for software 11 and newer.
 - MAC persisted in NVS `settings` (`jk_bms_mac`, `jk_bms_enabled`).
   `jk_bms_ble_connect_by_mac()` parses `AA:BB:CC:DD:EE:FF`, persists,
   and connects.
-- HTTP: `POST /jk_bms_connect?mac=AA:BB:CC:DD:EE:FF` enables monitoring and
-  connects. `POST /jk_bms_disconnect` drops the BLE link, persists
+- HTTP: `POST /jk_bms_connect?mac=AA:BB:CC:DD:EE:FF` enables monitoring
+  and connects. `POST /jk_bms_disconnect` drops the BLE link, persists
   `jk_bms_enabled=0`, and stops automatic reconnect until the next connect.
   `GET /jk_bms` JSON: enabled, connected, online, mac, name, hw, sw,
   cell_count, soc, battery voltage/current/power, remaining capacity,
@@ -83,8 +84,9 @@ accepted for software 11 and newer.
   and still show the hex value. MQTT publishes the same names on
   `<jk>/sensor/jk-bms_errors/state`, or `None` when the mask is 0.
   A change to a non-zero mask is appended to the device error log.
-- `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register and
-  requests the settings frame again. The `/jk-bms` page edits those values.
+- `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register
+  and requests the settings frame again. The `/jk-bms` page edits those
+  values.
 
 ## Config
 

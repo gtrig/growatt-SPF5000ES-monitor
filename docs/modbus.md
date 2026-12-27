@@ -10,14 +10,12 @@
 - Minimum 900 ms between commands (`MIN_COMMAND_GAP_MS`).
 - Max 45 words per request (input 0-44, 45-89, and 90-97; holding 0-44, 45-89, and 90-112).
 - `MODBUS_SWAP_TX_RX=1` swaps TX/RX in software (TTL side only). Do NOT
-  swap software and RS-232 wires together — verified live: swap + flag
-  gives `modbus_online: true`, `RAW: 01 04 02 00 08 b8 f6`.
-- Direct TTL (no HW-027) gives 0 bytes at 9600 and 115200 — the port is
-  RS-232, not TTL.
+  swap software and RS-232 wires together.
 
 ## Polling
 
 `poll_once()` (main.c):
+
 1. Input 0-44 (45 words, FC04)
 2. Input 45-89 (45 words)
 3. Input 90-97 (8 words)
@@ -32,20 +30,20 @@ Every request waits for the global 900 ms `MIN_COMMAND_GAP_MS` gap via
 `modbus_wait_for_gap()` in `main/growatt_modbus.c`, tracked in
 `modbus_client_t.last_request_tick` on every TX (reads, writes, and raw
 captures). This covers the first read, reads after a write, and writes
-after a read; `poll_once()` no longer keeps a local `last_request_ms`.
-Writes use the same header-scan / TX-echo discard protection as reads:
-`modbus_write_single_register()` scans byte-by-byte, discards stray bytes
-and the first matching TX-echo frame, then validates the real response
-(slave, function, address, value, CRC). `modbus_write_multiple_registers()`
-no longer delays 200 ms between sequential single writes — each single
-write enforces the 900 ms gap itself.
+after a read. Writes use the same header-scan / TX-echo discard
+protection as reads: `modbus_write_single_register()` scans byte-by-byte,
+discards stray bytes and the first matching TX-echo frame, then validates
+the real response (slave, function, address, value, CRC).
+`modbus_write_multiple_registers()` does not delay 200 ms between
+sequential single writes — each single write enforces the 900 ms gap
+itself.
 
 Holding 0-44 stays valid if the later holding reads fail. `holding_ext_valid`
-is true only after holding 45-112 succeeds. On any chunk failure, `poll_once()`
-marks the relevant validity flag (`input_valid` or `holding_valid`) false,
-records `last_error`, and increments `failure_count` — for input 45-89, input
-90-97, holding 0-44, holding 45-89, and holding 90-112, not just the first
-chunk.
+is true only after holding 45-112 succeeds. On any chunk failure,
+`poll_once()` marks the relevant validity flag (`input_valid` or
+`holding_valid`) false, records `last_error`, and increments
+`failure_count` — for input 45-89, input 90-97, holding 0-44, holding
+45-89, and holding 90-112, not just the first chunk.
 
 The Controls page writes the SPF 5000 ES settings listed below through
 `POST /write?addr=&value=` while polling is enabled. Writes require the
@@ -53,14 +51,13 @@ device PIN. Battery type, output voltage, and output frequency can be
 changed only in standby. Maximum charging current cannot be changed
 while the battery type is Lithium. Communication protocol 0 is allowed
 as not set. `POST /toggle` also requires the PIN. `ENABLE_WRITE_TEST`
-is enforced (v1.1.2, P0-4): holding writes are blocked unless
-`ENABLE_WRITE_TEST=1`. `inverter_write_holding()` /
-`inverter_write_holding_async()` in `main/state.c`, the MQTT
-`command/toggle` / `command/output` paths in `main/mqtt_client_app.c`,
-and `modbus_write_*()` / `modbus_set_*()` helpers in `main/growatt_modbus.c`
-check `ENABLE_WRITE_TEST` and block / return `MB_ERR_INVALID_PARAMS` with a
-clear log when it is 0. When 1, writes are allowed (PIN still required for
-HTTP, PIN token still required for MQTT).
+is enforced: holding writes are blocked unless `ENABLE_WRITE_TEST=1`.
+`inverter_write_holding()` / `inverter_write_holding_async()` in
+`main/state.c`, the MQTT `command/toggle` / `command/output` paths in
+`main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers
+in `main/growatt_modbus.c` check `ENABLE_WRITE_TEST` and block / return
+`MB_ERR_INVALID_PARAMS` with a clear log when it is 0. When 1, writes are
+allowed (PIN still required for HTTP, PIN token still required for MQTT).
 
 ## Register map (verified subset only)
 
@@ -72,8 +69,6 @@ manual / protocol notes, not all live-verified on hardware. Indices
 not listed are undecoded in the code; do not infer a meaning for them.
 Use this section to document the verified subset, not to claim every
 index in 0-112 is understood.
-
-## Register map
 
 ### Input (0-44, live-verified subset)
 
@@ -186,7 +181,7 @@ SPF5000 protocol.
 
 See [mqtt.md](mqtt.md) for the pair handling used in the legacy
 `growatt/metrics` payload. Power uses the 32-bit pair. Energy keeps the
-previous `((high << 8) | low)` combine.
+`((high << 8) | low)` combine.
 
 ## Diagnostics
 

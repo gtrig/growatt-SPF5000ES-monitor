@@ -1,12 +1,9 @@
 # MQTT
 
-Replicates the live broker at **192.168.8.200:1883** so the existing
-Grafana dashboard keeps working. Probed 2026-12-24 (paho-mqtt, `#`
-subscribe). **Note:** `192.168.8.200` is a historical probe address,
-not the default. The inverter's default in `main/state.c` is
-`192.168.4.2:1883` (overridden by NVS `mqtt_host`); the display has
-no baked-in broker default and uses the shared broker configured
-during first setup / `SETUP_MAIN`. All broker addresses are
+The inverter publishes to a shared broker. The default host in
+`main/state.c` is `192.168.4.2:1883` (overridden by NVS `mqtt_host`);
+the display has no baked-in broker default and uses the shared broker
+configured during first setup / `SETUP_MAIN`. All broker addresses are
 configurable via `POST /mqtt_config` / `GET /mqtt_status`.
 
 ## Configurable topic prefixes (multiple devices)
@@ -19,33 +16,34 @@ Every device must be addressable by a different prefix. There are
 | `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset`, `output` |
 | `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/charging`, `discharging`, `emergency` |
 
-Configure on the Settings page, or via `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
-`topic` is a legacy alias for `growatt_topic`. Inspect via `GET /mqtt_status`. `/mqtt` redirects to `/settings`.
+Configure on the Settings page, or via
+`POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
+`topic` is a legacy alias for `growatt_topic`. Inspect via
+`GET /mqtt_status`. `/mqtt` redirects to `/settings`.
 
-**v1.1.7 (P1-5):** `POST /mqtt_config` rejects empty prefixes and Growatt/JK
-collisions (the same string for both) with `400 Bad Request`. Bare defaults
-(`growatt` / `jk-bms`) are warned, not rejected, because existing .231/.232
-deployments publish under them — two devices using bare defaults overwrite
-each other on the broker, so prefer a device-unique suffix:
-`mqtt_suggest_unique_prefix()` suggests `growatt-<device_id>` (or
-`jk-bms-<device_id>`) when the device_id is set, otherwise `growatt-<STA MAC
-hex>` (e.g. `growatt-aabbccddeeff`). `GET /mqtt_status` returns
-`default_growatt_topic` / `default_jk_topic` / `both_default_topics`,
-`suggested_growatt_topic` / `suggested_jk_topic`, `default_mqtt_password`,
-and `warnings`. The default MQTT password `test1234` (same as the recovery
-AP password) is insecure — change it on first setup. Display: the display is
+`POST /mqtt_config` rejects empty prefixes and Growatt/JK
+collisions (the same string for both) with `400 Bad Request`. Bare
+defaults (`growatt` / `jk-bms`) are warned, not rejected, because
+existing deployments publish under them — two devices using bare
+defaults overwrite each other on the broker, so prefer a device-unique
+suffix: `mqtt_suggest_unique_prefix()` suggests `growatt-<device_id>`
+(or `jk-bms-<device_id>`) when the device_id is set, otherwise
+`growatt-<STA MAC hex>` (e.g. `growatt-aabbccddeeff`). `GET /mqtt_status`
+returns `default_growatt_topic` / `default_jk_topic` /
+`both_default_topics`, `suggested_growatt_topic` /
+`suggested_jk_topic`, `default_mqtt_password`, and `warnings`. The
+default MQTT password `test1234` (same as the recovery AP password)
+is insecure — change it on first setup. Display: the display is
 STA-only (no AP fallback, no 30-minute reboot — `wifi_app.c` calls
-`esp_wifi_connect()` immediately on disconnect), while the inverter falls
-back STA -> AP with 8 retries every 2 s, then reboots after 5 minutes
-(reduced from 30 in v1.1.14; see `AP_STA_RETRY_REBOOT_MS`).
-Persisted in NVS `settings` (`mqtt_topic`, `jk_bms_topic`, `mqtt_host`,
-`mqtt_user`, `mqtt_password`, `mqtt_port`, `mqtt_enabled`, `mqtt_use_tls`).
+`esp_wifi_connect()` immediately on disconnect), while the inverter
+falls back STA -> AP with 8 retries every 2 s, then reboots after
+5 minutes. Persisted in NVS `settings` (`mqtt_topic`, `jk_bms_topic`,
+`mqtt_host`, `mqtt_user`, `mqtt_password`, `mqtt_port`, `mqtt_enabled`,
+`mqtt_use_tls`).
 
 ## Growatt topics
 
 ### `<growatt>/status` (plain text, not JSON)
-
-Observed payloads:
 
 - `"Trying to read MODBUS"` when no poll yet / online is false
 - `"Success reading modbus"` when `input_valid` and `modbus_online`
@@ -54,7 +52,9 @@ Published on every poll cycle. QoS 0, non-retained.
 
 ### `<growatt>/errors` (plain text, retained)
 
-Named Growatt fault and warning text from input 40, 41, and 42. `None` when no fault or warning is active. The numeric `growatt/metrics` keys are unchanged.
+Named Growatt fault and warning text from input 40, 41, and 42.
+`None` when no fault or warning is active. The numeric
+`growatt/metrics` keys are unchanged.
 
 ### `<growatt>/metrics` (JSON, QoS 0, non-retained)
 
@@ -155,17 +155,15 @@ Published from `mqtt_client_publish_jk_bms()` on every poll cycle,
 not only when the BMS is online. Online means the last BLE update is
 newer than 15 seconds (inverter-side threshold; the display treats JK
 data as stale after 60 s — see `display/main/logic.h` `JK_FRESH_MS`).
-Since P1-3 (v1.1.6), when the BMS is offline or stale (> 15 s) the
-firmware publishes retained state topics instead of suppressing all
-JK publishes: `<jk>/status` (`online`/`offline`),
-`binary_sensor/jk-bms_online_status/state` and
-`binary_sensor/jk-bms_jk_fresh/state` (`ON`/`OFF`), and the
+When the BMS is offline or stale (> 15 s) the firmware publishes
+retained state topics instead of suppressing all JK publishes:
+`<jk>/status` (`online`/`offline`), `binary_sensor/jk-bms_online_status`
+and `binary_sensor/jk-bms_jk_fresh` (`ON`/`OFF`), and the
 charging/discharging/balancing and switch states (`OFF`). Sensor,
 number, and the legacy `<jk>/jk_bms` JSON are only published when
 fresh (< 15 s), so retained sensor values hold their last fresh value
-while state topics transition to offline/OFF.
-Prefix is the configurable `jk_bms_topic`
-(default `jk-bms`):
+while state topics transition to offline/OFF. Prefix is the
+configurable `jk_bms_topic` (default `jk-bms`):
 
 | Topic | Payload | Retained |
 |---|---|---|
@@ -231,12 +229,13 @@ the state topics above.
 - `<jk>/command/discharging`
 - `<jk>/command/emergency`
 
-The firmware does not subscribe to `<jk>/#`. Switch state topics report the
-BMS enable flags: `charge_enabled`, `discharge_enabled`, and
+The firmware does not subscribe to `<jk>/#`. Switch state topics report
+the BMS enable flags: `charge_enabled`, `discharge_enabled`, and
 `emergency_enabled`. Binary sensor charge and discharge topics stay the
 MOSFET activity flags.
 
-The payload must be `"<pin> <command>"`. `mqtt_client_handle_command()` matches the topic exactly:
+The payload must be `"<pin> <command>"`. `mqtt_client_handle_command()`
+matches the topic exactly:
 
 - `polling` with `start` / `stop`
 - `poll` with `now`
@@ -251,78 +250,31 @@ The payload must be `"<pin> <command>"`. `mqtt_client_handle_command()` matches 
 ## Implementation
 
 `main/mqtt_client_app.c/.h`: `esp_mqtt_client_init`, `register_event`,
-`publish`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT 3.1.1.
-When `use_tls` is on, the client verifies the broker with the ESP certificate bundle.
-`GET /mqtt_status` returns `use_tls` so the settings checkbox can be restored.
-Auto-start on boot if persisted `mqtt_enabled` (see
-[architecture.md](architecture.md) and [persistence.md](persistence.md)).
+`publish`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT
+3.1.1 (`MQTT_PROTOCOL_V_3_1`). When `use_tls` is on, the client verifies
+the broker with the ESP certificate bundle. `GET /mqtt_status` returns
+`use_tls` so the settings checkbox can be restored. Auto-start on boot
+if persisted `mqtt_enabled` (see [architecture.md](architecture.md) and
+[persistence.md](persistence.md)).
 
-**P1-5 (v1.1.7) unique topic prefixes:** `mqtt_client_app.c/.h` adds
-`mqtt_prefix_is_bare_default()`, `mqtt_prefixes_collide()`,
-`mqtt_validate_topic_prefixes()` (rejects collisions, warns on bare defaults),
-`mqtt_suggest_unique_prefix()` (device_id or STA MAC suffix), and
-`mqtt_log_topic_prefix_warning()`. `POST /mqtt_config` in `web_ui.c` validates
-effective prefixes before mutation; `GET /mqtt_status` exposes the warning
-and suggestion fields. The default MQTT password `test1234` is flagged via
-`mqtt_password_is_default()` — change it on first setup.
-
-**P1-3 (v1.1.6) explicit reconnect/backoff:** the inverter does not rely
-solely on upstream auto-reconnect. `MQTT_EVENT_DISCONNECTED` and
-`MQTT_EVENT_ERROR`, plus `esp_mqtt_client_init()`/`esp_mqtt_client_start()`
-failures, schedule a restart with 5 s -> 10 s -> 30 s backoff, consumed by
-`mqtt_client_service()` (called from the polling task). The event handler
-only sets flags; `mqtt_client_start()` releases the old client before
-creating a new one. Success, `mqtt_client_stop()`, and
+Reconnect/backoff: the inverter does not rely solely on upstream
+auto-reconnect. `MQTT_EVENT_DISCONNECTED` and `MQTT_EVENT_ERROR`,
+plus `esp_mqtt_client_init()`/`esp_mqtt_client_start()` failures,
+schedule a restart with 5 s -> 10 s -> 30 s backoff, consumed by
+`mqtt_client_service()` (called from the polling task). The event
+handler only sets flags; `mqtt_client_start()` releases the old client
+before creating a new one. Success, `mqtt_client_stop()`, and
 `mqtt_client_init()` clear the backoff. Restart respects `mqtt_enabled`
 (client `enabled`) and defers during `polling_is_paused()` (OTA /
 `polling_pause()`). Attempts are logged (`MQTT reconnect scheduled
 attempt=...` / `MQTT reconnect attempt ...`).
 
-**P1-9 (v1.1.9) MQTT `enabled` gate fix:** `mqtt_client_service()` gated
-on `s_mqtt->enabled`, but `mqtt_client_init()` reset `enabled=false` and
-cleared the pending flag, and a deferred `mqtt_client_start()` returned
-before setting `enabled=true`, so service never started MQTT after a
-deferred start and `.231` stayed `connected:false`. v1.1.9 preserves
-`enabled` across `init()` like `port`/`use_tls`, makes
-`mqtt_client_mark_start_pending()` / `mqtt_client_notify_wifi_ready()`
-set `client->enabled=true` under `mqtt_lock` when `g_state->mqtt_enabled`,
-sets `enabled=true` explicitly on a deferred `start()`, and gates
-`mqtt_client_service()` on `g_state->mqtt_enabled || client->enabled`.
-See also the JK-BMS notify timeout in `docs/jk-bms-ble.md` (v1.1.9).
-
-**P1-10 (v1.1.10) first-online publish-burst crash fix:** the first-online
-burst (`poll_once()` → `mqtt_client_publish_status()` /
-`mqtt_client_publish_holding()` / `mqtt_client_publish_jk_bms()` →
-`mqtt_publish_text()` / `mqtt_publish_json_retain()`) raced
-`mqtt_client_init()` on three fronts. `mqtt_snapshot_prefix()` now takes
-the client and a `jk` flag and reads `jk_topic_base` / `topic_base`
-only after acquiring `mqtt_lock` (previously the pointer was evaluated
-before the lock, while init held it and memsets the live client).
-`handle` and `connected` are now guarded consistently under `mqtt_lock`
-in publish helpers, `mqtt_client_release()`, `mqtt_client_start()`,
-`mqtt_client_stop()`, `mqtt_client_is_connected()`, and `mqtt_client_service()`;
-`MQTT_EVENT_CONNECTED` / `MQTT_EVENT_DISCONNECTED` set `connected` under
-the same lock, and `handle` destruction happens under that lock.
-`s_mqtt_state_mux` guards only pending/reconnect flags. `mqtt_init_mutex()`
-is now atomic under a critical section so `s_mqtt_mutex` is created
-exactly once and never re-created from multiple tasks. The 5 s -> 10 s ->
-30 s backoff, `ENABLE_WRITE_TEST`, the 15 s watchdog, the JK-BMS notify
-timeout, and the v1.1.9 enabled gate are preserved. See
-`docs/configuration.md` P1-10.
-
-**P1-8 (v1.1.8) Wi-Fi-gated MQTT start / crash-loop fix:** v1.1.7 started
-MQTT in `app_main()` before Wi-Fi STA had an IP; the upstream worker then
-failed with `esp-tls: Host is unreachable`, disconnected, and the reconnect
-path re-created the client while the worker was still connecting, producing
-30 `StoreProhibited` panics in 45 s before `esp_ota_mark_app_valid_cancel_rollback()`
-(no rollback). v1.1.8 defers MQTT until Wi-Fi is ready: `app_main()` no
-longer calls `mqtt_client_init()`/`mqtt_client_start()` (double-init removed);
-it marks a start pending and `mqtt_client_service()` (polling task) starts
-it only when `mqtt_client_wifi_ready()` is true (STA IP via
-`IP_EVENT_STA_GOT_IP` or AP fallback). `mqtt_client_start()` itself guards
-re-entry (already connected) and defers when Wi-Fi is not ready; the Wi-Fi
-IP handler only notifies (`mqtt_client_notify_wifi_ready()`). Init/start/stop
+Start gating: `app_main()` marks a start pending only;
+`mqtt_client_service()` starts it only when `mqtt_client_wifi_ready()`
+is true (STA IP via `IP_EVENT_STA_GOT_IP` or AP fallback). Init/start/stop
 are serialized by `s_mqtt_mutex` (also protecting publish topic-prefix
-snapshots and the `connected` flag), and `mqtt_client_service()` consumes
-pending/reconnect flags under a spinlock. Backoff (5 s -> 10 s -> 30 s),
-`ENABLE_WRITE_TEST`, and the 15 s watchdog are unchanged.
+snapshots and the `connected` flag). `mqtt_client_init()` preserves
+`enabled` across re-init; `mqtt_client_mark_start_pending()` /
+`mqtt_client_notify_wifi_ready()` set `client->enabled=true` under
+`mqtt_lock` when `g_state->mqtt_enabled`, and `mqtt_client_service()`
+gates on `g_state->mqtt_enabled || client->enabled`.

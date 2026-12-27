@@ -17,7 +17,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/growatt_modbus.c/.h` | Modbus RTU TX/RX, CRC-16, raw capture, write helpers |
 | `main/growatt_decode.c/.h` | `growatt_state_t`, status text, output/charge config, battery type text |
 | `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`) |
-| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands) — renamed from `mqtt_client.h` to avoid collision with IDF's `mqtt_client.h` |
+| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands) |
 | `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA) |
 | `main/tcp_debug.c/.h` | TCP debug server on port 1234 |
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
@@ -38,7 +38,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `STA_RECONNECT_GAP_MS` (2000 ms) before the recovery AP (via
    `wifi_monitor_task`, started next). After a successful join, a later
    disconnect is retried the same way. The recovery AP reboots after
-   `AP_STA_RETRY_REBOOT_MS` (5 minutes, reduced from 30 in v1.1.14). With no STA config, stay on
+   `AP_STA_RETRY_REBOOT_MS` (5 minutes). With no STA config, stay on
    the AP. SNTP starts after STA gets an IP (`error_clock_start()`).
 5. `wifi_scan_init()` and `wifi_monitor_task` (priority 8) — STA
    reconnect / AP fallback and 5-minute AP retry reboot
@@ -51,7 +51,6 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 9. MQTT auto-start deferred until Wi-Fi STA has an IP (or AP fallback):
    `app_main()` marks a start pending only; `mqtt_client_service()`
    (polling task) calls `mqtt_client_start()` when `mqtt_client_wifi_ready()`.
-   (v1.1.8, P1-8: no init/start in `app_main()`; v1.1.9, P1-9: service gates on `g_state->mqtt_enabled || client->enabled` and preserves `enabled` across init; see [mqtt.md](mqtt.md))
 10. `esp_ota_mark_app_valid_cancel_rollback()` after startup finishes
 
 ## Boot sequence (display, `display/main/main.c` `app_main()`)
@@ -71,21 +70,22 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `ota_http_start()` (httpd task stack 32768 bytes, PSRAM)
 5. `net_task` (16384 bytes, PSRAM via `xTaskCreateWithCaps`) —
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
-6. `esp_ota_mark_app_valid_cancel_rollback()`, `LCD monitor v1.1.15 ready`
+6. `esp_ota_mark_app_valid_cancel_rollback()`, `LCD monitor v1.2.8 ready`
 
 ## Polling control
 
 Centralized in `state.c`: `s_polling_enabled` / `s_poll_requested`.
 `polling_start()` / `polling_stop()` persist via `settings_save_polling()`.
-`polling_pause()` / `polling_resume()` halt UART for OTA and raw diagnostics without writing NVS.
-HTTP: `POST /poll_start`, `POST /poll_stop`, `POST /poll` (request once),
-all PIN-protected. TCP: `START`, `STOP`, `POLL` after `PIN`, and `POLLING`
-without a PIN. OTA pauses polling before `esp_ota_begin()`.
-`poll_once()` refuses to run when polling is stopped.
+`polling_pause()` / `polling_resume()` halt UART for OTA and raw diagnostics
+without writing NVS. HTTP: `POST /poll_start`, `POST /poll_stop`,
+`POST /poll` (request once), all PIN-protected. TCP: `START`, `STOP`,
+`POLL` after `PIN`, and `POLLING` without a PIN. OTA pauses polling
+before `esp_ota_begin()`.
 
 ## State
 
 `app_state_t` (state.h):
+
 - `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[113]` for 0-112)
 - `modbus` (`modbus_client_t`)
 - `jk_bms` (`jk_bms_ble_t` with `jk_bms_state_t` — cell voltages, SOC, temps, errors)
