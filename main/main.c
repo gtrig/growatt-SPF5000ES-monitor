@@ -18,6 +18,7 @@
 #include "jk_bms_ble.h"
 #include "mqtt_client_app.h"
 #include "syslog_client.h"
+#include "ota_finalize.h"
 #include "wifi_scan.h"
 #include "error_log.h"
 #include "nimble/nimble_port.h"
@@ -653,6 +654,11 @@ void app_main(void)
     app_state_init();
     error_log_init();
     watchdog_init();
+    /* Create the OTA finalizer task early, before web_ui_init() exhausts
+     * internal heap, so its 16 KiB internal stack is allocatable. It must
+     * not be a PSRAM stack: esp_ota_end() asserts a DRAM stack pointer
+     * when freezing the cache (see ota_finalize.h). */
+    ota_finalize_start();
 
     /* CRC self-test */
     uint8_t test_req[] = {0x01, 0x03, 0x00, 0x00, 0x00, 0x01};

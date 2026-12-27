@@ -1,4 +1,4 @@
-let state = {polling_enabled:true,modbus_online:false,poll_count:0,failure_count:0,last_poll_ms:0,last_error:'',input:[],holding:[],log:[],wifi_mode:'AP',jk:{},mqtt:{}};
+let state = {polling_enabled:true,modbus_online:false,poll_count:0,failure_count:0,last_poll_ms:0,last_error:'',input:[],holding:[],log:[],wifi_mode:'AP',jk:{},mqtt:{},syslog:{}};
 let currentTab = 'input';
 let pollBusy = false;
 let fetchFailed = false;
@@ -1171,6 +1171,22 @@ function renderMqtt(){
   const d = $('btn-mqtt-disconnect'); if (d) d.disabled = !m.connected;
 }
 
+function renderSyslog(){
+  const s = state.syslog || {};
+  if (!$('syslog-host')) return;
+  const levelNames = ['Debug', 'Info', 'Warn', 'Error'];
+  const level = (s.level != null && levelNames[s.level] !== undefined) ? levelNames[s.level] : (s.level != null ? 'Level ' + s.level : '—');
+  const statusText = (s.host || '—') + (s.port ? ':' + s.port : '') + ' · ' + (s.tag || '—') + ' · ' + level + ' · sent ' + (s.sent ?? 0) + ' / dropped ' + (s.dropped ?? 0) + (s.queued != null ? ' · queued ' + s.queued : '');
+  setText('syslog-status', (s.enabled ? 'Enabled' : 'Disabled') + ': ' + statusText + (s.compile_enabled === false ? ' (not compiled in)' : ''));
+  if (!editing('syslog-form')) {
+    if (s.host) $('syslog-host').value = s.host;
+    if (s.port) $('syslog-port').value = s.port;
+    if (s.tag) $('syslog-tag').value = s.tag;
+    if (s.level != null && $('syslog-level')) $('syslog-level').value = String(s.level);
+    if ($('syslog-enabled')) $('syslog-enabled').checked = !!s.enabled;
+  }
+}
+
 function renderDeviceId(){
   const id = String(state.device_id || '').trim();
   setText('device-id', id ? '· ' + id : '');
@@ -1223,6 +1239,7 @@ function renderAll(){
   renderTables();
   renderJk();
   renderMqtt();
+  renderSyslog();
   renderWifi();
   renderDiag();
 }
@@ -1244,6 +1261,10 @@ async function pollAll(){
     if ($('mqtt-host')) {
       const mqtt = await fetchJson('/mqtt_status');
       if (mqtt) state.mqtt = mqtt;
+    }
+    if ($('syslog-host')) {
+      const syslog = await fetchJson('/syslog_status');
+      if (syslog) state.syslog = syslog;
     }
     if ($('wifi-current')) {
       const wifi = await fetchJson('/wifi_status');
@@ -1404,6 +1425,26 @@ async function saveMqtt(){
 }
 if ($('mqtt-form')) $('mqtt-form').addEventListener('submit', e => { e.preventDefault(); saveMqtt(); });
 if ($('btn-mqtt-save')) $('btn-mqtt-save').addEventListener('click', saveMqtt);
+
+async function saveSyslog(){
+  if (!$('syslog-host')) return;
+  const params = {
+    host: $('syslog-host').value,
+    port: $('syslog-port').value,
+    tag: $('syslog-tag').value,
+    enabled: $('syslog-enabled').checked ? '1' : '0',
+    level: $('syslog-level').value
+  };
+  const response = await postFetch('/syslog_config?' + new URLSearchParams(params));
+  if (response && response.ok) {
+    setText('syslog-status', 'Syslog settings saved.');
+  } else if (response) {
+    setText('syslog-status', 'Syslog settings not saved. Check the PIN and port.');
+  }
+  pollAll();
+}
+if ($('syslog-form')) $('syslog-form').addEventListener('submit', e => { e.preventDefault(); saveSyslog(); });
+if ($('btn-syslog-save')) $('btn-syslog-save').addEventListener('click', saveSyslog);
 if ($('btn-mqtt-connect')) $('btn-mqtt-connect').addEventListener('click', async () => {
   mqttLogHold = false;
   setText('mqtt-log', 'Connecting to the broker…');

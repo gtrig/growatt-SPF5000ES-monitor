@@ -22,9 +22,9 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again (reduced from 30 minutes in v1.1.14). Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.2.5` | UI version shown on the right side of the header menu (all six pages) |
+| `ESPGROWATT_VERSION` | `1.2.8` | UI version shown on the right side of the header menu (all six pages) |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement (v1.2.0, inverter `main/config.h`). When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
-| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default in v1.2.1 (unchanged in v1.2.2, v1.2.3, v1.2.4, and v1.2.5); DEBUG (0) via `POST /syslog_config?level=0`. v1.2.2 changes the default host from `logs.arctosweblabs.gr` to `10.0.0.2` and migrates a stored legacy default host on first boot after the update. v1.2.3 fixes the RFC 5424 severity/priority mapping (see [syslog](#syslog) below). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects and guards the inverter `settings_load()` migration with the app_state mutex (see [syslog](#syslog) below). v1.2.5 adds Structured Data (real Proc ID, monotonic `MSG-%06u` Msg ID, `[syslog@32473 ...]` element) to both syslog clients (see [syslog](#syslog) below). |
+| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default in v1.2.1 (unchanged in v1.2.2, v1.2.3, v1.2.4, v1.2.5, v1.2.6, v1.2.7, and v1.2.8 — v1.2.7 only adds a Web UI Syslog card on Settings, v1.2.8 fixes the syslog stack overflow, defaults unchanged); DEBUG (0) via `POST /syslog_config?level=0`. v1.2.2 changes the default host from `logs.arctosweblabs.gr` to `10.0.0.2` and migrates a stored legacy default host on first boot after the update. v1.2.3 fixes the RFC 5424 severity/priority mapping (see [syslog](#syslog) below). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects and guards the inverter `settings_load()` migration with the app_state mutex (see [syslog](#syslog) below). v1.2.5 adds Structured Data (real Proc ID, monotonic `MSG-%06lu` Msg ID, `[syslog@32473 ...]` element) to both syslog clients (see [syslog](#syslog) below). |
 
 ## `sdkconfig.defaults`
 
@@ -42,10 +42,17 @@
 - `main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `growatt_modbus.c`, `growatt_decode.c`, `state.c`, `web_ui.c`,
   `tcp_debug.c`, `jk_bms_ble.c`, `mqtt_client_app.c`, `settings.c`,
-  `wifi_scan.c`, `error_log.c`, `syslog_client.c`; embedded web assets `web/app.css` and
-  `web/app.js`; `REQUIRES` `esp_wifi`, `esp_http_server`, `esp_netif`,
-  `esp_driver_uart`, `nvs_flash`, `esp_system`, `esp_common`, `freertos`,
-  `app_update`, `esp_partition`, `bt`, `mqtt`, `mbedtls`.
+  `wifi_scan.c`, `error_log.c`, `syslog_client.c`, `ota_finalize.c`;
+  embedded web assets `web/app.css` and `web/app.js`; `REQUIRES` `esp_wifi`,
+  `esp_http_server`, `esp_netif`, `esp_driver_uart`, `nvs_flash`,
+  `esp_system`, `esp_common`, `freertos`, `app_update`, `esp_partition`,
+  `bt`, `mqtt`, `mbedtls`. `ota_finalize.c` / `ota_finalize.h` (v1.2.6)
+  run `esp_ota_begin()`, `esp_ota_end()`, and `esp_ota_set_boot_partition()`
+  from a 16 KiB internal-DRAM task created early in `app_main()` before
+  `web_ui_init()` (blocking, 30 s timeout, abort on timeout); `esp_ota_write()`
+  stays on the httpd task. `web_ui_init()` sets only `stack_size = 32768`
+  (internal DRAM) and does **not** set `MALLOC_CAP_SPIRAM` — unlike the
+  display httpd task — so the finalizer is required for the inverter.
 - `display/main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `settings.c`, `wifi_app.c`, `mqtt_mon.c`, `model.c`, `logic.c`,
   `ui.c`, `ui_common.c`, `ui_state.c`, `ui_flow.c`, `ui_home.c`,
@@ -318,7 +325,9 @@ config is persisted in NVS: inverter namespace `settings` keys
 `logs.arctosweblabs.gr` was the pre-v1.2.2 default),
 `syslog_port` (5514), `syslog_tag` (`ESPGrowatt` / `ESPGrowattDisplay`),
 `syslog_level` (default INFO=1 in v1.2.1, unchanged in v1.2.2, v1.2.3, v1.2.4,
-and v1.2.5). The display stores the same keys in `lcdmon`. In v1.2.2,
+v1.2.5, v1.2.6, v1.2.7, and v1.2.8 — the v1.2.7 Settings Syslog card only
+reads/writes these keys through the existing `POST /syslog_config` /
+`GET /syslog_status` endpoints; v1.2.8 only fixes the syslog stack overflow). The display stores the same keys in `lcdmon`. In v1.2.2,
 `settings_load()` (inverter) and `settings_init()` (display) migrate a stored
 host that is exactly `SYSLOG_LEGACY_DEFAULT_HOST` (`logs.arctosweblabs.gr`)
 to `SYSLOG_DEFAULT_HOST` (`10.0.0.2`) on first boot after the update and
@@ -343,7 +352,7 @@ v1.2.4.
 
 Structured Data (v1.2.5): `syslog_client_log_v()` now emits a real Proc ID
 (last two MAC bytes as 4 hex digits, e.g. `d34e`; never `-`, fallback `0000`
-if the MAC cannot be read), a monotonic Msg ID (`MSG-%06u`, incremented
+if the MAC cannot be read), a monotonic Msg ID (`MSG-%06lu`, incremented
 under the queue lock), and one Structured Data element before the MSG:
 `[syslog@32473 level="info" tag="ESPGrowatt" host="10.0.0.2" port="5514"]`
 (and `tag="ESPGrowattDisplay"` on the display). The `level` value is a
@@ -353,7 +362,21 @@ RFC 5424 (`syslog_escape_sd()`). Example:
 `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowatt d34e MSG-000001
 [syslog@32473 level="info" tag="ESPGrowatt" host="10.0.0.2" port="5514"]
 Hello, world`. The pre-v1.2.5 form emitted `- - -` (no Structured Data), so
-Sloggo stored `procId`/`msgId` as `-` and `structuredData` as `-`.
+Sloggo stored `procId`/`msgId` as `-` and `structuredData` as `-`. The 1.2.6
+build fix (applied in both `main/syslog_client.c` and
+`display/main/syslog_client.c`) raised `SYSLOG_QUEUE_LEN` 256 → 512, `sd`
+192 → 512, and changed `MSG-%06u` → `MSG-%06lu` (matching the `uint32_t`
+`s_msg_id`). v1.2.8 removes the stack-local `record[2048]`: `syslog_client_log_v()`
+no longer allocates `record[2048]`, `sd[512]`, or `msg[352]` (or the other
+`ts`/`hostname`/`tag`/`host`/`tag_esc`/`host_esc`/`proc_id`/`msg_id` buffers)
+on the caller stack. The buffers are allocated once in `syslog_client_init()`
+with `heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`, matching
+the queue allocation) and reused under `syslog_lock_queue()`; the record is
+written directly into the 512-byte queue entry via
+`snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN, ...)` with explicit
+truncation handling (negative return → empty entry; `written >= SYSLOG_QUEUE_LEN`
+→ enforce NUL termination at the last byte). The 512-byte queue entry is the
+destination — it is not grown to 2048. No `CONFIG_MAIN_TASK_STACK_SIZE` change.
 
 Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
 `syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub rescanned
@@ -366,7 +389,7 @@ iteration cap (32) is a final safety net. It still redacts
 `password=/passwd=/pin=/token=` values (10+ character values) and the
 default password `test1234` as defence in depth. Timestamp is SNTP-synced UTC when available,
 otherwise the `esp_timer` monotonic time mapped onto the epoch.
-A bounded PSRAM queue (32 x 256 B, drop-oldest) is drained by a dedicated
+A bounded PSRAM queue (32 x 512 B, drop-oldest) is drained by a dedicated
 low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
 (100 ms `SO_SNDTIMEO`). Enqueue never blocks `poll_once()`,
 `mqtt_client_service()`, `watchdog_heartbeat_task`, or the LVGL task.
@@ -401,7 +424,10 @@ as defence in depth).
 Inverter HTTP: `POST /syslog_config` (PIN-protected, `?host=&port=&tag=&enabled=&level=`,
 `level=0` DEBUG / `1` INFO / `2` WARN / `3` ERROR; default INFO=1 in v1.2.1)
 and `GET /syslog_status` (`enabled`, `compile_enabled`, `host`, `port`,
-`tag`, `level`, `sent`, `dropped`, `queued`; `max_uri_handlers` 59).
+`tag`, `level`, `sent`, `dropped`, `queued`; `max_uri_handlers` 59). In v1.2.7
+the Settings page also exposes a Syslog card (`renderSyslog()` / `saveSyslog()`
+in `app.js`) that fetches `GET /syslog_status` and saves via
+`POST /syslog_config` — no reboot, unlike Wi-Fi.
 Display: a `SETUP_SYSLOG` page in `ui_setup.c` (host/port/tag fields, enable
 toggle, level buttons, Save) plus `GET /syslog_status` (no PIN, LAN only) and,
 in v1.2.2, `POST /syslog_config` (`?host=&port=&tag=&enabled=&level=`, no PIN —
@@ -419,7 +445,7 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.2.5 (`DISPLAY_VERSION` in `display/main/ui_common.h`). v1.2.5 adds Structured Data to the syslog record (real Proc ID, monotonic Msg ID, `[syslog@32473 ...]` element; see Syslog above). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects (see Syslog above). v1.2.3 fixes the syslog RFC 5424 severity/priority mapping (DEBUG `<15>1`, INFO `<14>1`, WARN `<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2` and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot. v1.2.1 forwards INFO/DEBUG to syslog (default INFO=1, throttled parse_metrics/refresh_home diagnostics). v1.2.0 adds syslog (RFC 5424 UDP) with a `SETUP_SYSLOG` settings page and
+# firmware is v1.2.8 (`DISPLAY_VERSION` in `display/main/ui_common.h`). v1.2.8 bumps both versions together: the syslog stack overflow is fixed in both projects (heap-allocated scratch buffers, no `record[2048]` on the main-task stack; see Syslog above). v1.2.7 bumps both versions together: the inverter adds a Syslog card to the Web UI Settings page (see Syslog above), the display only bumps its version header/mockup. v1.2.6 bumps both versions together for consistency only (the display already had an `ota_finalize` task; the inverter gains one in v1.2.6 — see the `main/CMakeLists.txt` note above). v1.2.5 adds Structured Data to the syslog record (real Proc ID, monotonic Msg ID, `[syslog@32473 ...]` element; see Syslog above). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects (see Syslog above). v1.2.3 fixes the syslog RFC 5424 severity/priority mapping (DEBUG `<15>1`, INFO `<14>1`, WARN `<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2` and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot. v1.2.1 forwards INFO/DEBUG to syslog (default INFO=1, throttled parse_metrics/refresh_home diagnostics). v1.2.0 adds syslog (RFC 5424 UDP) with a `SETUP_SYSLOG` settings page and
 # `GET /syslog_status` (see Syslog above), fixes the syslog `s_started`
 # race, and moves `esp_ota_begin()` into the internal-DRAM `ota_finalize`
 # task. v1.1.21 fixes a printf-format bug:

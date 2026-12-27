@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mqtt_client_app.h"
+#include "ota_finalize.h"
 #include "syslog_client.h"
 #include "jk_bms_ble.h"
 #include "settings.h"
@@ -50,7 +51,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.5</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.8</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -142,7 +143,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.5</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.8</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -196,7 +197,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.5</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.8</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -317,7 +318,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.5</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.8</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -369,6 +370,21 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
 </div>
+<div class="card" style="margin-bottom:16px">
+<h2>Syslog</h2>
+<p class="muted">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
+<div class="btn-row">
+<button class="btn primary" type="button" id="btn-syslog-save">Save settings</button>
+</div>
+<form class="syslog-form" id="syslog-form" style="margin-top:16px">
+<label>Host <input id="syslog-host" autocomplete="off"></label>
+<label>Port <input id="syslog-port" type="number" value="5514"></label>
+<label>Tag <input id="syslog-tag" autocomplete="off"></label>
+<label>Level <select id="syslog-level"><option value="0">0 Debug</option><option value="1" selected>1 Info</option><option value="2">2 Warn</option><option value="3">3 Error</option></select></label>
+<label class="check span-all">Enabled <input type="checkbox" id="syslog-enabled"></label>
+</form>
+<p class="small muted" id="syslog-status"></p>
+</div>
 <div class="card">
 <h2>Wi-Fi</h2>
 <p>Current: <strong id="wifi-current">—</strong></p>
@@ -418,7 +434,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.5</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.8</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -609,7 +625,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.5</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.8</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -2254,21 +2270,28 @@ static esp_err_t ota_handler(httpd_req_t *req)
      * poll_once() refuses to run when s_polling_enabled is false. */
     polling_pause();
     syslog_client_pause(true);
-    esp_err_t begin_err = esp_ota_begin(update_partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
+    /* Run esp_ota_begin() from the internal-DRAM ota_finalize task, not
+     * from this httpd task: with rollback enabled, esp_ota_begin() ->
+     * esp_mmu_map() -> esp_cache_freeze_caches_disable_interrupts()
+     * asserts a DRAM stack pointer (see ota_finalize.h). Keep
+     * polling_pause() / syslog_client_pause(true) before the begin call.
+     * esp_ota_write() still runs on the httpd task below. */
+    esp_err_t begin_err = ota_finalize_begin_ota(update_partition, &handle);
     if (begin_err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s)", (int)begin_err, esp_err_to_name(begin_err));
+        ESP_LOGE(TAG, "ota_finalize_begin_ota failed: %d (%s)", (int)begin_err, esp_err_to_name(begin_err));
         polling_resume();
         syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA begin failed", 15);
     }
-    ESP_LOGI(TAG, "esp_ota_begin OK, handle=%d", (int)handle);
-    syslog_client_info("esp_ota_begin OK, handle=%d", (int)handle);
+    ESP_LOGI(TAG, "ota_finalize_begin_ota OK, handle=%d", (int)handle);
+    syslog_client_info("ota_finalize_begin_ota OK, handle=%d", (int)handle);
     static char buf[4096];
     size_t received = 0;
     size_t expected = req->content_len;
     int timeouts = 0;
     if (expected == 0) {
+        esp_ota_abort(handle);
         polling_resume();
         syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
@@ -2319,22 +2342,22 @@ static esp_err_t ota_handler(httpd_req_t *req)
     /* The receive loop exits only when received == expected (or returns
      * early on timeout / early EOF / length mismatch / write failure),
      * so a separate received != expected check here would be dead code. */
-    esp_err_t end_err = esp_ota_end(handle); /* handle freed on success or failure, so do not esp_ota_abort() after a failure */
-    if (end_err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_ota_end failed: %d (%s), received %u", (int)end_err, esp_err_to_name(end_err), (uint32_t)received);
+    /* Run esp_ota_end() / esp_ota_set_boot_partition() from the
+     * internal-DRAM finalizer task (ota_finalize.c), not from this httpd
+     * task: esp_image_verify() -> esp_mmu_map() ->
+     * esp_cache_freeze_caches_disable_interrupts() asserts a DRAM stack
+     * pointer and crashes the httpd task (see ota_finalize.h). The handle
+     * is freed by esp_ota_end() on success or failure, or aborted by the
+     * finalizer on a 30 s wait timeout, so do not esp_ota_abort() here.
+     * polling_pause() / syslog_client_pause(true) stay in force for the
+     * whole finalize. */
+    esp_err_t finalize_err = ota_finalize_begin(handle, update_partition);
+    if (finalize_err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA finalize failed: %d (%s), received %u", (int)finalize_err, esp_err_to_name(finalize_err), (uint32_t)received);
         polling_resume();
         syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA end failed", 13);
-    }
-    /* esp_ota_end only validates the image; explicitly switch boot partition. */
-    esp_err_t boot_err = esp_ota_set_boot_partition(update_partition);
-    if (boot_err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %d (%s)", (int)boot_err, esp_err_to_name(boot_err));
-        polling_resume();
-        syslog_client_pause(false);
-        httpd_resp_set_type(req, "text/plain");
-        return httpd_resp_send(req, "OTA set boot failed", 16);
     }
     ESP_LOGI(TAG, "OTA end OK, total %u bytes, restarting", (uint32_t)received);
     syslog_client_info("OTA end OK, total %u bytes, restarting", (uint32_t)received);
@@ -2522,6 +2545,10 @@ void web_ui_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
+    /* 32768-byte internal-DRAM stack only: no MALLOC_CAP_SPIRAM caps.
+     * Unlike the display httpd task, this httpd task does not live in
+     * PSRAM, so the freeze-sensitive esp_ota_* calls must run from the
+     * internal-DRAM ota_finalize task (see ota_finalize.h). */
     config.stack_size = 32768;
     config.max_uri_handlers = 59; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings, syslog */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */

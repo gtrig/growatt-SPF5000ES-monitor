@@ -12,6 +12,7 @@ idf_component_register(
         "wifi_scan.c"
         "error_log.c"
         "syslog_client.c"
+        "ota_finalize.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES

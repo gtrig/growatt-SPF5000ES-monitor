@@ -15,15 +15,37 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.2.5`
+The home header shows the display firmware version as `ESPGrowatt v1.2.8`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.2.5 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.5`).
+`LCD monitor v1.2.8 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.8`).
+
+v1.2.8 fixes a stack-overflow boot loop in both projects: `syslog_client_log_v()`
+previously built the record in a stack-local `record[2048]` (plus `sd[512]`
+and `msg[352]`) on the ~4 KiB main-task stack. The buffers are now allocated
+once in `syslog_client_init()` with `heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM
+| MALLOC_CAP_8BIT`, matching the queue allocation) and reused under `syslog_lock_queue()`;
+the record is written directly into the 512-byte queue entry (`SYSLOG_QUEUE_LEN`)
+with explicit truncation handling. Queue capacity, Structured Data, scrubbing,
+and severity mapping are unchanged. No `CONFIG_MAIN_TASK_STACK_SIZE` change.
+
+v1.2.7 bumps the display version for consistency only: the inverter adds a
+Syslog card to its Web UI Settings page, so the display header/mockup
+version is bumped to match, with no display UI change.
+
+v1.2.6 bumps the display version for consistency only: the display already
+had an `ota_finalize` task, so its OTA behaviour is unchanged. The same
+release ports `ota_finalize` to the inverter (see `docs/ota.md`): the
+inverter's `esp_ota_begin()`, `esp_ota_end()`, and
+`esp_ota_set_boot_partition()` now run from a 16 KiB internal-DRAM
+finalizer task created early in `app_main()` before `web_ui_init()`,
+while `web_ui_init()` sets only `stack_size = 32768` (internal DRAM) and
+does not set `MALLOC_CAP_SPIRAM` — unlike the display httpd task.
 
 v1.2.5 changes the syslog RFC 5424 format so Sloggo decodes Structured Data
 (see `## Syslog (v1.2.5)` below): `syslog_client_log_v()` no longer emits
 `... - - - ...`. It now emits a real Proc ID (last two MAC bytes as 4 hex
-digits, never `-`), a monotonic Msg ID (`MSG-%06u`, incremented under the
+digits, never `-`), a monotonic Msg ID (`MSG-%06lu`, incremented under the
 queue lock), and one Structured Data element
 `[syslog@32473 level="..." tag="ESPGrowattDisplay" host="10.0.0.2" port="5514"]`
 before the MSG.
@@ -86,13 +108,23 @@ Structured Data (v1.2.5): the record is now
 e.g. `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowattDisplay d34e MSG-000001
 [syslog@32473 level="info" tag="ESPGrowattDisplay" host="10.0.0.2" port="5514"]
 Hello, world`. Proc ID is the last two MAC bytes as 4 hex digits (never `-`),
-Msg ID is a monotonic `MSG-%06u` counter incremented under the queue lock,
+Msg ID is a monotonic `MSG-%06lu` counter incremented under the queue lock,
 and the single Structured Data element uses the `name@32473` form with
 `level` as a human-readable name (`debug`/`info`/`warn`/`error`), the
 configured `tag`/`host`/`port`, escaping `"`/`\`/`]` in values per RFC 5424.
 The pre-v1.2.5 form used `-` for both Proc ID and Msg ID and had no
 Structured Data, so Sloggo stored `procId`/`msgId` as `-` and `structuredData`
 as `-`. `syslog_client_get_config()` and `GET /syslog_status` are unchanged.
+The 1.2.6 build fix (mirroring `main/syslog_client.c`) raised `SYSLOG_QUEUE_LEN`
+256 → 512, `sd` 192 → 512, and changed the Msg ID format to `MSG-%06lu`
+(matching the `uint32_t` `s_msg_id`). In v1.2.8 the `record[2048]` stack
+buffer is removed: the record is written directly into the 512-byte queue
+entry via `snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN, ...)` with
+explicit truncation handling (negative return → empty entry; `written >=
+SYSLOG_QUEUE_LEN` → enforce NUL termination at the last byte), and all
+intermediate buffers (`msg[352]`, `sd[512]`, `ts`/`hostname`/`tag`/`host`/
+`tag_esc`/`host_esc`/`proc_id`/`msg_id`) are heap-allocated once in
+`syslog_client_init()` and reused under `syslog_lock_queue()`.
 
 Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
 `syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub
@@ -102,7 +134,7 @@ The v1.2.4 scrub only redacts a key immediately followed by `=`, advances
 monotonically past the redacted value (`val_end`), and never rescans from
 the message start; a bounded iteration cap (32) is a final safety net. The
 level filter, drop-oldest queue, and `syslog_client_get_config()` are
-unchanged. Delivery: a bounded PSRAM queue (32 x 256 B, drop-oldest) drained by a
+unchanged. Delivery: a bounded PSRAM queue (32 x 512 B, drop-oldest) drained by a
 dedicated low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
 (100 ms `SO_SNDTIMEO`). Enqueue never blocks `net_task`, `mqtt_mon_poll()`,
 LVGL, or the httpd task. The worker gates on `wifi_app_connected()` and

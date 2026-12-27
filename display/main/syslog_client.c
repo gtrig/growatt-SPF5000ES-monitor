@@ -49,6 +49,32 @@ static uint32_t s_sent = 0;
 static uint32_t s_dropped = 0;
 static uint32_t s_msg_id = 0; /* Monotonic Msg ID (v1.2.5); incremented under s_queue_mux. */
 
+/* Scratch buffers for syslog_client_log_v(), allocated once in
+ * syslog_client_init() (PSRAM, matching the queue allocation) and reused
+ * under s_queue_mux. They must not be on the caller task stack: the
+ * previous stack-local record[2048] / sd[512] / msg[352] exceeded the
+ * ~4 KiB main-task stack and caused a boot-loop stack overflow. */
+static char *s_work_msg;      /* SYSLOG_QUEUE_LEN - 160 */
+static char *s_work_ts;       /* 32 */
+static char *s_work_hostname; /* 32 */
+static char *s_work_tag;      /* 32 */
+static char *s_work_host;     /* 64 */
+static char *s_work_tag_esc;  /* 64 */
+static char *s_work_host_esc; /* 128 */
+static char *s_work_sd;       /* 512 */
+static char *s_work_proc_id;  /* 16 */
+static char *s_work_msg_id;   /* 16 */
+
+#define SYSLOG_WORK_TS_SIZE 32
+#define SYSLOG_WORK_HOSTNAME_SIZE 32
+#define SYSLOG_WORK_TAG_SIZE 32
+#define SYSLOG_WORK_HOST_SIZE 64
+#define SYSLOG_WORK_TAG_ESC_SIZE 64
+#define SYSLOG_WORK_HOST_ESC_SIZE 128
+#define SYSLOG_WORK_SD_SIZE 512
+#define SYSLOG_WORK_PROC_ID_SIZE 16
+#define SYSLOG_WORK_MSG_ID_SIZE 16
+
 #if !SYSLOG_ENABLED
 /* Compile-time disabled: all entry points are no-ops. */
 void syslog_client_init(void) { s_cfg.enabled = false; }
@@ -208,12 +234,56 @@ static void syslog_read_config(void)
 
 static void syslog_task(void *arg);
 
+/* Allocate the syslog_client_log_v() scratch buffers once (PSRAM,
+ * MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, matching s_queue). Returns false
+ * if any allocation fails; all pointers are reset on failure. The buffers
+ * are reused under s_queue_mux, so no stack allocation is made in
+ * syslog_client_log_v(). */
+static bool syslog_alloc_work_buffers(void)
+{
+    if (s_work_msg) return true; /* Already allocated. */
+    s_work_msg = heap_caps_malloc(SYSLOG_QUEUE_LEN - 160, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_ts = heap_caps_malloc(32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_hostname = heap_caps_malloc(32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_tag = heap_caps_malloc(32, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_host = heap_caps_malloc(64, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_tag_esc = heap_caps_malloc(64, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_host_esc = heap_caps_malloc(128, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_sd = heap_caps_malloc(512, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_proc_id = heap_caps_malloc(16, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_work_msg_id = heap_caps_malloc(16, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_work_msg || !s_work_ts || !s_work_hostname || !s_work_tag ||
+        !s_work_host || !s_work_tag_esc || !s_work_host_esc || !s_work_sd ||
+        !s_work_proc_id || !s_work_msg_id) {
+        if (s_work_msg) heap_caps_free(s_work_msg);
+        if (s_work_ts) heap_caps_free(s_work_ts);
+        if (s_work_hostname) heap_caps_free(s_work_hostname);
+        if (s_work_tag) heap_caps_free(s_work_tag);
+        if (s_work_host) heap_caps_free(s_work_host);
+        if (s_work_tag_esc) heap_caps_free(s_work_tag_esc);
+        if (s_work_host_esc) heap_caps_free(s_work_host_esc);
+        if (s_work_sd) heap_caps_free(s_work_sd);
+        if (s_work_proc_id) heap_caps_free(s_work_proc_id);
+        if (s_work_msg_id) heap_caps_free(s_work_msg_id);
+        s_work_msg = NULL; s_work_ts = NULL; s_work_hostname = NULL; s_work_tag = NULL;
+        s_work_host = NULL; s_work_tag_esc = NULL; s_work_host_esc = NULL;
+        s_work_sd = NULL; s_work_proc_id = NULL; s_work_msg_id = NULL;
+        return false;
+    }
+    return true;
+}
+
 void syslog_client_init(void)
 {
     syslog_read_config();
     s_queue = heap_caps_malloc(SYSLOG_QUEUE_CAP * sizeof(*s_queue), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_queue) {
         ESP_LOGE(TAG, "PSRAM queue allocation failed (free_heap=%d free_internal=%d)",
+                  (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size());
+        return;
+    }
+    if (!syslog_alloc_work_buffers()) {
+        ESP_LOGE(TAG, "PSRAM syslog work-buffer allocation failed (free_heap=%d free_internal=%d)",
                   (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size());
         return;
     }
@@ -315,10 +385,10 @@ static void syslog_escape_sd(const char *src, char *dst, size_t cap)
 
 static void syslog_client_log_v(int level, const char *fmt, va_list args)
 {
-    if (!s_started || !s_queue || !fmt) return;
-    char msg[SYSLOG_QUEUE_LEN - 160];
-    vsnprintf(msg, sizeof(msg), fmt, args);
-    syslog_scrub(msg);
+    if (!s_started || !s_queue || !fmt ||
+        !s_work_msg || !s_work_ts || !s_work_hostname || !s_work_tag ||
+        !s_work_host || !s_work_tag_esc || !s_work_host_esc || !s_work_sd ||
+        !s_work_proc_id || !s_work_msg_id) return;
     syslog_lock_cfg();
     int cfg_level = s_cfg.level;
     bool enabled = s_cfg.enabled;
@@ -334,38 +404,41 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         syslog_unlock_stats();
     }
     if (s_queue_count < SYSLOG_QUEUE_CAP) {
-        /* Build the RFC 5424 record at enqueue time. */
-        char ts[32];
-        char hostname[32];
-        char tag[32];
-        char host[64];
+        /* Build the RFC 5424 record at enqueue time, directly into the
+         * 512-byte queue entry (SYSLOG_QUEUE_LEN) — no record[2048] and
+         * no other stack buffers. Truncation is handled explicitly. */
+        vsnprintf(s_work_msg, SYSLOG_QUEUE_LEN - 160, fmt, args);
+        syslog_scrub(s_work_msg);
         int port = SYSLOG_DEFAULT_PORT;
-        char tag_esc[64];
-        char host_esc[128];
-        char sd[192];
-        char proc_id[16];
-        char msg_id[16];
-        syslog_format_timestamp(ts, sizeof(ts));
-        syslog_hostname(hostname, sizeof(hostname));
+        syslog_format_timestamp(s_work_ts, SYSLOG_WORK_TS_SIZE);
+        syslog_hostname(s_work_hostname, SYSLOG_WORK_HOSTNAME_SIZE);
         syslog_lock_cfg();
-        strncpy(tag, s_cfg.tag[0] ? s_cfg.tag : SYSLOG_DEFAULT_TAG, sizeof(tag) - 1);
-        tag[sizeof(tag) - 1] = '\0';
-        strncpy(host, s_cfg.host[0] ? s_cfg.host : SYSLOG_DEFAULT_HOST, sizeof(host) - 1);
-        host[sizeof(host) - 1] = '\0';
+        strncpy(s_work_tag, s_cfg.tag[0] ? s_cfg.tag : SYSLOG_DEFAULT_TAG, SYSLOG_WORK_TAG_SIZE - 1);
+        s_work_tag[SYSLOG_WORK_TAG_SIZE - 1] = '\0';
+        strncpy(s_work_host, s_cfg.host[0] ? s_cfg.host : SYSLOG_DEFAULT_HOST, SYSLOG_WORK_HOST_SIZE - 1);
+        s_work_host[SYSLOG_WORK_HOST_SIZE - 1] = '\0';
         port = (s_cfg.port > 0 && s_cfg.port <= 65535) ? s_cfg.port : SYSLOG_DEFAULT_PORT;
         syslog_unlock_cfg();
         /* v1.2.5: real Proc ID, monotonic Msg ID, and Structured Data. */
-        syslog_escape_sd(tag, tag_esc, sizeof(tag_esc));
-        syslog_escape_sd(host, host_esc, sizeof(host_esc));
-        snprintf(sd, sizeof(sd),
+        syslog_escape_sd(s_work_tag, s_work_tag_esc, SYSLOG_WORK_TAG_ESC_SIZE);
+        syslog_escape_sd(s_work_host, s_work_host_esc, SYSLOG_WORK_HOST_ESC_SIZE);
+        snprintf(s_work_sd, SYSLOG_WORK_SD_SIZE,
                  "[syslog@32473 level=\"%s\" tag=\"%s\" host=\"%s\" port=\"%d\"]",
-                 syslog_level_name(level), tag_esc, host_esc, port);
-        syslog_proc_id(proc_id, sizeof(proc_id));
+                 syslog_level_name(level), s_work_tag_esc, s_work_host_esc, port);
+        syslog_proc_id(s_work_proc_id, SYSLOG_WORK_PROC_ID_SIZE);
         s_msg_id++; /* Increment under s_queue_mux (already held). */
-        snprintf(msg_id, sizeof(msg_id), "MSG-%06u", s_msg_id);
-        snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN,
+        snprintf(s_work_msg_id, SYSLOG_WORK_MSG_ID_SIZE, "MSG-%06lu", s_msg_id);
+        int written = snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN,
                  "<%d>1 %s %s %s %s %s %s %s", syslog_priority_for_level(level),
-                 ts, hostname, tag, proc_id, msg_id, sd, msg);
+                 s_work_ts, s_work_hostname, s_work_tag, s_work_proc_id,
+                 s_work_msg_id, s_work_sd, s_work_msg);
+        if (written < 0) {
+            s_queue[s_queue_tail][0] = '\0';
+        } else if (written >= SYSLOG_QUEUE_LEN) {
+            /* snprintf already truncated and NUL-terminated; enforce the
+             * terminator at the last byte. */
+            s_queue[s_queue_tail][SYSLOG_QUEUE_LEN - 1] = '\0';
+        }
         s_queue_tail = (s_queue_tail + 1) % SYSLOG_QUEUE_CAP;
         s_queue_count++;
     } else {
