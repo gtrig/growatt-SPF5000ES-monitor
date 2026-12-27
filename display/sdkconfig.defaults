@@ -37,3 +37,5 @@ CONFIG_LV_USE_FLOAT=y
 CONFIG_LV_USE_KEYBOARD=y
 CONFIG_LV_USE_TEXTAREA=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# Syslog (v1.2.0): SYSLOG_ENABLED is defined in display/main/ui_common.h
+# (no Kconfig option); UDP RFC 5424 to logs.arctosweblabs.gr:5514.

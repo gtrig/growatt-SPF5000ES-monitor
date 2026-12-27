@@ -24,11 +24,16 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.1.14` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.2.0` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.1.14 reduces the AP retry reboot from 30 minutes to
+  [ota.md](ota.md). v1.2.0 adds RFC 5424 UDP syslog to Sloggo
+  (`SYSLOG_ENABLED=1`, runtime `syslog_*` in NVS `settings`, `POST /syslog_config`
+  PIN-protected + `GET /syslog_status`; see [configuration.md](configuration.md)),
+  fixes the syslog `s_started` race, and moves the version to the right
+  side of the header menu on all six pages (no longer in the footer).
+  v1.1.14 reduces the AP retry reboot from 30 minutes to
   5 minutes and adds a `FAILSAFE_OUTPUT`-gated Wi-Fi failsafe: on STA
   failure only, `wifi_failsafe_reenable_output()` queues
   `holding[0] = 0x0000` when output is disabled (see
@@ -76,9 +81,13 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.21`
+- Display firmware: `DISPLAY_VERSION` `1.2.0`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
+  v1.2.0 adds RFC 5424 UDP syslog to Sloggo (`SYSLOG_ENABLED=1` in
+  `ui_common.h`, runtime `syslog_*` in NVS `lcdmon`, a `SETUP_SYSLOG`
+  settings page, and `GET /syslog_status` without a PIN; see
+  [configuration.md](configuration.md) and [../display/README.md](../display/README.md)).
   v1.1.17 (view 1 only) redoes the single-device home rows: current
   SOLAR/CONSUMPTION/GRID (W), today SOLAR/CONSUMPTION/GRID TODAY (kWh),
   and BATTERY (SOC icon + power)/SELF-SUFFICIENCY/LOAD% (coloured
@@ -116,7 +125,7 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   timeout, fed only by a dedicated high-priority `watchdog_heartbeat_task`
   (priority 11, reset every 1000 ms, never from `net_task` or the httpd
   task).
-  `POST /ota` sets a flag before `esp_ota_begin()` that the LVGL tick
+  `POST /ota` sets a flag before `ota_finalize_begin_ota()` that the LVGL tick
   renders as a centred, non-dismissible popup blocking touches until
   reboot or OTA abort. The popup's children are vertically centred
   (flex `LV_FLEX_ALIGN_CENTER`) and the warning is a separate red
@@ -125,11 +134,12 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   A progress bar under the text lines shows the upload percentage
   (flag-only `ui_set_ota_progress()` after each `esp_ota_write()`,
   `received * 100 / Content-Length`, clamped 0..100) and "Verifying
-  firmware..." during finalize (bar held at 100%). `esp_ota_end()` /
-  `esp_ota_set_boot_partition()` run from an internal-DRAM `ota_finalize`
-  task (not the PSRAM httpd task) to avoid the
-  `s_task_stack_is_sane_when_cache_frozen()` crash after a successful
-  upload; MQTT is fully paused/destroyed before finalize.
+  firmware..." during finalize (bar held at 100%). `esp_ota_begin()`,
+  `esp_ota_end()` / `esp_ota_set_boot_partition()` run from an internal-DRAM
+  `ota_finalize` task (not the PSRAM httpd task) to avoid the
+  `s_task_stack_is_sane_when_cache_frozen()` crash before any `esp_ota_write`
+  (with rollback enabled) or after a successful upload; MQTT is fully
+  paused/destroyed before begin/finalize.
   Home views are 1 (single), 2 (dual), and 3 (grid for three or four
   devices) selected by the number of cards on the current page; the
   `home_count` setting (1, 2, or 4, default 4) slices enabled devices

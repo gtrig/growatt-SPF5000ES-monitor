@@ -81,7 +81,7 @@ pre.mini{font-size:.75em} .muted{color:var(--muted)} .small{font-size:.85em} .ok
 .danger-zone{border-color:var(--bad)}
 footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--border);padding:16px;margin-top:24px}
 footer .footer-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0}
-footer .footer-version{margin-left:auto;white-space:nowrap}
+.header .header-version{margin-left:auto;white-space:nowrap}
 .note{margin:12px 0 0}
 .flow-card{margin:0 0 16px;overflow:hidden}
 .flow-head{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between}

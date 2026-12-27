@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "mqtt_client_app.h"
+#include "syslog_client.h"
 #include "state.h"
 #include "config.h"
 #include "nvs.h"
@@ -59,6 +60,7 @@ void settings_load(void)
     nvs_handle_t handle = 0;
     if (nvs_open(NS, NVS_READONLY, &handle) != ESP_OK) {
         ESP_LOGW(TAG, "NVS open failed, using defaults");
+        syslog_client_warn("NVS open failed, using defaults");
         return;
     }
     settings_get_str(handle, "wifi_ssid", g_state->wifi_ssid, sizeof(g_state->wifi_ssid));
@@ -119,6 +121,19 @@ void settings_load(void)
     g_state->poll_interval_ms = interval;
     settings_get_str(handle, "device_id", g_state->device_id, sizeof(g_state->device_id));
     settings_get_str(handle, "device_pin", g_state->device_pin, sizeof(g_state->device_pin));
+    /* Syslog (v1.1.15): defaults when SYSLOG_ENABLED is on, forced off
+     * when the compile-time flag is 0. */
+    uint8_t syslog_en = SYSLOG_ENABLED ? 1 : 0;
+    settings_get_u8(handle, "syslog_enabled", &syslog_en, SYSLOG_ENABLED ? 1 : 0);
+    g_state->syslog_enabled = (SYSLOG_ENABLED && syslog_en != 0);
+    settings_get_str(handle, "syslog_host", g_state->syslog_host, sizeof(g_state->syslog_host));
+    if (!g_state->syslog_host[0]) strncpy(g_state->syslog_host, SYSLOG_DEFAULT_HOST, sizeof(g_state->syslog_host) - 1);
+    settings_get_i32(handle, "syslog_port", &g_state->syslog_port, SYSLOG_DEFAULT_PORT);
+    if (g_state->syslog_port <= 0 || g_state->syslog_port > 65535) g_state->syslog_port = SYSLOG_DEFAULT_PORT;
+    settings_get_str(handle, "syslog_tag", g_state->syslog_tag, sizeof(g_state->syslog_tag));
+    if (!g_state->syslog_tag[0]) strncpy(g_state->syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(g_state->syslog_tag) - 1);
+    settings_get_i32(handle, "syslog_level", &g_state->syslog_level, SYSLOG_DEFAULT_LEVEL);
+    if (g_state->syslog_level < 0 || g_state->syslog_level > 3) g_state->syslog_level = SYSLOG_DEFAULT_LEVEL;
     /* Warn, do not auto-rename: bare defaults (growatt/jk-bms) are kept for
      * backward compatibility with existing .231/.232 subscribers. */
     mqtt_log_topic_prefix_warning(g_state->mqtt_topic, g_state->jk_bms_topic);
@@ -151,6 +166,7 @@ static void settings_save_internal(void)
     nvs_handle_t handle = 0;
     if (nvs_open(NS, NVS_READWRITE, &handle) != ESP_OK) {
         ESP_LOGE(TAG, "NVS open (write) failed");
+        syslog_client_error("NVS open (write) failed");
         return;
     }
     settings_set_str(handle, "wifi_ssid", snapshot.wifi_ssid);
@@ -175,6 +191,11 @@ static void settings_save_internal(void)
     nvs_set_u32(handle, "poll_interval_ms", snapshot.poll_interval_ms);
     settings_set_str(handle, "device_id", snapshot.device_id);
     settings_set_str(handle, "device_pin", snapshot.device_pin);
+    nvs_set_u8(handle, "syslog_enabled", snapshot.syslog_enabled ? 1 : 0);
+    settings_set_str(handle, "syslog_host", snapshot.syslog_host);
+    nvs_set_i32(handle, "syslog_port", snapshot.syslog_port);
+    settings_set_str(handle, "syslog_tag", snapshot.syslog_tag);
+    nvs_set_i32(handle, "syslog_level", snapshot.syslog_level);
 
     nvs_commit(handle);
     nvs_close(handle);
@@ -188,3 +209,4 @@ void settings_save_jk_bms(void) { settings_save_internal(); }
 void settings_save_wifi(void) { settings_save_internal(); }
 void settings_save_device_id(void) { settings_save_internal(); }
 void settings_save_pin(void) { settings_save_internal(); }
+void settings_save_syslog(void) { settings_save_internal(); }

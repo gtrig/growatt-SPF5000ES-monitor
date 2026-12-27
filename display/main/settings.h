@@ -33,6 +33,13 @@ typedef struct {
     bool mqtt_tls;
     /* Number of devices to show on one home page: 1, 2, or 4. */
     int home_count;
+    /* Syslog (RFC 5424 UDP, v1.1.22): runtime config, defaults in
+     * ui_common.h (SYSLOG_DEFAULT_*). Stored in NVS "lcdmon". */
+    bool syslog_enabled;
+    char syslog_host[64];
+    int syslog_port;
+    char syslog_tag[32];
+    int syslog_level;
     display_device_cfg_t devices[DISPLAY_MAX_DEVICES];
 } display_settings_t;
 

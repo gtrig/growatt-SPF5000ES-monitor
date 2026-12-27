@@ -1,5 +1,6 @@
 #include "mqtt_client_app.h"
 #include "config.h"
+#include "syslog_client.h"
 #include "state.h"
 #include "jk_bms_ble.h"
 #include "error_log.h"
@@ -116,6 +117,8 @@ static void mqtt_client_schedule_reconnect(const char *reason)
     mqtt_state_unlock();
     ESP_LOGW(TAG, "MQTT reconnect scheduled attempt=%d in %llu ms (reason=%s)",
              s_reconnect_attempts, (unsigned long long)delay_ms, reason ? reason : "unknown");
+    syslog_client_warn("MQTT reconnect scheduled attempt=%d in %llu ms (reason=%s)",
+                        s_reconnect_attempts, (unsigned long long)delay_ms, reason ? reason : "unknown");
 }
 
 bool mqtt_client_is_connected(void)
@@ -277,6 +280,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
             break;
         case MQTT_EVENT_DISCONNECTED:
             ESP_LOGW(TAG, "MQTT disconnected");
+            syslog_client_warn("MQTT disconnected");
             if (s_mqtt) {
                 /* connected is guarded by mqtt_lock, not the state spinlock,
                  * so a publish racing this event sees the disconnect
@@ -296,6 +300,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
             break;
         case MQTT_EVENT_ERROR:
             ESP_LOGW(TAG, "MQTT error");
+            syslog_client_warn("MQTT error");
             mqtt_client_schedule_reconnect("error");
             break;
         case MQTT_EVENT_DATA:
@@ -550,6 +555,7 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
     client->handle = esp_mqtt_client_init(&config);
     if (!client->handle) {
         ESP_LOGE(TAG, "Failed to init MQTT client");
+        syslog_client_error("Failed to init MQTT client");
         mqtt_client_schedule_reconnect("init");
         mqtt_unlock();
         return ESP_FAIL;

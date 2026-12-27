@@ -11,6 +11,7 @@ idf_component_register(
         "settings.c"
         "wifi_scan.c"
         "error_log.c"
+        "syslog_client.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES

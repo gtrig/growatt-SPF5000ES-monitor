@@ -1,4 +1,5 @@
 #include "jk_bms_ble.h"
+#include "syslog_client.h"
 #include "state.h"
 #include "settings.h"
 #include "error_log.h"
@@ -444,6 +445,8 @@ static void jk_bms_feed_notify(const uint8_t *data, uint16_t len)
             } else {
                 ESP_LOGW(TAG, "Frame CRC mismatch: type=0x%02x computed=0x%02x expected=0x%02x len=%u",
                          s_frame[4], computed_crc, s_frame[299], (unsigned)s_frame_len);
+                syslog_client_warn("JK frame CRC mismatch: type=0x%02x computed=0x%02x expected=0x%02x",
+                                    s_frame[4], computed_crc, s_frame[299]);
             }
             if (s_frame_len > 300) {
                 memmove(s_frame, s_frame + 300, s_frame_len - 300);
@@ -625,6 +628,7 @@ static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error 
     }
     if (svc == NULL && error && error->status != 0 && error->status != BLE_HS_EDONE) {
         ESP_LOGE(TAG, "Service discovery failed status=%d (no 0xFFE0 service)", error->status);
+        syslog_client_error("JK service discovery failed status=%d", error->status);
     } else if (svc == NULL) {
         ESP_LOGW(TAG, "Service discovery completed with no service (status=%d)",
                  error ? error->status : -1);
@@ -675,6 +679,7 @@ static int jk_bms_disc_dsc_cb(uint16_t conn_handle, const struct ble_gatt_error 
         ESP_LOGE(TAG, "Descriptor discovery failed status=%d (CCCD 0x2902 not found)", error->status);
     } else if (dsc == NULL && s_ble && s_ble->cccd_handle == 0) {
         ESP_LOGE(TAG, "CCCD 0x2902 not found status=%d", error ? error->status : -1);
+        syslog_client_error("JK CCCD 0x2902 not found status=%d", error ? error->status : -1);
     }
     return 0;
 }

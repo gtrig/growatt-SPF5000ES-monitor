@@ -27,6 +27,13 @@ typedef struct {
     bool polling_enabled;
     uint32_t poll_interval_ms;
     char device_id[32];
+    /* Syslog (RFC 5424 UDP, v1.1.15): runtime config, defaults in
+     * config.h (SYSLOG_DEFAULT_*). Stored in g_state, not this struct. */
+    bool syslog_enabled;
+    char syslog_host[64];
+    int syslog_port;
+    char syslog_tag[32];
+    int syslog_level;
 } persisted_settings_t;
 
 void settings_load(void);
@@ -37,3 +44,4 @@ void settings_save_jk_bms(void);
 void settings_save_wifi(void);
 void settings_save_device_id(void);
 void settings_save_pin(void);
+void settings_save_syslog(void);

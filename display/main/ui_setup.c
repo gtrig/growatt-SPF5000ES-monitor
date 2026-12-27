@@ -2,6 +2,7 @@
 
 #include "ui_setup.h"
 
+#include "syslog_client.h"
 #include "ui_common.h"
 #include "ui_state.h"
 #include "ui_home.h"
@@ -54,6 +55,9 @@ const char *field_label(field_id_t field)
         case FIELD_GROWATT: return "Growatt prefix";
         case FIELD_JK: return "JK-BMS prefix";
         case FIELD_PIN: return "Command PIN";
+        case FIELD_SYSLOG_HOST: return "Syslog host";
+        case FIELD_SYSLOG_PORT: return "Syslog port";
+        case FIELD_SYSLOG_TAG: return "Syslog tag";
         default: return "Unknown field";
     }
 }
@@ -78,6 +82,8 @@ char *field_buf(field_id_t field, size_t *len)
         case FIELD_GROWATT: *len = sizeof(g_ui.draft.growatt); return g_ui.draft.growatt;
         case FIELD_JK: *len = sizeof(g_ui.draft.jk); return g_ui.draft.jk;
         case FIELD_PIN: *len = sizeof(g_ui.draft.pin); return g_ui.draft.pin;
+        case FIELD_SYSLOG_HOST: *len = sizeof(cfg->syslog_host); return cfg->syslog_host;
+        case FIELD_SYSLOG_TAG: *len = sizeof(cfg->syslog_tag); return cfg->syslog_tag;
         default: *len = 0; return NULL;
     }
 }
@@ -91,6 +97,9 @@ void entry_done(lv_event_t *e)
     if (g_ui.field == FIELD_MQTT_PORT) {
         int port = atoi(text);
         settings_get()->mqtt_port = port > 0 ? port : 1883;
+    } else if (g_ui.field == FIELD_SYSLOG_PORT) {
+        int port = atoi(text);
+        settings_get()->syslog_port = port > 0 && port <= 65535 ? port : SYSLOG_DEFAULT_PORT;
     } else {
         size_t len = 0;
         char *dst = field_buf(g_ui.field, &len);
@@ -119,6 +128,11 @@ void build_entry(void)
     if (g_ui.field == FIELD_MQTT_PORT) {
         char port[8];
         snprintf(port, sizeof(port), "%d", settings_get()->mqtt_port);
+        lv_textarea_set_text(setup_state.kb_ta, port);
+        lv_textarea_set_accepted_chars(setup_state.kb_ta, "0123456789");
+    } else if (g_ui.field == FIELD_SYSLOG_PORT) {
+        char port[8];
+        snprintf(port, sizeof(port), "%d", settings_get()->syslog_port);
         lv_textarea_set_text(setup_state.kb_ta, port);
         lv_textarea_set_accepted_chars(setup_state.kb_ta, "0123456789");
     } else {
@@ -232,6 +246,39 @@ void toggle_tls(lv_event_t *e)
     settings_take_lock();
     settings_get()->mqtt_tls = !settings_get()->mqtt_tls;
     settings_give_lock();
+    show_screen(SCR_SETUP);
+}
+
+/* Event handler: toggle syslog enablement (runtime flag, v1.1.22). */
+void toggle_syslog_enabled(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    settings_take_lock();
+    settings_get()->syslog_enabled = !settings_get()->syslog_enabled;
+    settings_give_lock();
+    show_screen(SCR_SETUP);
+}
+
+/* Event handler: set syslog level (0=DEBUG, 1=INFO, 2=WARN, 3=ERROR). */
+void set_syslog_level(lv_event_t *e)
+{
+    int level = (int)(intptr_t)lv_event_get_user_data(e);
+    if (level < 0 || level > 3) return;
+    settings_take_lock();
+    settings_get()->syslog_level = level;
+    settings_give_lock();
+    show_screen(SCR_SETUP);
+}
+
+/* Event handler: save syslog settings and refresh the worker. */
+void save_syslog(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (!SYSLOG_ENABLED) return;
+    settings_save();
+    syslog_client_update_config();
+    g_ui.setup = SETUP_MAIN;
+    g_ui.form_error[0] = '\0';
     show_screen(SCR_SETUP);
 }
 
@@ -403,6 +450,18 @@ void build_settings_main(void)
     lv_obj_set_height(broker_btn, 44);
     lv_obj_add_event_cb(broker_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
 
+    /* Syslog summary (v1.1.22). */
+    label(body, "Syslog", &lv_font_montserrat_16, COL_TEXT);
+    char syslog_line[80];
+    snprintf(syslog_line, sizeof(syslog_line), "%s:%d%s",
+             cfg->syslog_host[0] ? cfg->syslog_host : "Not set",
+             cfg->syslog_port, cfg->syslog_enabled ? "  On" : "  Off");
+    label(body, syslog_line, &lv_font_montserrat_14, cfg->syslog_enabled ? COL_OK : COL_MUTED);
+    lv_obj_t *syslog_btn = button(body, "Change syslog", COL_CARD, COL_TEXT);
+    lv_obj_set_width(syslog_btn, LV_PCT(100));
+    lv_obj_set_height(syslog_btn, 44);
+    lv_obj_add_event_cb(syslog_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_SYSLOG);
+
     /* Home display summary. */
     label(body, "Home display", &lv_font_montserrat_16, COL_TEXT);
     char home_line[64];
@@ -558,6 +617,40 @@ void build_setup(void)
         lv_obj_t *done = button(actions, "Done", COL_ACCENT, COL_DARK_TEXT);
         lv_obj_set_size(done, 140, 44);
         lv_obj_add_event_cb(done, go_home, LV_EVENT_CLICKED, NULL);
+    } else if (g_ui.setup == SETUP_SYSLOG) {
+        lv_obj_t *grid = lv_obj_create(body);
+        style_screen(grid);
+        lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
+        lv_obj_set_width(grid, LV_PCT(100));
+        lv_obj_set_height(grid, 160);
+        lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_column(grid, 12, 0);
+        char port[8];
+        snprintf(port, sizeof(port), "%d", cfg->syslog_port);
+        field_btn(grid, "Syslog host", cfg->syslog_host, FIELD_SYSLOG_HOST);
+        field_btn(grid, "Port", port, FIELD_SYSLOG_PORT);
+        field_btn(grid, "Tag", cfg->syslog_tag, FIELD_SYSLOG_TAG);
+        lv_obj_t *en = button(body, cfg->syslog_enabled ? "Syslog: On" : "Syslog: Off", COL_CARD, COL_TEXT);
+        lv_obj_set_width(en, LV_PCT(100));
+        lv_obj_set_height(en, 44);
+        lv_obj_add_event_cb(en, toggle_syslog_enabled, LV_EVENT_CLICKED, NULL);
+        const char *level_names[] = {"Debug", "Info", "Warn", "Error"};
+        for (int k = 0; k < 4; k++) {
+            char line[48];
+            snprintf(line, sizeof(line), "Level: %s%s", level_names[k], cfg->syslog_level == k ? " (current)" : "");
+            lv_obj_t *btn = button(body, line, cfg->syslog_level == k ? COL_CARD2 : COL_CARD, COL_TEXT);
+            lv_obj_set_width(btn, LV_PCT(100));
+            lv_obj_set_height(btn, 44);
+            lv_obj_add_event_cb(btn, set_syslog_level, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+        }
+        if (g_ui.form_error[0]) label(body, g_ui.form_error, &lv_font_montserrat_14, COL_BAD);
+        lv_obj_t *actions = action_row(body);
+        lv_obj_t *back = button(actions, "Back", COL_CARD, COL_TEXT);
+        lv_obj_set_size(back, 120, 44);
+        lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MAIN);
+        lv_obj_t *save = button(actions, "Save syslog", COL_ACCENT, COL_DARK_TEXT);
+        lv_obj_set_size(save, 160, 44);
+        lv_obj_add_event_cb(save, save_syslog, LV_EVENT_CLICKED, NULL);
     } else if (g_ui.setup == SETUP_HOME_COUNT) {
         label(body, "Devices per page", &lv_font_montserrat_16, COL_TEXT);
         label(body, "If more devices are configured than this, swipe left/right on the home screen to page through them.", &lv_font_montserrat_14, COL_MUTED);

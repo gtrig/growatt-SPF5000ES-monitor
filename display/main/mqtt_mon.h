@@ -25,3 +25,6 @@ bool mqtt_mon_send_jk(int device_index, const char *leaf, const char *command);
 void mqtt_mon_pause_polling(void);
 /* Resumes MQTT polling (used after an aborted OTA upload). */
 void mqtt_mon_resume_polling(void);
+/* Returns whether MQTT polling is paused (OTA), so syslog and other
+ * non-MQTT workers can defer delivery while flash is being written. */
+bool mqtt_mon_is_paused(void);

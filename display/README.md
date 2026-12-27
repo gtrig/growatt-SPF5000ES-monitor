@@ -15,10 +15,41 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.21`
+The home header shows the display firmware version as `ESPGrowatt v1.2.0`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.21 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION`.
+`LCD monitor v1.2.0 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.0`).
+
+v1.2.0 fixes two bugs: `esp_ota_begin()` now runs from the internal-DRAM
+`ota_finalize` task (via `ota_finalize_begin_ota()`), not the PSRAM-backed
+httpd task, because with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` it
+freezes caches and asserts a DRAM stack pointer; and the syslog worker
+sets `s_started` before `xTaskCreateWithCaps()` and no longer exits on
+`!s_started`, fixing a boot-loop crash.
+
+## Syslog (v1.2.0)
+
+The display sends RFC 5424 UDP syslog to Sloggo (no TLS/auth, no VPN).
+Compile-time flag `SYSLOG_ENABLED` (1, `display/main/ui_common.h`; documented
+in `display/sdkconfig.defaults` — no Kconfig option). Runtime config is in
+NVS `lcdmon`: `syslog_enabled` (default true), `syslog_host`
+(`logs.arctosweblabs.gr`), `syslog_port` (5514), `syslog_tag`
+(`ESPGrowattDisplay`), `syslog_level` (default WARN=2). The `SETUP_SYSLOG`
+page in `ui_setup.c` (host/port/tag fields, enable toggle, level buttons)
+saves via `settings_save()` and refreshes the worker with
+`syslog_client_update_config()`.
+
+Delivery: a bounded PSRAM queue (32 x 256 B, drop-oldest) drained by a
+dedicated low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
+(100 ms `SO_SNDTIMEO`). Enqueue never blocks `net_task`, `mqtt_mon_poll()`,
+LVGL, or the httpd task. The worker gates on `wifi_app_connected()` and
+pauses on OTA (`mqtt_mon_is_paused()` / `syslog_client_pause()`). Backoff
+on send/resolve failure: 5 s -> 10 s -> 30 s (capped). Forwarding is
+WARN/ERROR only — no `ESP_LOGI` chatter, no Wi-Fi/MQTT passwords, device
+PINs, or MQTT payloads (the client scrubs `password=/passwd=/pin=/token=`
+values and the default password `test1234`). `GET /syslog_status` (no PIN,
+LAN only) reports `enabled`, `compile_enabled`, `host`, `port`, `tag`,
+`level`, `sent`, `dropped`, `queued`.
 
 ## What it does
 
@@ -109,8 +140,8 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   metrics (with subs) and Montserrat 12/14 metrics captions/subs.
 * `POST /ota` shows a centred, non-dismissible OTA popup while the upload
   is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
-  no LVGL access from the httpd task) before `esp_ota_begin()`, after
-  `mqtt_mon_pause_polling()`. The 400 ms LVGL tick in `ui.c` renders a
+  no LVGL access from the httpd task) before `ota_finalize_begin_ota()`,
+  after `mqtt_mon_pause_polling()`. The 400 ms LVGL tick in `ui.c` renders a
   full-screen dim overlay with a centred panel. The overlay is created
   last (on top) and absorbs touches, blocking navigation, until the flag
   is cleared on an OTA abort/failure or the device reboots (fresh boot
@@ -128,15 +159,16 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   tick updates the bar (`lv_bar_set_value`, 560×260 panel) from the
   volatile counters, never from the httpd task; aborts reset them via
   `ota_popup_abort()`.
-* `esp_ota_end()` / `esp_ota_set_boot_partition()` run from an
-  internal-DRAM finalizer task (`ota_finalize.c`, 16 KiB internal stack,
-  created early in `app_main()` before LVGL/net_task), not from the
-  PSRAM-backed httpd task, because `esp_image_verify()` ->
-  `esp_mmu_map()` -> `esp_cache_freeze_caches_disable_interrupts()` asserts
-  a DRAM stack pointer. `mqtt_mon_pause_polling()` clears
+* `esp_ota_begin()`, `esp_ota_end()` / `esp_ota_set_boot_partition()` run
+  from an internal-DRAM finalizer task (`ota_finalize.c`, 16 KiB internal
+  stack, created early in `app_main()` before LVGL/net_task), not from
+  the PSRAM-backed httpd task, because with rollback enabled
+  `esp_ota_begin()` -> `esp_mmu_map()` -> `esp_cache_freeze_caches_disable_interrupts()`
+  asserts a DRAM stack pointer (as does `esp_image_verify()` for
+  `esp_ota_end()`). `mqtt_mon_pause_polling()` clears
   `s_started`/`s_connected` and destroys the client, so no MQTT activity
-  occurs during finalize. `esp_ota_begin()`/`esp_ota_write()` still run in
-  the httpd task.
+  occurs during begin/finalize. `esp_ota_write()` still runs in the
+  httpd task.
 * Growatt metrics older than 60 seconds (`METRICS_STALE_MS`) are stale and
   JK-BMS data older than 60 seconds (`JK_FRESH_MS`) is stale on the display.
   The inverter's own JK-BMS `online` flag still uses 15 s.
@@ -183,7 +215,7 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   fits in a 3 MB OTA partition. `GET /version` returns
   `version`/`ui`/`partition`/`offset`/`size`; `POST /ota` (Content-Length
   required, no global device PIN on the display — LAN only) stops MQTT
-  polling before `esp_ota_begin()`, then `esp_ota_end()` /
+  polling before `ota_finalize_begin_ota()`, then `esp_ota_end()` /
   `esp_ota_set_boot_partition()` (run from the internal-DRAM
   `ota_finalize` task) and reboots. After startup,
   `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image.

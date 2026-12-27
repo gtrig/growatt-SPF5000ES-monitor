@@ -1,5 +1,6 @@
 #include "state.h"
 #include "settings.h"
+#include "syslog_client.h"
 #include "config.h"
 #include "tcp_debug.h"
 #include "growatt_modbus.h"
@@ -209,6 +210,8 @@ void inverter_write_service(void)
         app_state_log("Write holding %u = %u OK", addr, value);
     } else {
         app_state_log("Write holding %u = %u failed: %s", addr, value, g_state->modbus.last_error);
+        /* Syslog (v1.1.15): write failures only (no Modbus payload values). */
+        syslog_client_warn("Write holding %u failed", addr);
     }
     write_lock();
     s_write_result = result;
@@ -226,6 +229,7 @@ bool inverter_write_holding(uint16_t addr, uint16_t value, uint32_t timeout_ms, 
     if (!ENABLE_WRITE_TEST) {
         app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
         ESP_LOGW(TAG, "Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        syslog_client_warn("Write blocked: ENABLE_WRITE_TEST=0, holding %u", addr);
         if (result) {
             *result = MB_ERR_INVALID_PARAMS;
         }
@@ -290,6 +294,7 @@ bool inverter_write_holding_async(uint16_t addr, uint16_t value)
     if (!ENABLE_WRITE_TEST) {
         app_state_log("Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
         ESP_LOGW(TAG, "Write blocked: ENABLE_WRITE_TEST=0, holding %u = %u", addr, value);
+        syslog_client_warn("Write blocked: ENABLE_WRITE_TEST=0, holding %u", addr);
         return false;
     }
     if (!s_write_mutex) {
@@ -334,6 +339,15 @@ void app_state_init(void)
     s_state.poll_interval_ms = POLL_INTERVAL_MS;
     s_state.mqtt_enabled = false;
     s_state.mqtt_connected = false;
+    /* Syslog defaults (v1.1.15): enabled when SYSLOG_ENABLED, host/port/tag/
+     * level from config.h; settings_load() overwrites from NVS. */
+    s_state.syslog_enabled = SYSLOG_ENABLED ? true : false;
+    strncpy(s_state.syslog_host, SYSLOG_DEFAULT_HOST, sizeof(s_state.syslog_host) - 1);
+    s_state.syslog_host[sizeof(s_state.syslog_host) - 1] = '\0';
+    s_state.syslog_port = SYSLOG_DEFAULT_PORT;
+    strncpy(s_state.syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(s_state.syslog_tag) - 1);
+    s_state.syslog_tag[sizeof(s_state.syslog_tag) - 1] = '\0';
+    s_state.syslog_level = SYSLOG_DEFAULT_LEVEL;
     /* Load persisted settings (NVS) over defaults BEFORE mqtt_client_init,
      * so the client is populated from the loaded settings (host/user/password/
      * topics) instead of the hard-coded defaults. Init before load used to
@@ -345,10 +359,12 @@ void app_state_init(void)
     s_state.mutex = xSemaphoreCreateMutex();
     if (!s_state.mutex) {
         ESP_LOGE(TAG, "Failed to create app_state mutex");
+        syslog_client_error("Failed to create app_state mutex");
     }
     s_write_mutex = xSemaphoreCreateMutex();
     if (!s_write_mutex) {
         ESP_LOGE(TAG, "Failed to create write mutex");
+        syslog_client_error("Failed to create write mutex");
     }
     s_state.log_head = 0;
     s_state.log_count = 0;

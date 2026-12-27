@@ -49,5 +49,18 @@
 #define STA_RECONNECT_MAX 8
 #define STA_RECONNECT_GAP_MS 2000
 
-/* Shown in the page footer. Bump this whenever the firmware or UI changes. */
-#define ESPGROWATT_VERSION "1.1.14"
+/* Shown on the right side of the header menu. Bump this whenever the
+ * firmware or UI changes. */
+#define ESPGROWATT_VERSION "1.2.0"
+
+/* Syslog (v1.2.0): compile-time enablement for RFC 5424 UDP syslog to
+ * Sloggo. Runtime settings (syslog_enabled/host/port/tag/level) are in
+ * NVS "settings" (see main/settings.c). When SYSLOG_ENABLED is 0,
+ * syslog_client is a no-op and its task is not created. */
+#define SYSLOG_ENABLED 1
+#define SYSLOG_DEFAULT_HOST "logs.arctosweblabs.gr"
+#define SYSLOG_DEFAULT_PORT 5514
+#define SYSLOG_DEFAULT_TAG "ESPGrowatt"
+/* Default runtime level: WARN (2) — only ESP_LOGW/ESP_LOGE and curated
+ * app_state_log() failure sites are forwarded; no ESP_LOGI chatter. */
+#define SYSLOG_DEFAULT_LEVEL 2

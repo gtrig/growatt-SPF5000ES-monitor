@@ -26,7 +26,19 @@
 #define COL_DARK_TEXT 0x111111
 
 /* Display firmware version, shown in the home header next to the brand. */
-#define DISPLAY_VERSION "1.1.21"
+#define DISPLAY_VERSION "1.2.0"
+
+/* Syslog (v1.2.0): compile-time enablement for RFC 5424 UDP syslog to
+ * Sloggo. Runtime settings (syslog_enabled/host/port/tag/level) are in
+ * NVS "lcdmon" (see display/main/settings.c). When SYSLOG_ENABLED is 0,
+ * syslog_client is a no-op and its task is not created. */
+#define SYSLOG_ENABLED 1
+#define SYSLOG_DEFAULT_HOST "logs.arctosweblabs.gr"
+#define SYSLOG_DEFAULT_PORT 5514
+#define SYSLOG_DEFAULT_TAG "ESPGrowattDisplay"
+/* Default runtime level: WARN (2) — only ESP_LOGW/ESP_LOGE and curated
+ * failure sites are forwarded; no ESP_LOGI chatter. */
+#define SYSLOG_DEFAULT_LEVEL 2
 
 /* Screen / layout geometry. All screen builds derive from these. */
 #define SCREEN_W 800
@@ -60,7 +72,8 @@ typedef enum {
     SETUP_DEVICES,
     SETUP_EDIT,
     SETUP_MAIN,
-    SETUP_HOME_COUNT
+    SETUP_HOME_COUNT,
+    SETUP_SYSLOG
 } setup_id_t;
 
 typedef enum {
@@ -79,7 +92,10 @@ typedef enum {
     FIELD_NAME,
     FIELD_GROWATT,
     FIELD_JK,
-    FIELD_PIN
+    FIELD_PIN,
+    FIELD_SYSLOG_HOST,
+    FIELD_SYSLOG_PORT,
+    FIELD_SYSLOG_TAG
 } field_id_t;
 
 /* cmd_id_t lives in logic.h (pure logic, no LVGL). */

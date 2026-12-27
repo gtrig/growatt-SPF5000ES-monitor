@@ -3,6 +3,7 @@
 #include "mqtt_mon.h"
 
 #include "model.h"
+#include "syslog_client.h"
 #include "settings.h"
 #include "wifi_app.h"
 
@@ -53,6 +54,7 @@ static void record_start_failure(const char *what, esp_err_t err)
     ESP_LOGE(TAG, "%s failed (err=%s), backoff attempt=%d next_retry_in=%" PRIu64 " ms (free_internal=%d free_heap=%d)",
              what, esp_err_to_name(err), s_start_failures, delay_ms,
              (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
+    syslog_client_error("%s failed (err=%s), backoff attempt=%d", what, esp_err_to_name(err), s_start_failures);
     strncpy(s_error, "MQTT start failed (retrying)", sizeof(s_error) - 1);
 }
 
@@ -138,17 +140,25 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             s_connected = false;
             s_started = false;
             ESP_LOGW(TAG, "MQTT disconnected (will retry start)");
+            syslog_client_warn("MQTT disconnected (will retry start)");
             strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
             break;
         case MQTT_EVENT_ERROR: {
             if (event->error_handle) {
                 ESP_LOGE(TAG, "MQTT error: error_type=%d connect_return_code=%d esp_tls_last_esp_err=%d (%s) tls_stack_err=%d sock_errno=%d",
-                         (int)event->error_handle->error_type,
-                         (int)event->error_handle->connect_return_code,
-                         (int)event->error_handle->esp_tls_last_esp_err,
-                         esp_err_to_name(event->error_handle->esp_tls_last_esp_err),
-                         event->error_handle->esp_tls_stack_err,
-                         event->error_handle->esp_transport_sock_errno);
+                          (int)event->error_handle->error_type,
+                          (int)event->error_handle->connect_return_code,
+                          (int)event->error_handle->esp_tls_last_esp_err,
+                          esp_err_to_name(event->error_handle->esp_tls_last_esp_err),
+                          event->error_handle->esp_tls_stack_err,
+                          event->error_handle->esp_transport_sock_errno);
+                syslog_client_error("MQTT error: error_type=%d connect_return_code=%d esp_tls_last_esp_err=%d (%s) tls_stack_err=%d sock_errno=%d",
+                                     (int)event->error_handle->error_type,
+                                     (int)event->error_handle->connect_return_code,
+                                     (int)event->error_handle->esp_tls_last_esp_err,
+                                     esp_err_to_name(event->error_handle->esp_tls_last_esp_err),
+                                     event->error_handle->esp_tls_stack_err,
+                                     event->error_handle->esp_transport_sock_errno);
             } else {
                 ESP_LOGE(TAG, "MQTT error: no error_handle (event_id=%d)", (int)id);
             }
@@ -265,6 +275,11 @@ void mqtt_mon_resume_polling(void)
 {
     s_paused = false;
     reset_start_backoff();
+}
+
+bool mqtt_mon_is_paused(void)
+{
+    return s_paused;
 }
 
 /* Releases the client and resets all devices (called on settings save). */

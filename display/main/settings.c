@@ -1,6 +1,8 @@
 /* NVS-backed settings storage: load, save, validate. */
 
 #include "settings.h"
+#include "syslog_client.h"
+#include "ui_common.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -49,10 +51,20 @@ void settings_init(void)
     s_cfg_mutex = xSemaphoreCreateMutex();
     if (!s_cfg_mutex) {
         ESP_LOGE("settings", "Failed to create settings mutex");
+        syslog_client_error("Failed to create settings mutex");
     }
     memset(&s_cfg, 0, sizeof(s_cfg));
     s_cfg.mqtt_port = 1883;
     s_cfg.home_count = HOME_COUNT_DEFAULT;
+    /* Syslog defaults (v1.1.22): enabled when SYSLOG_ENABLED, host/port/tag/
+     * level from ui_common.h; NVS overwrites below. */
+    s_cfg.syslog_enabled = SYSLOG_ENABLED ? true : false;
+    strncpy(s_cfg.syslog_host, SYSLOG_DEFAULT_HOST, sizeof(s_cfg.syslog_host) - 1);
+    s_cfg.syslog_host[sizeof(s_cfg.syslog_host) - 1] = '\0';
+    s_cfg.syslog_port = SYSLOG_DEFAULT_PORT;
+    strncpy(s_cfg.syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(s_cfg.syslog_tag) - 1);
+    s_cfg.syslog_tag[sizeof(s_cfg.syslog_tag) - 1] = '\0';
+    s_cfg.syslog_level = SYSLOG_DEFAULT_LEVEL;
     strncpy(s_cfg.devices[0].name, "Inverter 1", sizeof(s_cfg.devices[0].name) - 1);
     strncpy(s_cfg.devices[0].growatt, "growatt", sizeof(s_cfg.devices[0].growatt) - 1);
     strncpy(s_cfg.devices[0].jk, "jk-bms", sizeof(s_cfg.devices[0].jk) - 1);
@@ -69,6 +81,18 @@ void settings_init(void)
     if (nvs_get_i32(h, "mqtt_port", &port) == ESP_OK && port > 0) s_cfg.mqtt_port = port;
     uint8_t tls = 0;
     if (nvs_get_u8(h, "mqtt_tls", &tls) == ESP_OK) s_cfg.mqtt_tls = tls != 0;
+    /* Syslog (v1.1.22): defaults when SYSLOG_ENABLED is on, forced off
+     * when the compile-time flag is 0. */
+    uint8_t syslog_en = SYSLOG_ENABLED ? 1 : 0;
+    if (nvs_get_u8(h, "syslog_enabled", &syslog_en) == ESP_OK) s_cfg.syslog_enabled = SYSLOG_ENABLED && (syslog_en != 0);
+    load_str(h, "syslog_host", s_cfg.syslog_host, sizeof(s_cfg.syslog_host));
+    if (!s_cfg.syslog_host[0]) strncpy(s_cfg.syslog_host, SYSLOG_DEFAULT_HOST, sizeof(s_cfg.syslog_host) - 1);
+    int32_t syslog_port = SYSLOG_DEFAULT_PORT;
+    if (nvs_get_i32(h, "syslog_port", &syslog_port) == ESP_OK && syslog_port > 0 && syslog_port <= 65535) s_cfg.syslog_port = syslog_port;
+    load_str(h, "syslog_tag", s_cfg.syslog_tag, sizeof(s_cfg.syslog_tag));
+    if (!s_cfg.syslog_tag[0]) strncpy(s_cfg.syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(s_cfg.syslog_tag) - 1);
+    int32_t syslog_level = SYSLOG_DEFAULT_LEVEL;
+    if (nvs_get_i32(h, "syslog_level", &syslog_level) == ESP_OK && syslog_level >= 0 && syslog_level <= 3) s_cfg.syslog_level = syslog_level;
     int32_t home_count = HOME_COUNT_DEFAULT;
     if (nvs_get_i32(h, "home_count", &home_count) == ESP_OK) {
         s_cfg.home_count = (home_count == 1 || home_count == 2 || home_count == 4)
@@ -123,6 +147,11 @@ void settings_save(void)
     nvs_set_i32(h, "mqtt_port", snapshot.mqtt_port);
     nvs_set_u8(h, "mqtt_tls", snapshot.mqtt_tls ? 1 : 0);
     nvs_set_i32(h, "home_count", home_count);
+    nvs_set_u8(h, "syslog_enabled", snapshot.syslog_enabled ? 1 : 0);
+    nvs_set_str(h, "syslog_host", snapshot.syslog_host);
+    nvs_set_i32(h, "syslog_port", snapshot.syslog_port);
+    nvs_set_str(h, "syslog_tag", snapshot.syslog_tag);
+    nvs_set_i32(h, "syslog_level", snapshot.syslog_level);
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
         char key[16];
         snprintf(key, sizeof(key), "d%d_name", i);

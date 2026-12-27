@@ -43,6 +43,14 @@ typedef struct {
     char device_id[32];
     /* Device PIN for state-changing HTTP, MQTT, and TCP commands. Empty until set. */
     char device_pin[32];
+    /* Syslog (RFC 5424 UDP, v1.1.15). Runtime flag + host/port/tag/level,
+     * persisted in NVS "settings"; compile-time gate is SYSLOG_ENABLED
+     * in config.h. Never store credentials in these fields. */
+    bool syslog_enabled;
+    char syslog_host[64];
+    int syslog_port;
+    char syslog_tag[32];
+    int syslog_level;
 } app_state_t;
 
 bool device_pin_is_set(void);

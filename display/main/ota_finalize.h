@@ -1,13 +1,19 @@
-/* Dedicated internal-DRAM task for esp_ota_end() / esp_ota_set_boot_partition().
+/* Dedicated internal-DRAM task for esp_ota_begin(), esp_ota_end() and
+ * esp_ota_set_boot_partition().
  *
- * esp_image_verify() -> esp_mmu_map() -> esp_cache_freeze_caches_disable_interrupts()
+ * With CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y, esp_ota_begin() calls
+ * esp_ota_get_state_partition() / esp_ota_invalidate_inactive_ota_data_slot()
+ * -> esp_mmu_map() -> esp_cache_freeze_caches_disable_interrupts(), which
  * asserts that the current task's stack pointer is in internal DRAM
- * (s_task_stack_is_sane_when_cache_frozen()). The httpd task's stack lives
- * in PSRAM (see ota_http.c), so calling esp_ota_end() from the httpd task
- * crashes the device after a successful upload ("esp_ota_begin OK" then
- * crash). The finalizer task is therefore created early in app_main(),
- * before LVGL / the net task exhaust internal heap, with a 16 KiB
- * internal stack, and performs only the freeze-sensitive calls.
+ * (s_task_stack_is_sane_when_cache_frozen()). esp_image_verify() ->
+ * esp_mmu_map() has the same requirement for esp_ota_end(). The httpd
+ * task's stack lives in PSRAM (see ota_http.c), so calling either from
+ * the httpd task crashes the device (in esp_ota_begin() before any
+ * esp_ota_write, or after a successful upload). The finalizer task is
+ * therefore created early in app_main(), before LVGL / the net task
+ * exhaust internal heap, with a 16 KiB internal stack, and performs
+ * only the freeze-sensitive calls. esp_ota_write() does not freeze
+ * caches and still runs on the httpd task.
  */
 
 #pragma once
@@ -22,6 +28,14 @@ void ota_finalize_start(void);
 
 /* Whether the finalizer task was created successfully. */
 bool ota_finalize_ready(void);
+
+/* Runs esp_ota_begin() from the finalizer task, blocking the caller
+ * until it completes (or a 30 s timeout). Returns ESP_OK and stores the
+ * resulting handle in *out_handle only if esp_ota_begin() succeeds.
+ * On failure, *out_handle is set to 0 and the caller must not call
+ * esp_ota_abort(). MQTT must be paused by the caller before this. */
+esp_err_t ota_finalize_begin_ota(const esp_partition_t *update_partition,
+                                 esp_ota_handle_t *out_handle);
 
 /* Runs esp_ota_end() and esp_ota_set_boot_partition() from the finalizer
  * task, blocking the caller until they complete (or timeout). The handle

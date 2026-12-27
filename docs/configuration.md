@@ -22,7 +22,9 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again (reduced from 30 minutes in v1.1.14). Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.1.14` | UI version shown on the right side of the page footer |
+| `ESPGROWATT_VERSION` | `1.2.0` | UI version shown on the right side of the header menu (all six pages) |
+| `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement (v1.2.0, inverter `main/config.h`). When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
+| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `logs.arctosweblabs.gr` / 5514 / `ESPGrowatt` / 2 (WARN) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. |
 
 ## `sdkconfig.defaults`
 
@@ -40,14 +42,15 @@
 - `main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `growatt_modbus.c`, `growatt_decode.c`, `state.c`, `web_ui.c`,
   `tcp_debug.c`, `jk_bms_ble.c`, `mqtt_client_app.c`, `settings.c`,
-  `wifi_scan.c`, `error_log.c`; embedded web assets `web/app.css` and
+  `wifi_scan.c`, `error_log.c`, `syslog_client.c`; embedded web assets `web/app.css` and
   `web/app.js`; `REQUIRES` `esp_wifi`, `esp_http_server`, `esp_netif`,
   `esp_driver_uart`, `nvs_flash`, `esp_system`, `esp_common`, `freertos`,
   `app_update`, `esp_partition`, `bt`, `mqtt`, `mbedtls`.
 - `display/main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `settings.c`, `wifi_app.c`, `mqtt_mon.c`, `model.c`, `logic.c`,
   `ui.c`, `ui_common.c`, `ui_state.c`, `ui_flow.c`, `ui_home.c`,
-  `ui_device.c`, `ui_setup.c`, `ota_http.c`, `ota_finalize.c`; `REQUIRES`
+  `ui_device.c`, `ui_setup.c`, `ota_http.c`, `ota_finalize.c`,
+  `syslog_client.c`; `REQUIRES`
   `nvs_flash`, `esp_wifi`, `esp_netif`, `esp_event`, `mqtt`, `json`,
   `mbedtls`, `waveshare_rgb_lcd_port`, `esp_lvgl_adapter`, `lvgl`,
   `esp_http_server`, `esp_partition`, `app_update`, `esp_system`.
@@ -305,6 +308,47 @@ every `STA_RECONNECT_GAP_MS=2000 ms`, then a reboot after
 `AP_STA_RETRY_REBOOT_MS=300000 ms` (5 min, reduced from 30 min in v1.1.14).
 This is an inverter-only version bump — `DISPLAY_VERSION` stays `1.1.15`.
 
+## Syslog (v1.2.0, both projects)
+
+`SYSLOG_ENABLED` is compile-time (1, `main/config.h` / `display/main/ui_common.h`;
+display `sdkconfig.defaults` only documents it — there is no Kconfig option).
+When 0, `syslog_client.c` is a no-op and its task is not created. Runtime
+config is persisted in NVS: inverter namespace `settings` keys
+`syslog_enabled` (default true), `syslog_host` (`logs.arctosweblabs.gr`),
+`syslog_port` (5514), `syslog_tag` (`ESPGrowatt` / `ESPGrowattDisplay`),
+`syslog_level` (default WARN=2). The display stores the same keys in
+`lcdmon`.
+
+Delivery: UDP only, RFC 5424 `<10>1 <ISO8601> <MAC-hex hostname> <tag> - - - <msg>`
+(facility 10, version 1). Timestamp is SNTP-synced UTC when available,
+otherwise the `esp_timer` monotonic time mapped onto the epoch.
+A bounded PSRAM queue (32 x 256 B, drop-oldest) is drained by a dedicated
+low-priority task (PSRAM stack 6 KiB) using non-blocking `sendto()`
+(100 ms `SO_SNDTIMEO`). Enqueue never blocks `poll_once()`,
+`mqtt_client_service()`, `watchdog_heartbeat_task`, or the LVGL task.
+The worker gates on Wi-Fi readiness (`mqtt_client_wifi_ready()` on the
+inverter, `wifi_app_connected()` on the display) and pauses on OTA
+(`polling_is_paused()` / `mqtt_mon_is_paused()` / `syslog_client_pause()`).
+Backoff on send/resolve failure: 5 s -> 10 s -> 30 s (capped).
+
+v1.2.0 fixes a boot-loop race in both projects: `syslog_client_init()`
+now sets `s_started = true` before `xTaskCreateWithCaps()` (resetting it
+to `false` if task creation fails), and the task loop no longer exits on
+`!s_started`. Enqueue already checks `s_started`.
+
+Forwarding is WARN/ERROR only: `ESP_LOGW`/`ESP_LOGE` and curated
+`app_state_log()` failure sites (poll chunk failures, write blocked/failed,
+STA retries/AP fallback, watchdog/CRC, NVS, MQTT, OTA, JK-BMS). No
+`ESP_LOGI` chatter, and no Wi-Fi/MQTT passwords, device PINs, or Modbus
+payloads are sent (the client scrubs `password=/passwd=/pin=/token=` values
+and the default password `test1234` as defence in depth).
+
+Inverter HTTP: `POST /syslog_config` (PIN-protected, `?host=&port=&tag=&enabled=&level=`)
+and `GET /syslog_status` (`enabled`, `compile_enabled`, `host`, `port`,
+`tag`, `level`, `sent`, `dropped`, `queued`; `max_uri_handlers` 59).
+Display: a `SETUP_SYSLOG` page in `ui_setup.c` (host/port/tag fields, enable
+toggle, level buttons, Save) plus `GET /syslog_status` (no PIN, LAN only).
+
 ## Build / Flash
 
 ```bash
@@ -316,8 +360,12 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.1.21 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# v1.1.21 fixes a printf-format bug: `refresh_home()` and `parse_metrics()`
+# firmware is v1.2.0 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# v1.2.0 adds syslog (RFC 5424 UDP) with a `SETUP_SYSLOG` settings page and
+# `GET /syslog_status` (see Syslog above), fixes the syslog `s_started`
+# race, and moves `esp_ota_begin()` into the internal-DRAM `ota_finalize`
+# task. v1.1.21 fixes a printf-format bug:
+# `refresh_home()` and `parse_metrics()`
 # passed `(int)lroundf(...)` to `%.0f%%` (which expects a `double`); on
 # Xtensa this printed `0%` always and corrupted the following `metrics_ms`
 # in the 1.1.20 diagnostic logs. The fixes use `%d%%` with the integer

@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mqtt_client_app.h"
+#include "syslog_client.h"
 #include "jk_bms_ble.h"
 #include "settings.h"
 #include "wifi_scan.h"
@@ -49,7 +50,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -116,7 +117,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -141,7 +142,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -170,7 +171,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -195,7 +196,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -291,7 +292,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -316,7 +317,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -392,7 +393,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -417,7 +418,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -583,7 +584,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted">Settings: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -608,7 +609,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav></header>
+</nav><span class="header-version">Version <span class="fw-version">1.2.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -656,7 +657,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <h2>Recent log</h2>
 <div class="log-stream" id="log-stream">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span><span class="footer-version">Version <span class="fw-version">1.1.14</span></span></p></footer>
+<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -2043,6 +2044,70 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* POST /syslog_config?host=&port=&tag=&enabled=&level= (PIN-protected,
+ * like POST /wifi_config / POST /mqtt_config). Updates g_state, persists
+ * via settings_save_syslog(), and refreshes the syslog worker. No reboot. */
+static esp_err_t syslog_config_handler(httpd_req_t *req)
+{
+    if (!require_pin(req)) return ESP_OK;
+    char host[128] = {0}, tag[64] = {0}, port_str[16] = {0}, level_str[16] = {0};
+    bool have_host = httpd_get_query_str(req, "host", host, sizeof(host));
+    if (have_host) url_decode_inplace(host);
+    bool have_port = httpd_get_query_str(req, "port", port_str, sizeof(port_str));
+    bool have_tag = httpd_get_query_str(req, "tag", tag, sizeof(tag));
+    if (have_tag) url_decode_inplace(tag);
+    int enabled = -1;
+    if (httpd_get_query_int(req, "enabled", &enabled)) { }
+    int level = -1;
+    if (httpd_get_query_str(req, "level", level_str, sizeof(level_str))) level = (int)strtol(level_str, NULL, 10);
+    int port = -1;
+    if (have_port) port = (int)strtol(port_str, NULL, 10);
+    if (have_port && (port < 1 || port > 65535)) {
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_send(req, "Invalid syslog port", 19);
+    }
+    app_state_take_lock();
+    if (have_host && host[0]) {
+        strncpy(g_state->syslog_host, host, sizeof(g_state->syslog_host) - 1);
+        g_state->syslog_host[sizeof(g_state->syslog_host) - 1] = '\0';
+    }
+    if (have_port && port >= 0) g_state->syslog_port = port;
+    if (have_tag && tag[0]) {
+        strncpy(g_state->syslog_tag, tag, sizeof(g_state->syslog_tag) - 1);
+        g_state->syslog_tag[sizeof(g_state->syslog_tag) - 1] = '\0';
+    }
+    if (enabled >= 0) g_state->syslog_enabled = (enabled != 0);
+    if (level >= 0 && level <= 3) g_state->syslog_level = level;
+    app_state_give_lock();
+    settings_save_syslog();
+    syslog_client_update_config();
+    app_state_log("Syslog config updated");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, "Syslog configured", 15);
+}
+
+static esp_err_t syslog_status_handler(httpd_req_t *req)
+{
+    syslog_config_t cfg;
+    syslog_client_get_config(&cfg);
+    uint32_t sent = 0, dropped = 0, queued = 0;
+    syslog_client_get_stats(&sent, &dropped, &queued);
+    char host_json[128], tag_json[64];
+    json_escape(host_json, sizeof(host_json), cfg.host);
+    json_escape(tag_json, sizeof(tag_json), cfg.tag);
+    char buf[512];
+    snprintf(buf, sizeof(buf),
+        "{\"enabled\":%s,\"compile_enabled\":%s,\"host\":\"%s\",\"port\":%d,\"tag\":\"%s\",\"level\":%d,"
+        "\"sent\":%lu,\"dropped\":%lu,\"queued\":%lu}",
+        cfg.enabled ? "true" : "false",
+        SYSLOG_ENABLED ? "true" : "false",
+        host_json, cfg.port, tag_json, cfg.level,
+        (uint32_t)sent, (uint32_t)dropped, (uint32_t)queued);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, buf, strlen(buf));
+}
+
 static esp_err_t mqtt_status_handler(httpd_req_t *req)
 {
     char buf[2048];
@@ -2186,10 +2251,12 @@ static esp_err_t ota_handler(httpd_req_t *req)
     /* Stop Modbus polling / UART activity while flash is being written.
      * poll_once() refuses to run when s_polling_enabled is false. */
     polling_pause();
+    syslog_client_pause(true);
     esp_err_t begin_err = esp_ota_begin(update_partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
     if (begin_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s)", (int)begin_err, esp_err_to_name(begin_err));
         polling_resume();
+        syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA begin failed", 15);
     }
@@ -2200,6 +2267,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
     int timeouts = 0;
     if (expected == 0) {
         polling_resume();
+        syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         httpd_resp_set_status(req, "400 Bad Request");
         return httpd_resp_send(req, "OTA needs Content-Length", 24);
@@ -2211,6 +2279,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
                 ESP_LOGE(TAG, "OTA receive timed out after %u/%u bytes", (uint32_t)received, (uint32_t)expected);
                 esp_ota_abort(handle);
                 polling_resume();
+                syslog_client_pause(false);
                 httpd_resp_set_type(req, "text/plain");
                 return httpd_resp_send(req, "OTA receive timed out", 21);
             }
@@ -2220,6 +2289,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
             ESP_LOGE(TAG, "OTA receive ended early at %u/%u bytes", (uint32_t)received, (uint32_t)expected);
             esp_ota_abort(handle);
             polling_resume();
+            syslog_client_pause(false);
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA incomplete", 14);
         }
@@ -2228,6 +2298,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
             ESP_LOGE(TAG, "OTA body longer than Content-Length");
             esp_ota_abort(handle);
             polling_resume();
+            syslog_client_pause(false);
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA length mismatch", 19);
         }
@@ -2237,6 +2308,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
             ESP_LOGE(TAG, "esp_ota_write failed");
             esp_ota_abort(handle);
             polling_resume();
+            syslog_client_pause(false);
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA write failed", 15);
         }
@@ -2248,6 +2320,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
     if (end_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_end failed: %d (%s), received %u", (int)end_err, esp_err_to_name(end_err), (uint32_t)received);
         polling_resume();
+        syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA end failed", 13);
     }
@@ -2256,6 +2329,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
     if (boot_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %d (%s)", (int)boot_err, esp_err_to_name(boot_err));
         polling_resume();
+        syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA set boot failed", 16);
     }
@@ -2372,6 +2446,10 @@ void web_ui_register_handlers(void)
     httpd_uri_t device_id = { .uri = "/device_id", .method = HTTP_POST, .handler = device_id_handler };
     httpd_register_uri_handler(s_server, &device_id);
 
+    httpd_uri_t syslog_config = { .uri = "/syslog_config", .method = HTTP_POST, .handler = syslog_config_handler };
+    httpd_register_uri_handler(s_server, &syslog_config);
+    httpd_uri_t syslog_status = { .uri = "/syslog_status", .method = HTTP_GET, .handler = syslog_status_handler };
+    httpd_register_uri_handler(s_server, &syslog_status);
     httpd_uri_t mqtt_status = { .uri = "/mqtt_status", .method = HTTP_GET, .handler = mqtt_status_handler };
     httpd_register_uri_handler(s_server, &mqtt_status);
 
@@ -2441,7 +2519,7 @@ void web_ui_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
     config.stack_size = 32768;
-    config.max_uri_handlers = 57; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings */
+    config.max_uri_handlers = 59; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings, syslog */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
     config.uri_match_fn = httpd_uri_match_wildcard;

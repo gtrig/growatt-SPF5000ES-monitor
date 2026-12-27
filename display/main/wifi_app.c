@@ -2,6 +2,7 @@
 
 #include "wifi_app.h"
 #include "settings.h"
+#include "syslog_client.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +37,7 @@ static void start_sntp(void)
     esp_err_t err = esp_netif_sntp_init(&config);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "SNTP start failed: %s", esp_err_to_name(err));
+        syslog_client_warn("SNTP start failed: %s", esp_err_to_name(err));
         return;
     }
     s_sntp_started = true;
@@ -145,6 +147,7 @@ void wifi_app_scan_start(void)
         s_scanning = false;
         strncpy(s_error, "Wi-Fi scan failed", sizeof(s_error) - 1);
         ESP_LOGW(TAG, "scan start failed: %s", esp_err_to_name(err));
+        syslog_client_warn("Wi-Fi scan start failed: %s", esp_err_to_name(err));
     } else {
         ESP_LOGI(TAG, "scan started");
     }

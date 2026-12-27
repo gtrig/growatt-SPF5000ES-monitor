@@ -17,6 +17,7 @@
 #include "tcp_debug.h"
 #include "jk_bms_ble.h"
 #include "mqtt_client_app.h"
+#include "syslog_client.h"
 #include "wifi_scan.h"
 #include "error_log.h"
 #include "nimble/nimble_port.h"
@@ -51,6 +52,7 @@ static void watchdog_heartbeat_task(void *arg)
     if (add_err != ESP_OK) {
         ESP_LOGE(TAG, "watchdog_heartbeat: esp_task_wdt_add failed: %s",
                  esp_err_to_name(add_err));
+        syslog_client_error("watchdog_heartbeat: esp_task_wdt_add failed: %s", esp_err_to_name(add_err));
         return;
     }
     ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
@@ -80,6 +82,7 @@ static void watchdog_init(void)
     }
     if (init_err != ESP_OK) {
         ESP_LOGE(TAG, "watchdog_init failed: %s", esp_err_to_name(init_err));
+        syslog_client_error("watchdog_init failed: %s", esp_err_to_name(init_err));
         return;
     }
     ESP_LOGI(TAG, "task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
@@ -89,6 +92,7 @@ static void watchdog_init(void)
                                  WATCHDOG_HEARTBEAT_PRIORITY, NULL);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "watchdog_heartbeat creation failed: %d", (int)ret);
+        syslog_client_error("watchdog_heartbeat creation failed: %d", (int)ret);
     }
 }
 
@@ -183,10 +187,12 @@ static void wifi_monitor_task(void *arg)
                     s_sta_reconnects++;
                     s_sta_reconnect_at_ms = now_ms + STA_RECONNECT_GAP_MS;
                     ESP_LOGW(TAG, "STA join failed, retry %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
+                    syslog_client_warn("STA join failed, retry %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
                     app_state_log("Wi-Fi join failed, retrying (%d/%d)", s_sta_reconnects, STA_RECONNECT_MAX);
                     esp_wifi_connect();
                 } else {
                     ESP_LOGW(TAG, "STA join failed, switching to AP");
+                    syslog_client_warn("STA join failed, switching to AP");
                     wifi_fallback_to_ap();
                 }
             } else if (s_wifi_sta_attempted && s_wifi_sta_got_ip && !s_wifi_fallback_done) {
@@ -197,10 +203,12 @@ static void wifi_monitor_task(void *arg)
                     s_sta_reconnects++;
                     s_sta_reconnect_at_ms = now_ms + STA_RECONNECT_GAP_MS;
                     ESP_LOGW(TAG, "STA dropped, reconnect %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
+                    syslog_client_warn("STA dropped, reconnect %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
                     app_state_log("Wi-Fi dropped, reconnecting (%d/%d)", s_sta_reconnects, STA_RECONNECT_MAX);
                     esp_wifi_connect();
                 } else {
                     ESP_LOGW(TAG, "STA reconnect failed, switching to AP");
+                    syslog_client_warn("STA reconnect failed, switching to AP");
                     s_wifi_sta_got_ip = false;
                     wifi_fallback_to_ap();
                 }
@@ -292,6 +300,8 @@ static void poll_chunk_failed(bool input_chunk, const char *label)
     error_text[sizeof(error_text) - 1] = '\0';
     app_state_give_lock();
     app_state_log("%s failed: %s", label, error_text);
+    /* Syslog (v1.1.15): forward poll failures (WARN-level, no payload). */
+    syslog_client_warn("%s failed: %s", label, error_text);
 }
 
 void poll_once(void)
@@ -631,6 +641,7 @@ void app_main(void)
     uint16_t crc = modbus_crc16(test_req, sizeof(test_req));
     if (crc != 0x0A84) {
         ESP_LOGE(TAG, "CRC self-test FAILED: got 0x%04x, expected 0x0A84", crc);
+        syslog_client_error("CRC self-test failed: 0x%04x", crc);
         app_state_log("CRC self-test failed: 0x%04x", crc);
     } else {
         ESP_LOGI(TAG, "CRC self-test OK: 0x%04x", crc);
@@ -638,6 +649,10 @@ void app_main(void)
 
     init_uart();
     init_wifi();
+    /* Syslog (v1.1.15): start after app_state_init()/settings_load() and
+     * init_wifi() so the worker can gate on mqtt_client_wifi_ready() and
+     * polling_is_paused(). SYSLOG_ENABLED=0 makes this a no-op. */
+    syslog_client_init();
     wifi_scan_init();
     xTaskCreate(wifi_monitor_task, "wifi_monitor", 2048, NULL, 8, NULL);
     web_ui_init();

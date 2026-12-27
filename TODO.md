@@ -5,7 +5,20 @@ and committed (see `AGENTS.md` commit policy). Delegate each item to the
 appropriate expert subagent (UI/UX, ESP-IDF/firmware, MQTT/networking,
 documentation, distribution) before implementing.
 
-Last updated: 2026-12-26 (P0/P1 done — v1.1.14 inverter and v1.1.16 display committed, deployed and verified; branches pushed, tags created, not yet merged into `main`).
+Last updated: 2026-12-27 (display OTA broken — see below; display switched to USB `ttyACM0` flashing only, inverter `.231` remains OTA; `.232` held).
+
+## Display OTA broken — investigate and fix later
+
+- [ ] Investigate and fix display OTA (HTTP `POST /ota` on `192.168.8.230`). Do
+      not use display OTA until fixed — use USB flashing via `ttyACM0` only
+      (`cd display && idf.py build && idf.py -p /dev/ttyACM0 flash`). The
+      inverter OTA path (`.231`/`.232`) is unaffected and remains OTA-only.
+      Do not flash the root inverter build to `ttyACM0` and do not OTA the
+      display from a different project. Investigate: `esp_ota_begin()` /
+      `esp_ota_write()` in the httpd task, `ota_finalize.c` internal-DRAM
+      task, `mqtt_mon_pause_polling()` / `polling_pause()` behaviour, and
+      `GET /version` / `GET /syslog_status` after an OTA attempt. Log any
+      new failure in `display/README.md` and `docs/ota.md` when fixed.
 
 ## Pending verification / investigation
 

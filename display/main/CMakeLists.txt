@@ -16,6 +16,7 @@ idf_component_register(
         "ui_setup.c"
         "ota_http.c"
         "ota_finalize.c"
+        "syslog_client.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash

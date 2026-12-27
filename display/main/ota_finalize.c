@@ -1,10 +1,11 @@
-/* Finalizer task for OTA verification / boot-partition switch.
+/* Finalizer task for OTA begin, verification / boot-partition switch.
  *
- * See ota_finalize.h: esp_ota_end() / esp_ota_set_boot_partition() freeze
- * the external-memory cache and assert a DRAM stack pointer, so they must
- * not run on the PSRAM-backed httpd task. This task uses a plain internal
- * stack (xTaskCreatePinnedToCore, no MALLOC_CAP_SPIRAM) and waits idle
- * until an OTA upload hands it a handle.
+ * See ota_finalize.h: esp_ota_begin(), esp_ota_end() /
+ * esp_ota_set_boot_partition() freeze the external-memory cache and assert
+ * a DRAM stack pointer, so they must not run on the PSRAM-backed httpd
+ * task. This task uses a plain internal stack (xTaskCreatePinnedToCore,
+ * no MALLOC_CAP_SPIRAM) and waits idle until an OTA upload hands it a
+ * request (begin or finalize).
  */
 
 #include "ota_finalize.h"
@@ -28,12 +29,54 @@ static volatile bool s_ready;
 static volatile esp_err_t s_result;
 static volatile esp_ota_handle_t s_pending_handle;
 static const esp_partition_t *s_pending_partition;
+/* Request kind for the shared request/done semaphores: 0 = esp_ota_begin,
+ * 1 = esp_ota_end / esp_ota_set_boot_partition. -1 = no request pending. */
+static volatile int s_request_kind = -1;
+static volatile esp_ota_handle_t s_begin_handle;
+static volatile esp_err_t s_begin_result;
+static const esp_partition_t *s_pending_begin_partition;
 
 static void ota_finalize_task(void *arg)
 {
     (void)arg;
     while (true) {
         if (xSemaphoreTake(s_request_sem, portMAX_DELAY) != pdPASS) {
+            continue;
+        }
+        int kind = s_request_kind;
+        s_request_kind = -1;
+        if (kind == 0) {
+            const esp_partition_t *begin_partition = s_pending_begin_partition;
+            s_pending_begin_partition = NULL;
+            s_begin_handle = 0;
+            s_begin_result = ESP_OK;
+            if (!begin_partition) {
+                s_begin_result = ESP_ERR_INVALID_ARG;
+                ESP_LOGE(TAG, "begin: no pending partition");
+            } else {
+                esp_err_t begin_err = esp_ota_begin(begin_partition,
+                                                    OTA_WITH_SEQUENTIAL_WRITES,
+                                                    &s_begin_handle);
+                if (begin_err != ESP_OK) {
+                    ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s)",
+                             (int)begin_err, esp_err_to_name(begin_err));
+                    s_begin_handle = 0;
+                    s_begin_result = begin_err;
+                } else {
+                    ESP_LOGI(TAG, "esp_ota_begin OK, handle=%d", (int)s_begin_handle);
+                }
+            }
+            if (xSemaphoreGive(s_done_sem) != pdPASS) {
+                ESP_LOGE(TAG, "begin: xSemaphoreGive(s_done_sem) failed");
+            }
+            continue;
+        }
+        if (kind != 1) {
+            ESP_LOGE(TAG, "finalize: unknown request kind %d", kind);
+            s_result = ESP_ERR_INVALID_ARG;
+            if (xSemaphoreGive(s_done_sem) != pdPASS) {
+                ESP_LOGE(TAG, "finalize: xSemaphoreGive(s_done_sem) failed");
+            }
             continue;
         }
         esp_ota_handle_t handle = s_pending_handle;
@@ -110,6 +153,7 @@ esp_err_t ota_finalize_begin(esp_ota_handle_t handle,
     s_pending_handle = handle;
     s_pending_partition = update_partition;
     s_result = ESP_ERR_INVALID_STATE;
+    s_request_kind = 1;
     if (xSemaphoreGive(s_request_sem) != pdPASS) {
         /* Task was not woken: clear pending state and abort the handle so
          * no ambiguous pending state is left behind. */
@@ -133,4 +177,32 @@ esp_err_t ota_finalize_begin(esp_ota_handle_t handle,
         return ESP_ERR_TIMEOUT;
     }
     return s_result;
+}
+
+esp_err_t ota_finalize_begin_ota(const esp_partition_t *update_partition,
+                                 esp_ota_handle_t *out_handle)
+{
+    if (!s_ready || !s_finalizer || !update_partition || !out_handle) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_pending_begin_partition = update_partition;
+    s_begin_handle = 0;
+    s_begin_result = ESP_ERR_INVALID_STATE;
+    s_request_kind = 0;
+    if (xSemaphoreGive(s_request_sem) != pdPASS) {
+        ESP_LOGE(TAG, "ota_finalize_begin_ota: xSemaphoreGive(s_request_sem) failed");
+        s_pending_begin_partition = NULL;
+        s_request_kind = -1;
+        *out_handle = 0;
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(s_done_sem, pdMS_TO_TICKS(FINALIZE_TIMEOUT_MS)) != pdPASS) {
+        ESP_LOGE(TAG, "ota_finalize_begin_ota timed out waiting for finalizer");
+        s_pending_begin_partition = NULL;
+        s_request_kind = -1;
+        *out_handle = 0;
+        return ESP_ERR_TIMEOUT;
+    }
+    *out_handle = s_begin_handle;
+    return s_begin_result;
 }

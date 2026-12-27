@@ -176,9 +176,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `main/web_ui.c`), and `httpd_start()` / URI-registration `esp_err_t`s
   are logged, as are MQTT `ERROR`/`DISCONNECTED`/init/start failures in
   `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.21`
+- The home header shows the display version as `ESPGrowatt v1.2.0`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.21 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.2.0 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 - LVGL memory pool: `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the implicit
   default, not set in `display/sdkconfig.defaults`. Screens are rebuilt
@@ -244,7 +244,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   the side the finger swiped away from (+160 px for next, -160 px for
   previous). The animation is non-blocking and does not alter the
   `swipe_suppress_click` lifecycle.
-- **View 1 (single-device home, `home_fill_card`/`refresh_home`, 1.1.21):**
+- **View 1 (single-device home, `home_fill_card`/`refresh_home`, 1.2.0):**
   current row SOLAR / CONSUMPTION / GRID (W, captions Montserrat 14,
   values Montserrat 28); today row SOLAR TODAY / CONSUMPTION TODAY /
   GRID TODAY (kWh, `Eac_chrToday_H + Eac_dischrToday_H` — total grid
@@ -325,10 +325,32 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Versioning
 
 - The user-visible inverter version is `ESPGROWATT_VERSION` in `main/config.h`
-  (currently `1.1.14`). It is also stamped into all six page footers in
+  (currently `1.2.0`, unified with the display). It is stamped in all six
+  page headers in `main/web_ui.c` (right side of the header menu, via
+  `.header-version` in `main/web/app.css`). It is also stamped into
   `main/web_ui.c` and returned as `ui` by `GET /version`; `main/web/app.js`
   overwrites `.fw-version` from `/version` at runtime. Bump it (and
   `docs/configuration.md` / `docs/web-ui.md`) whenever firmware or UI changes.
+- **Syslog (v1.2.0 both):** UDP-only RFC 5424
+  syslog to `logs.arctosweblabs.gr:5514` (no TLS, no VPN client — the
+  network already provides access). Compile-time `SYSLOG_ENABLED=1` in
+  `main/config.h` / `display/main/ui_common.h`, runtime NVS `syslog_*`
+  settings (default host `logs.arctosweblabs.gr`, port 5514, tag
+  `ESPGrowatt` / `ESPGrowattDisplay`, level WARN). Bounded PSRAM queue
+  (32 × 256 B, drop-oldest), non-blocking `sendto()` from a dedicated
+  low-priority task, gated on Wi-Fi STA/AP ready and paused on OTA.
+  Only `ESP_LOGW`/`ESP_LOGE` and curated `app_state_log()` failures are
+  forwarded; no `ESP_LOGI` chatter, and passwords/PINs are scrubbed.
+  Inverter: `POST /syslog_config` (PIN-protected) + `GET /syslog_status`;
+  display: `SETUP_SYSLOG` settings page + `GET /syslog_status` (LAN only).
+- **Versioning rule (v1.2.0):** `ESPGROWATT_VERSION` and `DISPLAY_VERSION`
+  are a single version, bumped together. The minor version is capped at
+  9: `1.9` bumps to `2.0`, never `1.10`. **OTA fix (v1.2.0):** `esp_ota_begin()`
+  now runs from the internal-DRAM `ota_finalize` task via
+  `ota_finalize_begin_ota()` (not the PSRAM httpd task), as `esp_ota_end()` /
+  `esp_ota_set_boot_partition()` already did, so cache freezing does not assert
+  a PSRAM stack pointer; rollback stays enabled. The syslog `s_started`
+  race (set after `xTaskCreateWithCaps`) is fixed in both `syslog_client.c`.
   MQTT is deferred until Wi-Fi STA is connected (IP event) or AP fallback:
   `app_main()` no longer calls init/start; it marks a start pending and
   `mqtt_client_service()` (polling task) starts it only when
@@ -443,7 +465,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `main/growatt_modbus.c` also return `MB_ERR_INVALID_PARAMS` when
   `ENABLE_WRITE_TEST` is 0, so writes are blocked unless `ENABLE_WRITE_TEST=1`.
   The display version is `DISPLAY_VERSION` in `display/main/ui_common.h`
-  (currently `1.1.15`); bump it on every display firmware change and
+  (currently `1.2.0`, unified with the inverter); bump it on every display firmware change and
   reflect it in `display/README.md`, `docs/ota.md`, `docs/README.md`, and
   `docs/configuration.md`.
 - `git describe` (`<sha>-dirty` if uncommitted) is the `version` field in

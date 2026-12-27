@@ -36,9 +36,10 @@ fits in a 3 MB OTA partition. `GET /version` and `POST /ota` are served
 by `display/main/ota_http.c`, mirroring `web_ui.c`. The display has no
 global device PIN, so display OTA is unauthenticated (LAN only) and
 `POST /ota` stops MQTT polling (`mqtt_mon_pause_polling()`) before
-`esp_ota_begin()`, then `esp_ota_end()` / `esp_ota_set_boot_partition()`
-(run from the internal-DRAM `ota_finalize` task, not the PSRAM-backed
-httpd task) and reboots. After startup,
+`ota_finalize_begin_ota()` (which runs `esp_ota_begin()` from the
+internal-DRAM `ota_finalize` task), then `esp_ota_end()` /
+`esp_ota_set_boot_partition()` (also run from `ota_finalize`, not the
+PSRAM-backed httpd task) and reboots. After startup,
 `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image, and
 the boot log reports the running partition. Display bootloader rollback
 is now enabled (v1.1.11): `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` is
@@ -46,19 +47,23 @@ set in `display/sdkconfig.defaults` (matching the root project), so a
 failed boot rolls back to the previous slot. It was not enabled before
 v1.1.11 — do not claim rollback was previously enabled for the display.
 
-`esp_ota_end()` / `esp_ota_set_boot_partition()` run from the
-internal-DRAM `ota_finalize.c` task (16 KiB internal stack, created
-early in `app_main()` before LVGL/net_task), not from the PSRAM-backed
-httpd task, because `esp_image_verify()` -> `esp_mmu_map()` ->
+`esp_ota_begin()`, `esp_ota_end()` / `esp_ota_set_boot_partition()` run
+from the internal-DRAM `ota_finalize.c` task (16 KiB internal stack,
+created early in `app_main()` before LVGL/net_task), not from the
+PSRAM-backed httpd task, because with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
+`esp_ota_begin()` -> `esp_ota_get_state_partition()` /
+`esp_ota_invalidate_inactive_ota_data_slot()` -> `esp_mmu_map()` ->
 `esp_cache_freeze_caches_disable_interrupts()` asserts a DRAM stack
-pointer and the PSRAM httpd stack fails it. `mqtt_mon_pause_polling()`
-clears `s_started`/`s_connected` and destroys the client, so no MQTT
-activity occurs during finalize. `esp_ota_begin()`/`esp_ota_write()`
-still run in the httpd task. If `ota_finalize_begin()` times out
-waiting (30 s) for the finalizer, it clears `s_pending_handle`/
-`s_pending_partition` and aborts the handle via `esp_ota_abort()`;
-`ota_finalize_task()` checks the `xSemaphoreGive()` return and logs
-failure.
+pointer (as does `esp_image_verify()` for `esp_ota_end()`). `ota_http.c`
+calls `ota_finalize_begin_ota()` (blocking, 30 s timeout) before the
+upload loop; `mqtt_mon_pause_polling()` clears `s_started`/`s_connected`
+and destroys the client, so no MQTT activity occurs during
+begin/finalize. `esp_ota_write()` still runs in the httpd task. If
+`ota_finalize_begin()` times out waiting (30 s) for the finalizer, it
+clears `s_pending_handle`/`s_pending_partition` and aborts the handle via
+`esp_ota_abort()`; `ota_finalize_begin_ota()` on timeout clears
+`s_pending_begin_partition` and returns `ESP_ERR_TIMEOUT`; `ota_finalize_task()`
+checks the `xSemaphoreGive()` return and logs failure.
 
 The httpd task stack is 32768 bytes and allocated in PSRAM
 (`MALLOC_CAP_SPIRAM`, matching `main/web_ui.c`), since free internal heap
@@ -78,8 +83,8 @@ every 500 ms. The upstream `WithCaps` patch is stored at
 
 `POST /ota` shows a centred, non-dismissible OTA popup while the upload
 is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
-no LVGL access from the httpd task) before `esp_ota_begin()`, after
-`mqtt_mon_pause_polling()`. The 400 ms LVGL tick in `ui.c` renders a
+no LVGL access from the httpd task) before `ota_finalize_begin_ota()`,
+after `mqtt_mon_pause_polling()`. The 400 ms LVGL tick in `ui.c` renders a
 full-screen dim overlay with a centred panel. The panel is centred with
 flex alignment `LV_FLEX_ALIGN_CENTER` (main/cross/place). The warning
 is a separate red (`COL_BAD`) `DO NOT TURN OFF` label on its own line,

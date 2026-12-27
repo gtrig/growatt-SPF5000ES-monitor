@@ -5,6 +5,7 @@
 #include "ota_finalize.h"
 #include "ota_http.h"
 #include "settings.h"
+#include "syslog_client.h"
 #include "ui.h"
 #include "waveshare_rgb_lcd_port.h"
 #include "wifi_app.h"
@@ -45,6 +46,7 @@ static void watchdog_heartbeat_task(void *arg)
     if (add_err != ESP_OK) {
         ESP_LOGE(TAG, "watchdog_heartbeat: esp_task_wdt_add failed: %s",
                  esp_err_to_name(add_err));
+        syslog_client_error("watchdog_heartbeat: esp_task_wdt_add failed: %s", esp_err_to_name(add_err));
         return;
     }
     ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
@@ -74,6 +76,7 @@ static void watchdog_init(void)
     }
     if (init_err != ESP_OK) {
         ESP_LOGE(TAG, "watchdog_init failed: %s", esp_err_to_name(init_err));
+        syslog_client_error("watchdog_init failed: %s", esp_err_to_name(init_err));
         return;
     }
     ESP_LOGI(TAG, "task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
@@ -83,6 +86,7 @@ static void watchdog_init(void)
                                  WATCHDOG_HEARTBEAT_PRIORITY, NULL);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "watchdog_heartbeat creation failed: %d", (int)ret);
+        syslog_client_error("watchdog_heartbeat creation failed: %d", (int)ret);
     }
 }
 
@@ -167,6 +171,10 @@ void app_main(void)
     }
 
     wifi_app_start();
+    /* Syslog (v1.1.22): start after settings_init() and wifi_app_start()
+     * so the worker can gate on wifi_app_connected() and defer while
+     * mqtt_mon_is_paused() (OTA). SYSLOG_ENABLED=0 makes this a no-op. */
+    syslog_client_init();
     ota_http_start();
     /* net_task stack must also live in PSRAM: free internal heap at boot
      * is only ~15 KiB, below a 16 KiB internal task stack. */
