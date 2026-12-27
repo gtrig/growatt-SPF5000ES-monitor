@@ -76,9 +76,28 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.1.15`
+- Display firmware: `DISPLAY_VERSION` `1.1.21`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
+  v1.1.17 (view 1 only) redoes the single-device home rows: current
+  SOLAR/CONSUMPTION/GRID (W), today SOLAR/CONSUMPTION/GRID TODAY (kWh),
+  and BATTERY (SOC icon + power)/SELF-SUFFICIENCY/LOAD% (coloured
+  blue/green/red by `LoadPercent`). v1.1.20 (diagnostic logging only) logs
+  `LoadPercent` / `Epv1_today_H` / `Eop_dischrToday_H` and computed
+  self-sufficiency with `metrics_ms` in `parse_metrics()`, and logs
+  `metrics_fresh`, snapshot `load_pct` / `today_kwh` / `load_today_kwh` and
+  computed `ss` in `refresh_home()` before setting SELF-SUFFICIENCY / LOAD%.
+  v1.1.21 fixes a printf-format bug in those 1.1.20 logs and home-card
+  values: `parse_metrics()` and `refresh_home()` passed `(int)lroundf(...)`
+  to `%.0f%%` (which expects a `double`), printing `0%` always on Xtensa
+  and corrupting the following `metrics_ms` value. They now use `%d%%`
+  with the integer argument.
+  v1.1.19 makes GRID TODAY total grid
+  import (`Eac_chrToday_H` + `Eac_dischrToday_H`) and shows `-` instead of
+  frozen values when metrics are older than `METRICS_STALE_MS` (60 s).
+  v1.1.18 removes the AVG CELL / CELL
+  DIFF / MIN-MAX health strip from view 1 only (views 2/3 keep the
+  shared `home_health_row()` and its refresh), keeping `info`/`more`.
   v1.1.15 (P1-4) adds compact view-3 extra/flow/health rows, Overview SOC
   retention on stale, 44 px cell tiles hidden beyond `cell_count`, and a
   no-op Welcome back. v1.1.14 (P1-2) locks `s_cfg` with a settings mutex:
@@ -124,11 +143,14 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `home_page_step()` applies `delta` modulo `pages` via `home_next_page()`
   in `logic.c`, wrapping last -> first and first -> last, while preserving
   the swipe animation direction, `swipe_suppress_click`, and the
-  "n / pages" indicator. View 1 has no GRID / INVERTER / ENERGY TOTAL
-  detail row and no flow-story / bottom-status lines; metrics are 108 px
-  with extra/health values Montserrat 28 and MIN/MAX Montserrat 20,
-  captions Montserrat 14, while info/more stay fixed at 20 px. Views 2/3
-  keep their flow/note rows and Montserrat 12/14 metrics captions/subs.
+  "n / pages" indicator. View 1 (v1.1.19) has no GRID / INVERTER / ENERGY TOTAL
+  detail row, no flow-story / bottom-status lines, and no AVG CELL /
+  CELL DIFF / MIN-MAX health strip; its three rows
+  (current W, today kWh, battery/self-sufficiency/LOAD%) are 108 px
+  (current and battery) / flex-grow (today) with values Montserrat 28
+  and captions Montserrat 14, while info/more
+  stay fixed at 20 px. Views 2/3 keep their flow/note rows, their
+  health row, and Montserrat 12/14 metrics captions/subs.
   Post-setup Settings open the `SETUP_MAIN` landing page, which shows the
   home display count and the assigned STA IP (`wifi_app_ip()`) as
   `Wi-Fi: <SSID> - <IP>` (plain ASCII hyphen; the em dash U+2014 is not

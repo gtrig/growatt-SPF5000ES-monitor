@@ -15,9 +15,9 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.1.15`
+The home header shows the display firmware version as `ESPGrowatt v1.1.21`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.1.15 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.1.21 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`.
 
 ## What it does
@@ -72,21 +72,41 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
 * Overview uses the same solar / grid / inverter / load / battery power-flow
   map as the web dashboard. The battery node, home battery power, and the
   Battery tab use green for charging and red for discharging.
-* View 1 shows SOLAR TODAY / LOAD TODAY / BATTERY, the AVG CELL / CELL DIFF
-  / MIN-MAX health strip, plus `info` (inverter temperature) and `more`
-  (output/charge/BMS age) as single-line CLIP rows. View 1 has no
-  GRID / INVERTER / ENERGY TOTAL detail row and no flow-story / bottom
-  status lines; view 2 keeps its flow/note rows. View 3 (P1-4) is the
+* View 1 (v1.1.19) shows three rows: Row 1 (current
+  W, 108 px) SOLAR / CONSUMPTION / GRID (`pv_w` / `load_w` / `ac_in`);
+  Row 2 (today kWh, flex-grow) SOLAR TODAY / CONSUMPTION TODAY / GRID TODAY
+  (`today_kwh` / `load_today_kwh` / `grid_today_kwh`, displayed as
+  `%.1f kWh`; `grid_today_kwh` is total grid import today:
+  `Eac_chrToday_H` (registers 56-57) + `Eac_dischrToday_H`
+  (registers 64-65), per V0.26 counters 56-59 + 64-67 — not
+  `Eac_dischrToday_H` alone (pass-through only) and not
+  `Eop_dischrToday_H` (total output)); Row 3 (108 px) BATTERY
+  (SOC icon + power, moved from Row 1 / the old extra row, reusing the
+  `batt_icon`/`batt_fill`/`batt_nub` logic extracted from `home_metrics()`)
+  / SELF-SUFFICIENCY (`today_kwh / load_today_kwh * 100`, capped 0–100, `%`,
+  `-` if `load_today_kwh == 0` or the snapshot is stale) / LOAD% (`LoadPercent`,
+  `%d%%`, blue `COL_GRID` `< 20%`, green `COL_OK` `20–80%`, red `COL_BAD`
+  `> 80%`, `-`/`COL_MUTED` when the snapshot is stale). `refresh_home()`
+  guards current/today/LOAD% rows with a freshness check (`metrics_valid`
+  and `now - metrics_ms <= METRICS_STALE_MS`, 60 s) instead of bare
+  `metrics_valid`, so a stale snapshot shows `-` instead of a frozen old
+  LOAD% / kWh; SOC retains its last good value greyed on stale. v1.1.18 removes the
+  AVG CELL / CELL DIFF / MIN-MAX health strip from View 1 only (`home_fill_card`
+  view 1 no longer creates it, and `refresh_home` guards `avg_cell`/`delta`/
+  `minmax` with `!single_view`); views 2/3 keep the shared `home_health_row()`
+  and its refresh. `info` (inverter temperature) / `more`
+  (output/charge/BMS age) as single-line CLIP rows are unchanged, and View 1
+  still has no GRID / INVERTER / ENERGY TOTAL detail row and no flow-story /
+  bottom status lines; view 2 keeps its flow/note rows. View 3 (P1-4) is the
   compact 204 px grid: it reuses view 2's extra/flow/health rows in 36 px
   form with Montserrat 14 values, a 24 px title and 48 px metrics, and
   drops the info/more/note tail (the 204 px row cannot fit view 2's 52/56 px
-  rows). Metrics are 108 px (120x38 battery icon, captions Montserrat 14,
-  subs Montserrat 16, values Montserrat 28, SOC text Montserrat 16);
-  extra/health values are Montserrat 28, MIN/MAX Montserrat 20, captions
-  Montserrat 14, with 6 px `pad_row` and flex-grow absorbing the remaining
-  space. `info`/`more` (Montserrat 16) stay fixed at 20 px and the card's
-  12 px bottom padding remains the internal bottom margin. Views 2/3 keep
-  Montserrat 12/14 metrics captions/subs.
+  rows). Rows 1 and 3 are 108 px (120x38 battery icon, SOC text Montserrat 16),
+  Row 2 flex-grows; values are Montserrat 28, captions
+  Montserrat 14, with 6 px `pad_row`. `info`/`more`
+  (Montserrat 16) stay fixed at 20 px and the card's 12 px bottom padding
+  remains the internal bottom margin. Views 2/3 keep their SOLAR/LOAD/BATTERY
+  metrics (with subs) and Montserrat 12/14 metrics captions/subs.
 * `POST /ota` shows a centred, non-dismissible OTA popup while the upload
   is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
   no LVGL access from the httpd task) before `esp_ota_begin()`, after
@@ -202,7 +222,32 @@ change, mirroring the inverter's `ESPGROWATT_VERSION`.
   metrics, no info/more/note tail); `update_flow()` retains the last good
   SOC on stale instead of clearing the arc to 0; Battery cell tiles are
   44 px and hide tiles beyond `cell_count`; and `go_back()` on Welcome is
-  a no-op (preserving `first_boot`). Do not flash the root inverter build to
+  a no-op (preserving `first_boot`). In v1.1.17, view 1 is redesigned
+  (see the View 1 bullet above): the SOC icon is extracted into a shared
+  helper and the view-1 rows become SOLAR/CONSUMPTION/GRID (W),
+  SOLAR/CONSUMPTION/GRID TODAY (kWh), and BATTERY/SELF-SUFFICIENCY/LOAD%.
+  In v1.1.18, view 1 drops its AVG CELL / CELL DIFF / MIN-MAX health
+  strip only (see the View 1 bullet above); views 2/3 keep `home_health_row()`.
+  In v1.1.19, `grid_today_kwh` sums `Eac_chrToday_H` + `Eac_dischrToday_H`
+  for total grid import today, and `refresh_home()` shows `-` instead of
+  frozen values when metrics are older than `METRICS_STALE_MS` (60 s).
+  In v1.1.20 (diagnostic logging only, no behaviour/layout change), 
+  `parse_metrics()` logs `LoadPercent` / `Epv1_today_H` / `Eop_dischrToday_H`
+  and the computed self-sufficiency percentage with `metrics_ms` on every
+  parse, and `refresh_home()` logs `metrics_fresh`, the snapshot
+  `load_pct` / `today_kwh` / `load_today_kwh` and computed `ss` before
+  setting the SELF-SUFFICIENCY and LOAD% labels, to trace stale/wrong
+  home-card values (e.g. 7%/7% vs the 3% implied by 0.1/2.9 kWh) to the
+  snapshot rather than a widget mix-up. In v1.1.21, fix a printf-format
+  bug that made those 1.1.20 diagnostic logs (and the home-card values)
+  misleading: `refresh_home()` and `parse_metrics()` passed `(int)lroundf(...)`
+  to `%.0f%%`, which expects a `double`; on Xtensa the integer and float
+  arguments live in different registers, so `vsnprintf()`/ESP_LOGI read
+  zero/garbage and printed `0%` always, and the mismatched argument
+  corrupted the following `metrics_ms` value. The fixes use `%d%%` with
+  the integer argument, so SELF-SUFFICIENCY and LOAD% now display the
+  rounded percentage and `metrics_ms` prints correctly.
+  Do not flash the root inverter build to
   `ttyACM0`.
 
 ## LVGL memory pool

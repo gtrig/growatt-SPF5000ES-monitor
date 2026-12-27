@@ -16,9 +16,12 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad);
 /* Adds a title row (device name + status badge) to a card. height is the
  * title container height (32 for views 1/2, 24 for the compact view 3 grid). */
 void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font, int height);
-/* Adds SOLAR/LOAD/BATTERY metrics, including the SOC battery icon with fill and nub.
+/* Adds SOLAR/LOAD/BATTERY metrics (views 2/3 only; view 1 builds its own
+ * SOLAR/CONSUMPTION/GRID, TODAY, and BATTERY/SELF-SUFFICIENCY/LOAD% rows),
+ * including the SOC battery icon with fill and nub.
  * caption_font/sub_font let view 1 use larger caption/sub fonts (v1.1.5) while
- * views 2/3 keep Montserrat 12/14. */
+ * views 2/3 keep Montserrat 12/14. The battery icon creation is factored
+ * into a helper reused by home_metrics() and view 1's BATTERY row. */
 void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height,
                   const lv_font_t *caption_font, const lv_font_t *sub_font);
 /* Fills a home card for the 1/2/4-device layout (view 1/2/3). View 3 is

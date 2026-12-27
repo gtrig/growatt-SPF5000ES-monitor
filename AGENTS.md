@@ -176,9 +176,9 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `main/web_ui.c`), and `httpd_start()` / URI-registration `esp_err_t`s
   are logged, as are MQTT `ERROR`/`DISCONNECTED`/init/start failures in
   `mqtt_mon.c`.
-- The home header shows the display version as `ESPGrowatt v1.1.15`
+- The home header shows the display version as `ESPGrowatt v1.1.21`
   (`DISPLAY_VERSION` in `display/main/ui_common.h`); the boot log prints
-  `LCD monitor v1.1.15 ready`. Bump `DISPLAY_VERSION` on every display
+  `LCD monitor v1.1.21 ready`. Bump `DISPLAY_VERSION` on every display
   firmware change, mirroring the inverter's `ESPGROWATT_VERSION`.
 - LVGL memory pool: `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the implicit
   default, not set in `display/sdkconfig.defaults`. Screens are rebuilt
@@ -244,17 +244,37 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   the side the finger swiped away from (+160 px for next, -160 px for
   previous). The animation is non-blocking and does not alter the
   `swipe_suppress_click` lifecycle.
-- **View 1 (single-device home, `home_fill_card`/`refresh_home`):** SOLAR/
-  LOAD/BATTERY metrics (108 px, captions Montserrat 14, subs Montserrat
-  16, values Montserrat 28, SOC text Montserrat 16), SOLAR TODAY/LOAD TODAY/
-  BATTERY power (values Montserrat 28, captions Montserrat 14), and
-  AVG CELL/CELL DIFF/MIN-MAX (values Montserrat 28, MIN/MAX Montserrat 20,
-  captions Montserrat 14), plus `info` (inverter temperature) and `more`
-  (output/charge/BMS age) as single-line CLIP rows (Montserrat 16). There
-  is no GRID/INVERTER/ENERGY TOTAL detail row in view 1, and no green
-  flow-story or bottom status lines. `info`/`more` are fixed at 20 px, with
-  6 px `pad_row` and extra/health flex-grow absorbing remaining space; the
-  12 px card pad-bottom is the internal bottom margin. View 2 keeps its
+- **View 1 (single-device home, `home_fill_card`/`refresh_home`, 1.1.21):**
+  current row SOLAR / CONSUMPTION / GRID (W, captions Montserrat 14,
+  values Montserrat 28); today row SOLAR TODAY / CONSUMPTION TODAY /
+  GRID TODAY (kWh, `Eac_chrToday_H + Eac_dischrToday_H` — total grid
+  import, registers 56–57 + 64–65); third row
+  BATTERY (SOC icon + power) / SELF-SUFFICIENCY (`today_kwh /
+  load_today_kwh * 100` — solar share of total consumption, capped
+  0–100%, so solar above consumption shows 100%) / LOAD% (`LoadPercent`,
+  blue `<20%`, green `20–80%`, red `>80%`); no AVG CELL/CELL DIFF/MIN-MAX
+  health strip in view 1 (views 2/3 keep `home_health_row()`), plus
+  `info` (inverter temperature) and `more` (output/charge/BMS age) as
+  single-line CLIP rows (Montserrat 16). `refresh_home()` guards current/
+  today/LOAD% rows with `metrics_fresh` (`metrics_valid` and
+  `now - metrics_ms <= METRICS_STALE_MS`, 60 s) so stale snapshots show
+  `-` instead of frozen values; SOC retains last good SOC on stale.
+  1.1.20 adds diagnostic logging only: `parse_metrics()` logs
+  `LoadPercent`, `Epv1_today_H`, `Eop_dischrToday_H`, computed `ss`
+  (capped 0–100, -1 when `load_today_kwh <= 0`), and `metrics_ms` on
+  every parse; `refresh_home()` logs `metrics_fresh`, `snap.load_pct`,
+  `snap.today_kwh`, `snap.load_today_kwh`, computed `ss`, and
+  `snap.metrics_ms` before setting SELF-SUFFICIENCY and LOAD%.
+  1.1.21 fixes a `%.0f%%` / `int` format mismatch in `parse_metrics()`
+  and `refresh_home()` that made both SELF-SUFFICIENCY and LOAD% print
+  `0%` and corrupted `metrics_ms` in the diagnostic logs: the display
+  calls now use `%d%%` with `(int)lroundf()`, and the diagnostic logs
+  use `%d%%` as well, so `metrics_ms` prints correctly.
+  There is no GRID/INVERTER/ENERGY TOTAL detail row in view 1, and no
+  green flow-story or bottom status lines.
+  `info`/`more` are fixed at 20 px, with 6 px `pad_row` and
+  extra/health flex-grow absorbing remaining space; the 12 px card
+  pad-bottom is the internal bottom margin. View 2 keeps its
   flow/note rows and Montserrat 12/14 metrics captions/subs. View 3 is
   the compact 204 px grid: extra/flow/health rows in 36 px form with
   Montserrat 14 values, a 24 px title and 48 px metrics, and no

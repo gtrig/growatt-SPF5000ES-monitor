@@ -316,8 +316,30 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version. Display
-# firmware is v1.1.15 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# v1.1.15 (P1-4) adds compact view-3 extra/flow/health rows, Overview SOC
+# firmware is v1.1.21 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# v1.1.21 fixes a printf-format bug: `refresh_home()` and `parse_metrics()`
+# passed `(int)lroundf(...)` to `%.0f%%` (which expects a `double`); on
+# Xtensa this printed `0%` always and corrupted the following `metrics_ms`
+# in the 1.1.20 diagnostic logs. The fixes use `%d%%` with the integer
+# argument, so SELF-SUFFICIENCY and LOAD% now display the rounded
+# percentage and `metrics_ms` prints correctly.
+# v1.1.17 (view 1 only) redoes the single-device home rows: current
+# SOLAR/CONSUMPTION/GRID (W), today SOLAR/CONSUMPTION/GRID TODAY (kWh,
+# `grid_today_kwh` = `Eac_chrToday_H` + `Eac_dischrToday_H` in `model.c`
+# (total grid import today, V0.26 registers 56-57 + 64-65), and
+# BATTERY (SOC icon + power)/SELF-SUFFICIENCY/LOAD% (coloured blue/green/red
+# by `LoadPercent`). v1.1.18 removes the AVG CELL / CELL DIFF / MIN-MAX
+# health strip from view 1 only (views 2/3 keep `home_health_row()`), keeping
+# `info`/`more`. v1.1.20 adds diagnostic logging only (no layout/behaviour change):
+`parse_metrics()` logs `LoadPercent` / `Epv1_today_H` / `Eop_dischrToday_H`
+and computed self-sufficiency with `metrics_ms` on every parse, and
+`refresh_home()` logs `metrics_fresh`, snapshot `load_pct` / `today_kwh` /
+`load_today_kwh` and computed `ss` before setting SELF-SUFFICIENCY / LOAD%.
+v1.1.19 guards `refresh_home()` current/today/LOAD% rows
+# with a freshness check (`now - metrics_ms <= METRICS_STALE_MS`, 60 s)
+# instead of bare `metrics_valid`, so stale snapshots show `-` instead of
+# frozen values. v1.1.15
+# (P1-4) adds compact view-3 extra/flow/health rows, Overview SOC
 # retention on stale, 44 px cell tiles hidden beyond `cell_count`, and a
 # no-op Welcome back. v1.1.14 locks `s_cfg`/`settings_get()` (see P1-2 above).
 # v1.1.13 adds a task watchdog (15 s, high-priority heartbeat task,

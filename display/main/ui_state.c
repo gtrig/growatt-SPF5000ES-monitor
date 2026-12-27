@@ -80,7 +80,8 @@ void clear_home_widgets(void)
         home_state.batt_icon[i] = home_state.batt_fill[i] = home_state.batt_nub[i] = NULL;
         home_state.batt_fill_max[i] = 0;
         home_state.pv_sub[i] = home_state.load_sub[i] = home_state.soc_sub[i] = home_state.info[i] = home_state.more[i] = NULL;
-        home_state.today[i] = home_state.load_today[i] = home_state.batt_pwr[i] = NULL;
+        home_state.today[i] = home_state.load_today[i] = home_state.grid[i] = home_state.grid_today[i] = NULL;
+        home_state.self_sufficiency[i] = home_state.load_pct[i] = home_state.batt_pwr[i] = NULL;
         home_state.flow[i] = home_state.avg_cell[i] = home_state.delta[i] = home_state.minmax[i] = NULL;
     }
 }

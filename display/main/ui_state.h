@@ -68,6 +68,10 @@ typedef struct {
     lv_obj_t *more[DISPLAY_MAX_DEVICES];
     lv_obj_t *today[DISPLAY_MAX_DEVICES];
     lv_obj_t *load_today[DISPLAY_MAX_DEVICES];
+    lv_obj_t *grid[DISPLAY_MAX_DEVICES];
+    lv_obj_t *grid_today[DISPLAY_MAX_DEVICES];
+    lv_obj_t *self_sufficiency[DISPLAY_MAX_DEVICES];
+    lv_obj_t *load_pct[DISPLAY_MAX_DEVICES];
     lv_obj_t *batt_pwr[DISPLAY_MAX_DEVICES];
     lv_obj_t *flow[DISPLAY_MAX_DEVICES];
     lv_obj_t *avg_cell[DISPLAY_MAX_DEVICES];

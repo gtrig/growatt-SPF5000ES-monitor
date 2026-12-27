@@ -3,6 +3,7 @@
 #include "model.h"
 
 #include <math.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,8 +71,22 @@ static void parse_metrics(device_live_t *d, const char *payload)
      * (registers 85-86), not the battery + grid discharge sum — the sum
      * undercounts (e.g. 2.7 kWh vs 4.7 kWh on the Giordis device). */
     d->load_today_kwh = json_num(root, "Eop_dischrToday_H");
+    /* GRID TODAY is total grid import today: Eac_chrToday_H (registers
+     * 56-57) + Eac_dischrToday_H (registers 64-65). Per V0.26 energy
+     * counters 56-59 and 64-67. Not Eac_dischrToday_H alone (pass-through
+     * only) and not Eop_dischrToday_H (total output). */
+    d->grid_chr_today_kwh = json_num(root, "Eac_chrToday_H");
+    d->grid_today_kwh = d->grid_chr_today_kwh + json_num(root, "Eac_dischrToday_H");
     d->metrics_valid = true;
     d->metrics_ms = now_ms();
+    /* Diagnostic: log the exact snapshot values that refresh_home() will
+     * use for SELF-SUFFICIENCY and LOAD%, so a stale/wrong display value
+     * can be traced to the parse (not to a later clobber). */
+    float ss_diag = (d->load_today_kwh > 0) ? d->today_kwh / d->load_today_kwh * 100.0f : -1.0f;
+    if (ss_diag > -1.0f && ss_diag < 0) ss_diag = 0;
+    if (ss_diag > 100) ss_diag = 100;
+    ESP_LOGI(TAG, "parse_metrics: load_pct=%.1f today=%.1f load_today=%.1f ss=%d%% metrics_ms=%" PRIu32,
+              d->load_pct, d->today_kwh, d->load_today_kwh, (int)lroundf(ss_diag), d->metrics_ms);
     cJSON_Delete(root);
 }
 
