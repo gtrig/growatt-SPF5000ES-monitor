@@ -47,6 +47,7 @@ static int s_queue_tail = 0;
 static int s_queue_count = 0;
 static uint32_t s_sent = 0;
 static uint32_t s_dropped = 0;
+static uint32_t s_msg_id = 0; /* Monotonic Msg ID (v1.2.5); incremented under s_queue_mux. */
 
 #if !SYSLOG_ENABLED
 /* Compile-time disabled: all entry points are no-ops. */
@@ -264,10 +265,58 @@ static int syslog_priority_for_level(int level)
     }
 }
 
+/* Human-readable level name for the v1.2.5 Structured Data element. */
+static const char *syslog_level_name(int level)
+{
+    switch (level) {
+        case SYSLOG_LEVEL_DEBUG: return "debug";
+        case SYSLOG_LEVEL_INFO:  return "info";
+        case SYSLOG_LEVEL_WARN:  return "warn";
+        case SYSLOG_LEVEL_ERROR: return "error";
+        default:                 return "warn";
+    }
+}
+
+/* Stable Proc ID (v1.2.5): last two MAC bytes as 4 hex digits, e.g. "d34e".
+ * Enqueue runs in caller tasks, so xTaskGetID() is not a stable device
+ * identifier; fall back to "0000" if the MAC cannot be read. Never "-". */
+static void syslog_proc_id(char *out, size_t cap)
+{
+    uint8_t mac[6] = {0};
+    if (esp_read_mac(mac, ESP_MAC_BASE) == ESP_OK) {
+        snprintf(out, cap, "%02x%02x", mac[4], mac[5]);
+        return;
+    }
+    strncpy(out, "0000", cap - 1);
+    out[cap - 1] = '\0';
+}
+
+/* Escape a Structured Data value per RFC 5424: \ -> \\, " -> \", ] -> \] .
+ * Truncates to cap - 1 and always NUL-terminates. */
+static void syslog_escape_sd(const char *src, char *dst, size_t cap)
+{
+    size_t out_len = 0;
+    if (cap < 1) return;
+    dst[0] = '\0';
+    if (!src) return;
+    for (const char *p = src; *p && out_len + 1 < cap; p++) {
+        if (*p == '\\') {
+            if (out_len + 1 < cap - 1) { dst[out_len++] = '\\'; dst[out_len++] = '\\'; }
+        } else if (*p == '"') {
+            if (out_len + 1 < cap - 1) { dst[out_len++] = '\\'; dst[out_len++] = '"'; }
+        } else if (*p == ']') {
+            if (out_len + 1 < cap - 1) { dst[out_len++] = '\\'; dst[out_len++] = ']'; }
+        } else {
+            dst[out_len++] = *p;
+        }
+    }
+    dst[out_len] = '\0';
+}
+
 static void syslog_client_log_v(int level, const char *fmt, va_list args)
 {
     if (!s_started || !s_queue || !fmt) return;
-    char msg[SYSLOG_QUEUE_LEN - 120];
+    char msg[SYSLOG_QUEUE_LEN - 160];
     vsnprintf(msg, sizeof(msg), fmt, args);
     syslog_scrub(msg);
     syslog_lock_cfg();
@@ -289,15 +338,34 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         char ts[32];
         char hostname[32];
         char tag[32];
+        char host[64];
+        int port = SYSLOG_DEFAULT_PORT;
+        char tag_esc[64];
+        char host_esc[128];
+        char sd[192];
+        char proc_id[16];
+        char msg_id[16];
         syslog_format_timestamp(ts, sizeof(ts));
         syslog_hostname(hostname, sizeof(hostname));
         syslog_lock_cfg();
         strncpy(tag, s_cfg.tag[0] ? s_cfg.tag : SYSLOG_DEFAULT_TAG, sizeof(tag) - 1);
         tag[sizeof(tag) - 1] = '\0';
+        strncpy(host, s_cfg.host[0] ? s_cfg.host : SYSLOG_DEFAULT_HOST, sizeof(host) - 1);
+        host[sizeof(host) - 1] = '\0';
+        port = (s_cfg.port > 0 && s_cfg.port <= 65535) ? s_cfg.port : SYSLOG_DEFAULT_PORT;
         syslog_unlock_cfg();
+        /* v1.2.5: real Proc ID, monotonic Msg ID, and Structured Data. */
+        syslog_escape_sd(tag, tag_esc, sizeof(tag_esc));
+        syslog_escape_sd(host, host_esc, sizeof(host_esc));
+        snprintf(sd, sizeof(sd),
+                 "[syslog@32473 level=\"%s\" tag=\"%s\" host=\"%s\" port=\"%d\"]",
+                 syslog_level_name(level), tag_esc, host_esc, port);
+        syslog_proc_id(proc_id, sizeof(proc_id));
+        s_msg_id++; /* Increment under s_queue_mux (already held). */
+        snprintf(msg_id, sizeof(msg_id), "MSG-%06u", s_msg_id);
         snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN,
-                 "<%d>1 %s %s %s - - - %s", syslog_priority_for_level(level),
-                 ts, hostname, tag, msg);
+                 "<%d>1 %s %s %s %s %s %s %s", syslog_priority_for_level(level),
+                 ts, hostname, tag, proc_id, msg_id, sd, msg);
         s_queue_tail = (s_queue_tail + 1) % SYSLOG_QUEUE_CAP;
         s_queue_count++;
     } else {

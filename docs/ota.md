@@ -109,14 +109,17 @@ flash the root inverter build to `ttyACM0`.
 
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": "1.2.4", "partition": ...,
+`GET /version` returns `{"version": ..., "ui": "1.2.5", "partition": ...,
 "offset": ..., "size": ...}` for the running partition (both projects
-bumped together to 1.2.4 in v1.2.4; v1.2.3 bumped both to 1.2.3; v1.2.2
+bumped together to 1.2.5 in v1.2.5; v1.2.4 bumped both to 1.2.4; v1.2.3 bumped both to 1.2.3; v1.2.2
 bumped both to 1.2.2; v1.2.1 bumped both to 1.2.1; v1.2.0 bumped both to
 1.2.0). v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects
 (only redacts a key immediately followed by `=`, advances past the redacted
 value instead of rescanning from the message start) and guards the inverter
-`settings_load()` migration with the app_state mutex. v1.2.3 fixes the syslog
+`settings_load()` migration with the app_state mutex. v1.2.5 adds Structured
+Data to the syslog record (real Proc ID, monotonic `MSG-%06u` Msg ID, and
+one `[syslog@32473 ...]` element before the MSG, so Sloggo decodes
+`procId`/`msgId`/`structuredData` instead of `-`/`-`/`-`). v1.2.3 fixes the syslog
 RFC 5424 severity/priority mapping (DEBUG `<15>1`, INFO `<14>1`, WARN
 `<12>1`, ERROR `<11>1`, facility 1). v1.2.2 changes the syslog default host to `10.0.0.2`
 and migrates a stored legacy `logs.arctosweblabs.gr` host on first boot

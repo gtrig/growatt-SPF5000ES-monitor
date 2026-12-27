@@ -46,10 +46,13 @@ you would on the touchscreen.
   truncated-length handling in `model_enqueue_topic()` and
   `xSemaphoreCreateMutex()` checks in `model_init()`; v1.1.13 adds a
   15 s task watchdog fed by a dedicated high-priority heartbeat task),
-  with no UI change. The mockup header is now v1.2.4 and its home
+  with no UI change. The mockup header is now v1.2.5 and its home
   rendering is generic (metrics3 + note); it does not yet render the
   compact view-3 extra/flow/health rows, but it documents the v1.1.15
-  behaviour in the comment below the home screen. v1.2.4 (both devices)
+  behaviour in the comment below the home screen. v1.2.5 (both devices)
+  adds Structured Data to the syslog record (real Proc ID, monotonic
+  `MSG-%06u` Msg ID, `[syslog@32473 ...]` element before the MSG) with no
+  UI change. v1.2.4 (both devices)
   fixes the `syslog_scrub()` infinite loop (only redacts a key
   immediately followed by `=`, advances past the redacted value instead
   of rescanning from the message start) with no UI change. v1.2.3 (both
@@ -62,7 +65,7 @@ you would on the touchscreen.
   v1.2.0 (both devices)
   fixes the syslog `s_started` race and moves `esp_ota_begin()` into the
   internal-DRAM `ota_finalize` task; the mockup header version is
-  bumped to `1.2.4` to match `DISPLAY_VERSION`.
+  bumped to `1.2.5` to match `DISPLAY_VERSION`.
 * Empty state when no device is enabled
 
 Each saved device uses its own MQTT prefixes on one shared broker.

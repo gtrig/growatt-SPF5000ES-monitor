@@ -24,11 +24,14 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.2.4` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.2.5` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display). See
-  [ota.md](ota.md). v1.2.4 fixes the `syslog_scrub()` infinite loop in both
+  [ota.md](ota.md). v1.2.5 adds Structured Data to the syslog record (real
+  Proc ID, monotonic `MSG-%06u` Msg ID, `[syslog@32473 ...]` element before
+  the MSG, so Sloggo decodes `procId`/`msgId`/`structuredData` instead of
+  `-`/`-`/`-`). v1.2.4 fixes the `syslog_scrub()` infinite loop in both
   projects (only redacts a key immediately followed by `=`, advances past
   the redacted value instead of rescanning from the message start) and
   guards the `settings_load()` syslog-host migration with the app_state
@@ -92,10 +95,11 @@ octal-ip WiFi-F dongle for a Growatt SPF5000ES (RS-232 via HW-027).
   `command/output`, and `modbus_write_*()` / `modbus_set_*()` helpers are
   blocked unless `ENABLE_WRITE_TEST=1`; PIN gating still applies when
   enabled. See [modbus.md](modbus.md) and [configuration.md](configuration.md).
-- Display firmware: `DISPLAY_VERSION` `1.2.4`
+- Display firmware: `DISPLAY_VERSION` `1.2.5`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
-  v1.2.4 fixes the `syslog_scrub()` infinite loop (only redacts a key
+  v1.2.5 adds Structured Data to the syslog record (real Proc ID, monotonic
+  `MSG-%06u` Msg ID, `[syslog@32473 ...]` element before the MSG). v1.2.4 fixes the `syslog_scrub()` infinite loop (only redacts a key
   immediately followed by `=`, advances past the redacted value instead of
   rescanning from the message start). v1.2.3 fixes the syslog RFC 5424
   severity/priority mapping (DEBUG `<15>1`,

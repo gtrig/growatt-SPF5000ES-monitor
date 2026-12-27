@@ -34,6 +34,10 @@ bool syslog_client_is_paused(void);
 /* Enqueues a message at the given level if >= the runtime level. The
  * RFC 5424 priority is computed from the level (facility 1): DEBUG -> <15>1,
  * INFO -> <14>1, WARN -> <12>1, ERROR -> <11>1, unknown -> <12>1.
+ * v1.2.5: the record also carries a real Proc ID (last two MAC bytes as
+ * 4 hex digits, never "-"), a monotonic Msg ID ("MSG-%06u"), and one
+ * Structured Data element [syslog@32473 level="..." tag="..." host="..."
+ * port="..."] before the MSG, so Sloggo decodes procId/msgId/structuredData.
  * Non-blocking: drops oldest on a full queue (32 x 256 B) and never blocks
  * the caller. Callers must not pass Wi-Fi/MQTT passwords, device PINs, or
  * Modbus payloads; the client scrubs password/passwd/pin/token= values and

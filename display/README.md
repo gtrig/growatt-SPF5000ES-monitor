@@ -15,13 +15,21 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.2.4`
+The home header shows the display firmware version as `ESPGrowatt v1.2.5`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.2.4 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.4`).
+`LCD monitor v1.2.5 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.5`).
+
+v1.2.5 changes the syslog RFC 5424 format so Sloggo decodes Structured Data
+(see `## Syslog (v1.2.5)` below): `syslog_client_log_v()` no longer emits
+`... - - - ...`. It now emits a real Proc ID (last two MAC bytes as 4 hex
+digits, never `-`), a monotonic Msg ID (`MSG-%06u`, incremented under the
+queue lock), and one Structured Data element
+`[syslog@32473 level="..." tag="ESPGrowattDisplay" host="10.0.0.2" port="5514"]`
+before the MSG.
 
 v1.2.4 fixes the `syslog_scrub()` infinite loop in both projects (see
-`## Syslog (v1.2.4)` below): the old code rescanned the message from its
+`## Syslog (v1.2.5)` below): the old code rescanned the message from its
 start after a redaction, re-found the same key and `=` and redacted the same
 value forever, hanging on messages such as `wifi=HomePinNet mqtt=192.168.8.200`
 or `name=MyPinDevice hw=123456789012`. The fixed scrub only redacts a key
@@ -48,7 +56,7 @@ freezes caches and asserts a DRAM stack pointer; and the syslog worker
 sets `s_started` before `xTaskCreateWithCaps()` and no longer exits on
 `!s_started`, fixing a boot-loop crash.
 
-## Syslog (v1.2.4)
+## Syslog (v1.2.5)
 
 The display sends RFC 5424 UDP syslog to Sloggo (no TLS/auth, no VPN).
 Compile-time flag `SYSLOG_ENABLED` (1, `display/main/ui_common.h`; documented
@@ -73,10 +81,18 @@ Severity: the RFC 5424 priority is computed from the level in
 This replaces the pre-v1.2.3 hardcoded `<10>1` (severity 2 / `critical`) for
 every message.
 
-Format (v1.2.4): the record is `<priority>1 <timestamp> <hostname> <tag> - - - <msg>`,
-e.g. `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowattDisplay - - - Hello, world`.
-Proc ID and Msg ID are `-` and there is no Structured Data. `syslog_client_get_config()`
-and `GET /syslog_status` are unchanged.
+Structured Data (v1.2.5): the record is now
+`<priority>1 <timestamp> <hostname> <tag> <procId> <msgId> <structuredData> <msg>`,
+e.g. `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowattDisplay d34e MSG-000001
+[syslog@32473 level="info" tag="ESPGrowattDisplay" host="10.0.0.2" port="5514"]
+Hello, world`. Proc ID is the last two MAC bytes as 4 hex digits (never `-`),
+Msg ID is a monotonic `MSG-%06u` counter incremented under the queue lock,
+and the single Structured Data element uses the `name@32473` form with
+`level` as a human-readable name (`debug`/`info`/`warn`/`error`), the
+configured `tag`/`host`/`port`, escaping `"`/`\`/`]` in values per RFC 5424.
+The pre-v1.2.5 form used `-` for both Proc ID and Msg ID and had no
+Structured Data, so Sloggo stored `procId`/`msgId` as `-` and `structuredData`
+as `-`. `syslog_client_get_config()` and `GET /syslog_status` are unchanged.
 
 Scrubbing (v1.2.4): `syslog_scrub()` runs before the level check in
 `syslog_client_log_v()`, so it must never hang. The pre-v1.2.4 scrub
