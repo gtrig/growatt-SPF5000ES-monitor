@@ -19,6 +19,7 @@
 #include "syslog_client.h"
 #include "jk_bms_ble.h"
 #include "settings.h"
+#include "boot_diag.h"
 #include "wifi_scan.h"
 #include "error_log.h"
 
@@ -51,7 +52,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.16</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.3.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -143,7 +144,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.16</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.3.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -197,7 +198,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.16</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.3.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -318,7 +319,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.16</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.3.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -434,7 +435,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.16</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.3.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -625,7 +626,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.2.16</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">1.3.0</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -811,6 +812,7 @@ static esp_err_t status_json_handler(httpd_req_t *req)
     }
     size_t off = json_append(json, json_size, 0,
         "{\"polling_enabled\":%s,\"modbus_online\":%s,\"poll_count\":%lu,\"failure_count\":%lu,\"last_poll_ms\":%llu,"
+        "\"poll_successes\":%lu,\"poll_failures\":%lu,\"last_poll_duration_ms\":%llu,"
         "\"last_error\":\"%s\",\"last_request_hex\":\"%s\",\"last_response_hex\":\"%s\","
         "\"last_raw_hex\":\"%s\",\"last_raw_count\":%d,"
         "\"status_text\":\"%s\",\"output_config_text\":\"%s\",\"charge_config_text\":\"%s\","
@@ -820,6 +822,9 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         g_state->growatt.modbus_online ? "true" : "false",
         g_state->growatt.poll_count,
         g_state->growatt.failure_count,
+        g_state->growatt.poll_successes,
+        g_state->growatt.poll_failures,
+        g_state->growatt.last_poll_duration_ms,
         (unsigned long long)poll_age,
         last_error,
         last_request,
@@ -870,7 +875,29 @@ static esp_err_t status_json_handler(httpd_req_t *req)
                           "%s{\"when\":\"%s\",\"epoch\":%lu,\"source\":\"%s\",\"text\":\"%s\"}",
                           i ? "," : "", when, (unsigned long)errors[i].epoch, source, text);
     }
-    off = json_append(json, json_size, off, "]}");
+    off = json_append(json, json_size, off, "]");
+    /* 1.3.0-rc9: boot/panic diagnostics (no lock held here; boot_diag
+     * snapshot is volatile). */
+    boot_diag_info_t diag;
+    boot_diag_get_info(&diag);
+    panic_record_t last_panic;
+    boot_diag_get_last_panic(&last_panic);
+    char panic_reason[64] = "(none)";
+    if (last_panic.reason[0]) strncpy(panic_reason, last_panic.reason, sizeof(panic_reason)-1);
+    char panic_task[32] = "(none)";
+    if (last_panic.task[0]) strncpy(panic_task, last_panic.task, sizeof(panic_task)-1);
+    off = json_append(json, json_size, off,
+        ",\"boot_count\":%lu,\"rollback_count\":%lu,\"ota_state\":%d,\"mark_valid_done\":%s,"
+        "\"health_ok\":%s,\"health_reason\":\"%%s\",\"last_panic_count\":%lu,"
+        "\"last_panic_reason\":\"%%s\",\"last_panic_task\":\"%%s\",\"last_panic_pc\":%lu,"
+        "\"last_panic_uptime_ms\":%llu,\"last_panic_free_heap\":%lu,\"last_panic_largest_free\":%lu",
+        diag.boot_count, diag.rollback_count, diag.ota_state,
+        diag.mark_valid_done ? "true" : "false", diag.health_ok ? "true" : "false",
+        diag.health_reason[0] ? diag.health_reason : "(none)",
+        last_panic.panic_count, panic_reason, panic_task,
+        (uint32_t)last_panic.pc, (unsigned long long)last_panic.uptime_ms,
+        last_panic.free_heap, last_panic.largest_free);
+    off = json_append(json, json_size, off, "}");
     if (off >= json_size) {
         free(json);
         httpd_resp_set_status(req, "500 Internal Server Error");
@@ -2107,19 +2134,31 @@ static esp_err_t syslog_status_handler(httpd_req_t *req)
 {
     syslog_config_t cfg;
     syslog_client_get_config(&cfg);
-    uint32_t sent = 0, dropped = 0, queued = 0;
-    syslog_client_get_stats(&sent, &dropped, &queued);
-    char host_json[128], tag_json[64];
+    syslog_stats_t stats;
+    memset(&stats, 0, sizeof(stats));
+    syslog_client_get_stats_ex(&stats);
+    char host_json[128], tag_json[64], hostname_json[64];
     json_escape(host_json, sizeof(host_json), cfg.host);
     json_escape(tag_json, sizeof(tag_json), cfg.tag);
-    char buf[512];
+    json_escape(hostname_json, sizeof(hostname_json), stats.hostname);
+    char buf[768];
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"compile_enabled\":%s,\"host\":\"%s\",\"port\":%d,\"tag\":\"%s\",\"level\":%d,"
-        "\"sent\":%lu,\"dropped\":%lu,\"queued\":%lu}",
+        "\"hostname\":\"%s\","
+        "\"sent\":%lu,\"dropped\":%lu,\"queued\":%lu,"
+        "\"resolve_failed\":%lu,\"send_failed\":%lu,\"queue_drops\":%lu,"
+        "\"dropped_not_started\":%lu,\"dropped_disabled\":%lu,\"dropped_queue_full\":%lu,"
+        "\"dropped_no_work_buffers\":%lu,\"gated\":%lu,"
+        "\"poll_failures\":%lu,\"wifi_disconnects\":%lu,\"mqtt_disconnects\":%lu}",
         cfg.enabled ? "true" : "false",
         SYSLOG_ENABLED ? "true" : "false",
         host_json, cfg.port, tag_json, cfg.level,
-        (uint32_t)sent, (uint32_t)dropped, (uint32_t)queued);
+        hostname_json,
+        (uint32_t)stats.sent, (uint32_t)stats.dropped, (uint32_t)stats.queued,
+        (uint32_t)stats.resolve_failed, (uint32_t)stats.send_failed, (uint32_t)stats.queue_drops,
+        (uint32_t)stats.dropped_not_started, (uint32_t)stats.dropped_disabled, (uint32_t)stats.dropped_queue_full,
+        (uint32_t)stats.dropped_no_work_buffers, (uint32_t)stats.gated,
+        (uint32_t)stats.poll_failures, (uint32_t)stats.wifi_disconnects, (uint32_t)stats.mqtt_disconnects);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }
@@ -2168,6 +2207,9 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
         if (warnings_json[0]) strncat(warnings_json, ",\"default_password\"", sizeof(warnings_json) - 1);
         else snprintf(warnings_json, sizeof(warnings_json), "\"default_password\"");
     }
+    mqtt_stats_t stats;
+    memset(&stats, 0, sizeof(stats));
+    mqtt_client_get_stats(&stats);
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"connected\":%s,\"host\":\"%s\",\"port\":%d,\"user\":\"%s\","
         "\"growatt_topic\":\"%s\",\"jk_bms_topic\":\"%s\",\"jk_mac\":\"%s\",\"jk_enabled\":%s,"
@@ -2175,7 +2217,14 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
         "\"default_growatt_topic\":%s,\"default_jk_topic\":%s,"
         "\"both_default_topics\":%s,\"default_mqtt_password\":%s,"
         "\"suggested_growatt_topic\":\"%s\",\"suggested_jk_topic\":\"%s\","
-        "\"warnings\":[%s]}",
+        "\"warnings\":[%s],"
+        "\"publish_attempts\":%lu,\"publish_success\":%lu,\"publish_failed\":%lu,"
+        "\"publish_dropped_disconnected\":%lu,\"reconnect_attempts\":%lu,"
+        "\"disconnects\":%lu,\"errors\":%lu,"
+        "\"last_connect_ms\":%llu,\"last_disconnect_ms\":%llu,\"last_publish_ms\":%llu,\"next_retry_ms\":%llu,"
+        "\"started\":%s,\"pending\":%s,"
+        "\"ota_paused\":%s,\"last_ota_pause_ms\":%llu,\"last_ota_resume_ms\":%llu,"
+        "\"publish_attempts_during_ota\":%lu}",
         mqtt_enabled ? "true" : "false",
         mqtt_connected ? "true" : "false",
         host_json, mqtt_port, user_json,
@@ -2187,7 +2236,18 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
         (default_growatt && default_jk) ? "true" : "false",
         default_password ? "true" : "false",
         suggested_growatt_json, suggested_jk_json,
-        warnings_json);
+        warnings_json,
+        (unsigned long)stats.publish_attempts, (unsigned long)stats.publish_success,
+        (unsigned long)stats.publish_failed, (unsigned long)stats.publish_dropped_disconnected,
+        (unsigned long)stats.reconnect_attempts, (unsigned long)stats.disconnects,
+        (unsigned long)stats.errors,
+        (unsigned long long)stats.last_connect_ms, (unsigned long long)stats.last_disconnect_ms,
+        (unsigned long long)stats.last_publish_ms, (unsigned long long)stats.next_retry_ms,
+        stats.started ? "true" : "false", stats.pending ? "true" : "false",
+        stats.ota_paused ? "true" : "false",
+        (unsigned long long)stats.last_ota_pause_ms,
+        (unsigned long long)stats.last_ota_resume_ms,
+        (unsigned long)stats.publish_attempts_during_ota);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }
@@ -2240,13 +2300,26 @@ static esp_err_t version_handler(httpd_req_t *req)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_app_desc_t *desc = esp_app_get_description();
-    char buf[256];
+    boot_diag_info_t diag;
+    boot_diag_get_info(&diag);
+    panic_record_t last_panic;
+    boot_diag_get_last_panic(&last_panic);
+    char buf[512];
     if (running && desc) {
         snprintf(buf, sizeof(buf),
-                 "{\"version\":\"%s\",\"ui\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu}",
-                 desc->version, ESPGROWATT_VERSION, running->label, (uint32_t)running->address, (uint32_t)running->size);
+                 "{\"version\":\"%s\",\"ui\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu,"
+                 "\"boot_count\":%lu,\"rollback_count\":%lu,\"ota_state\":%d,\"health_ok\":%s,"
+                 "\"health_reason\":\"%s\",\"last_panic_count\":%lu,\"last_panic_reason\":\"%s\","
+                 "\"last_panic_task\":\"%s\",\"last_panic_pc\":%lu,\"last_panic_uptime_ms\":%llu}",
+                 desc->version, ESPGROWATT_VERSION, running->label, (uint32_t)running->address, (uint32_t)running->size,
+                 diag.boot_count, diag.rollback_count, diag.ota_state, diag.health_ok ? "true" : "false",
+                 diag.health_reason[0] ? diag.health_reason : "(none)",
+                 last_panic.panic_count, last_panic.reason[0] ? last_panic.reason : "(none)",
+                 last_panic.task[0] ? last_panic.task : "(none)",
+                 (uint32_t)last_panic.pc, (unsigned long long)last_panic.uptime_ms);
     } else {
-        snprintf(buf, sizeof(buf), "{\"version\":\"unknown\",\"partition\":\"unknown\"}");
+        snprintf(buf, sizeof(buf), "{\"version\":\"unknown\",\"partition\":\"unknown\",\"boot_count\":%lu,\"rollback_count\":%lu}",
+                  diag.boot_count, diag.rollback_count);
     }
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
@@ -2269,6 +2342,13 @@ static esp_err_t ota_handler(httpd_req_t *req)
     /* Stop Modbus polling / UART activity while flash is being written.
      * poll_once() refuses to run when s_polling_enabled is false. */
     polling_pause();
+    /* 1.3.0-rc9: pause MQTT + JK-BMS BLE while flash is written. MQTT was
+     * previously left running (polling_task called mqtt_client_service()
+     * every 100 ms even when polling was paused), competing for heap / log
+     * mutex / app_state_lock and starving the watchdog before
+     * esp_ota_mark_app_valid_cancel_rollback(). */
+    mqtt_client_pause_polling();
+    jk_bms_ble_pause_ota();
     syslog_client_pause(true);
     /* Run esp_ota_begin() from the internal-DRAM ota_finalize task, not
      * from this httpd task: with rollback enabled, esp_ota_begin() ->
@@ -2280,6 +2360,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
     if (begin_err != ESP_OK) {
         ESP_LOGE(TAG, "ota_finalize_begin_ota failed: %d (%s)", (int)begin_err, esp_err_to_name(begin_err));
         polling_resume();
+        mqtt_client_resume_polling();
+        jk_bms_ble_resume_ota();
         syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA begin failed", 15);
@@ -2293,6 +2375,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
     if (expected == 0) {
         esp_ota_abort(handle);
         polling_resume();
+        mqtt_client_resume_polling();
+        jk_bms_ble_resume_ota();
         syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         httpd_resp_set_status(req, "400 Bad Request");
@@ -2305,7 +2389,9 @@ static esp_err_t ota_handler(httpd_req_t *req)
                 ESP_LOGE(TAG, "OTA receive timed out after %u/%u bytes", (uint32_t)received, (uint32_t)expected);
                 esp_ota_abort(handle);
                 polling_resume();
-                syslog_client_pause(false);
+        mqtt_client_resume_polling();
+        jk_bms_ble_resume_ota();
+        syslog_client_pause(false);
                 httpd_resp_set_type(req, "text/plain");
                 return httpd_resp_send(req, "OTA receive timed out", 21);
             }
@@ -2315,6 +2401,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
             ESP_LOGE(TAG, "OTA receive ended early at %u/%u bytes", (uint32_t)received, (uint32_t)expected);
             esp_ota_abort(handle);
             polling_resume();
+            mqtt_client_resume_polling();
+            jk_bms_ble_resume_ota();
             syslog_client_pause(false);
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA incomplete", 14);
@@ -2324,6 +2412,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
             ESP_LOGE(TAG, "OTA body longer than Content-Length");
             esp_ota_abort(handle);
             polling_resume();
+            mqtt_client_resume_polling();
+            jk_bms_ble_resume_ota();
             syslog_client_pause(false);
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA length mismatch", 19);
@@ -2334,6 +2424,8 @@ static esp_err_t ota_handler(httpd_req_t *req)
             ESP_LOGE(TAG, "esp_ota_write failed");
             esp_ota_abort(handle);
             polling_resume();
+            mqtt_client_resume_polling();
+            jk_bms_ble_resume_ota();
             syslog_client_pause(false);
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA write failed", 15);
@@ -2355,12 +2447,18 @@ static esp_err_t ota_handler(httpd_req_t *req)
     if (finalize_err != ESP_OK) {
         ESP_LOGE(TAG, "OTA finalize failed: %d (%s), received %u", (int)finalize_err, esp_err_to_name(finalize_err), (uint32_t)received);
         polling_resume();
+        mqtt_client_resume_polling();
+        jk_bms_ble_resume_ota();
         syslog_client_pause(false);
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA end failed", 13);
     }
     ESP_LOGI(TAG, "OTA end OK, total %u bytes, restarting", (uint32_t)received);
     syslog_client_info("OTA end OK, total %u bytes, restarting", (uint32_t)received);
+    /* Success path: do NOT resume MQTT/JK-BMS before esp_restart() — the
+     * device reboots and mqtt_client_service() / jk_bms_ble_task() restart
+     * from boot state. Log the pause ending (1.3.0-rc9). */
+    ESP_LOGI(TAG, "OTA success: MQTT/JK-BMS pause ending on reboot (paused=%d)", (int)mqtt_client_is_ota_paused());
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_send(req, "OTA OK, rebooting", 13);
     esp_restart();

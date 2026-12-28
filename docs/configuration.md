@@ -22,7 +22,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.2.16` | UI version shown on the right side of the header menu (all six pages) |
+| `ESPGROWATT_VERSION` | `1.3.0` | UI version shown on the right side of the header menu (all six pages) |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -76,17 +76,123 @@
 `watchdog_init()` in `main/main.c` initializes the ESP task watchdog
 with a 15 s timeout, subscribes idle tasks on both cores
 (`idle_core_mask=0x3`), and triggers a panic on timeout.
-A dedicated high-priority `watchdog_heartbeat_task` (priority 11,
-above `polling_task`/`tcp_debug_task` at 10) adds itself via
-`esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every 1000 ms.
-The watchdog is fed only from this task — never from `polling_task`,
-the httpd task, or other tasks that may block. `sdkconfig.defaults`
+A dedicated high-priority `watchdog_heartbeat_task` (priority 13,
+above the NimBLE host task at 12 and `polling_task`/`tcp_debug_task` at 10)
+adds itself via `esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every
+1000 ms. The watchdog is fed only from this task — never from `polling_task`,
+the httpd task, or other tasks that may block. v1.3.0-rc9: the heartbeat
+measures reset deltas, logs reset errors immediately, and logs a throttled
+(10 s or delta > 1100 ms) diagnostic line with uptime, reset count, last
+delta, free heap, largest free internal block, and `esp_task_wdt_status()`.
+`watchdog_init()` logs the config (timeout, `idle_core_mask`, `trigger_panic`)
+and heartbeat creation success/failure with stack size. In 1.3.0-rc9 the
+`esp_task_wdt_isr_user_handler()` sets a deferred flag only (no locks, no
+`ESP_LOG`, no re-entering `esp_task_wdt_print_triggered_tasks()` — unsafe in
+ISR context); the heartbeat consumes it best-effort, but `trigger_panic=true`
+may reset before consumption. The diagnosable signal is the persisted
+last-panic record (see Panic logging below); `trigger_panic=true` remains
+the last resort. `sdkconfig.defaults`
 sets `CONFIG_ESP_TASK_WDT_EN=y` and `CONFIG_ESP_TASK_WDT_INIT=n` so
 the manual init is the sole startup init. If `esp_task_wdt_init()`
 returns `ESP_ERR_INVALID_STATE` (already initialized), the code
 reconfigures to the 15 s / panic behaviour instead of failing.
 The display uses the same 15 s watchdog (`watchdog_init()` in
 `display/main/main.c`, heartbeat priority 11).
+
+## Panic logging (1.3.0-rc9)
+
+`__wrap_esp_panic_handler()` (`main/panic_capture.c`, linker wrap
+`-Wl,--wrap=esp_panic_handler` in `main/CMakeLists.txt`, same for the
+display) runs before the original `esp_panic_handler()`. In 1.3.0-rc9 it
+captures only `panic_info_t` fields (reason, description, core, addr,
+frame, exception) via `panic_print_str()` and stores the record in a
+volatile static RAM structure (`boot_diag_panic_ram_capture()`). No
+`ESP_LOG`, no locks, no heap, no scheduler, no NVS, no `g_state`/MQTT/
+polling calls in panic context — the rc2/rc3 handler called all of
+those and itself triggered "Interrupt wdt timeout on CPU0" panics.
+On next boot `boot_diag_init()` reads the RAM record, persists it to
+NVS `settings` (inverter) / `lcdmon` (display) via
+`boot_diag_panic_ram_persist()` (normal task context, proper error
+handling, generation-based dedup) and logs `Last panic: ...` via
+`ESP_LOGE` + `syslog_client_error()`; the RAM record is not cleared
+until the next panic. In 1.3.0-rc9 the RAM record lives in `.rtc_noinit`
+(`RTC_NOINIT_ATTR`) with a magic guard — normal `.bss` was cleared on
+reboot, so the rc4 RAM record was lost and `Last panic (RAM)` never
+appeared. Limitations: no record if the panic occurs before
+`nvs_flash_init()`. `GET /version` and `GET /status.json` (inverter)
+expose `last_panic_count/reason/task/pc/uptime_ms`; the display exposes
+them via `GET /version` and `GET /syslog_status`.
+`GET /version` and `GET /status.json` (inverter) expose
+`last_panic_count/reason/task/pc/uptime_ms`; the display exposes them via
+`GET /version` and `GET /syslog_status`. Clean `esp_restart()` boots are logged separately from panics in the boot log.
+
+**Panic-flow audit (1.3.0-rc9):** the `1.3.0-rc6` loop was not an IWDT
+timeout (0 IWDT panics, 28 `IllegalInstruction` in ~90 s) but a lock-held
+log in `mqtt_client_service()` (see `docs/mqtt.md`). rc8 unlocks before
+every `ESP_LOG`/`syslog_client_*` in `mqtt_client_service()`,
+`mqtt_client_init()`, `mqtt_client_start()` and `mqtt_init_mutex()`, removes
+nested `mqtt_state_lock()` calls, and audits all `portENTER_CRITICAL` /
+mutex sections in `main/`, `display/main/` and `syslog_client.c` /
+`state.c` / `jk_bms_ble.c` for the same pattern. `syslog_client_log_v()`
+holds `s_queue_mux` only for queue formatting and never logs inside it;
+`boot_diag_panic_ram_capture()` and `__wrap_esp_panic_handler()` are
+ISR-safe (no locks/heap/NVS/scheduler) and defer NVS persistence to boot.
+The display's `GET /version` unreachable on `192.168.8.230` is an
+ARP-incomplete/network issue, not a panic loop.
+logged separately from panics in the boot log. `boot_diag_init()` also
+persists `boot_count` / `rollback_count` / `last_running` /
+`health_ok` / `health_reason` and detects rollback when the running
+partition changes without `mark_valid`.
+
+**Health-check task (1.3.0-rc9):** `health_check_task()` in
+`main/boot_diag.c` (and `display/main/boot_diag.c`) never returns — after
+`boot_diag_mark_valid()` it calls `vTaskDelete(NULL)` exactly once
+(`s_mark_valid_done` guard). Returning aborted the task in rc8
+(`IllegalInstruction` pc `0x40383e8c` via `panic_abort` on every ~61 s
+health-check failure). On the inverter, `poll_failures > 0` with
+increasing `failure_count` and MQTT connected (or MQTT not enabled) is
+graceful no-inverter evidence — a `Response timeout (raw=0 bytes)` poll
+is not a crash — and marks valid only if the RAM panic generation has not
+increased since health-check start (`boot_diag_panic_ram_get()`). If
+`boot_diag_mark_valid(false)`'s `esp_ota_mark_app_invalid_rollback_and_reboot()`
+fails, health is persisted and the device keeps running; only a
+successful rollback reboots.
+
+## Polling diagnostics (v1.3.0-rc9)
+
+`poll_once()` logs per-chunk duration and result, `poll_chunk_failed()`
+logs start/duration, and a summary log records failed-chunk counts.
+`growatt_modbus.c` contains no `ESP_LOG*` calls (1.3.0-rc9): all 19
+log statements in `modbus_transaction()`, `read_header_scan()`,
+`read_write_response_scan()`, `modbus_write_single_register()`,
+`modbus_raw_capture_ex()` and `modbus_set_baud()` were removed because
+ESP-IDF log mutex contention (`lock_acquire_generic` in `_vfprintf_r`
+-> `esp_log_va`) caused the `.231` panic loop. `modbus_wait_for_gap()`,
+`read_exact()`, `poll_once()` and `polling_task()` contain no
+`portENTER_CRITICAL`/ISR `ESP_LOG` calls; poll_once/polling_task logs
+are emitted after `app_state_lock` is released. 1.3.0-rc9 IWDT fix:
+`CONFIG_ESP_INT_WDT_TIMEOUT_MS=3000` (default 800 ms with SPIRAM fired
+before a legit 900 ms gap + 1000 ms response poll completed) and
+`CONFIG_ESP_INT_WDT_CHECK_CPU1=y` (both cores watched, including the
+BLE host on CPU1). `uart_flush_input()` was replaced by
+`modbus_flush_input_bounded()` (100 ms deadline, 64-byte cap,
+`uart_get_buffered_data_len()` + `uart_read_bytes(..., 0)`,
+`vTaskDelay(1)` between bytes) and all Modbus reads poll buffered
+data before calling `uart_read_bytes(..., 0)`. The watchdog decision:
+`trigger_panic=true` is retained — after removing Modbus logs the panic
+was log-mutex starvation, not heartbeat starvation, but the watchdog
+still must panic on idle-core starvation. The ISR remains flag-only.
+`poll_successes`, `poll_failures`, and `last_poll_duration_ms` are exposed
+via `GET /status.json` (alongside existing `poll_count` / `failure_count`).
+In 1.3.0-rc9, `poll_failures > 0` (a completed `poll_once()` with failed
+chunks, `modbus_online=false`, `failure_count++`) is treated as graceful
+no-inverter evidence in the health check — not as a health failure —
+when MQTT is connected and no panic has been captured since boot.
+`polling_task` logs loop duration, `mqtt_client_service()` duration, and
+`polling_uart_begin`/`polling_uart_end` transitions. `poll_once()` publishes
+unconditionally: `mqtt_client_publish_*()` check connected/handle
+themselves and count dropped-disconnected attempts, so a disconnected
+poll cycle is visible in `GET /mqtt_status` instead of being silently skipped.
 
 ## Wi-Fi failsafe and AP retry
 
@@ -108,6 +214,22 @@ lock, and throttles to one attempt per 30 s via `s_last_failsafe_ms`.
 When `FAILSAFE_OUTPUT` is 0, the helper returns immediately and no
 write is queued. The failsafe is not triggered by MQTT/HTTP toggle
 requests and does not touch JK-BMS.
+
+## Wi-Fi / MQTT recovery diagnostics (v1.3.0-rc9)
+
+`wifi_event_handler` logs disconnect reason, RSSI, SSID/BSSID, IP state, and
+`got_ip`/`attempted`/`fallback` flags with first-3-then-10 s-summary
+throttling. `wifi_monitor_task` logs `esp_wifi_connect()` return values,
+retry counts/max, AP-fallback reasons, and AP-retry reboot reasons.
+`mqtt_client_wifi_ready()` logs readiness transitions only (not every poll).
+`mqtt_client_service()` runs even when polling is disabled, logs a deferred
+start when polling is paused (OTA), clears stuck `s_mqtt_started` while
+disconnected, logs reconnect attempts and `mqtt_client_start()` returns,
+and publishes via the `esp_err_t` helpers with throttled failure logs.
+`GET /mqtt_status` returns `publish_attempts`, `publish_success`,
+`publish_failed`, `publish_dropped_disconnected`, `reconnect_attempts`,
+`disconnects`, `errors`, `last_connect_ms`, `last_disconnect_ms`,
+`last_publish_ms`, `next_retry_ms`, `started`, and `pending`.
 
 ## Modbus safety
 
@@ -353,8 +475,13 @@ device PINs, or Modbus/MQTT payloads are sent (the client scrubs
 Inverter HTTP: `POST /syslog_config` (PIN-protected,
 `?host=&port=&tag=&enabled=&level=`, `level=0` DEBUG / `1` INFO /
 `2` WARN / `3` ERROR; default INFO=1) and `GET /syslog_status`
-(`enabled`, `compile_enabled`, `host`, `port`, `tag`, `level`, `sent`,
-`dropped`, `queued`; `max_uri_handlers` 59). The Settings page exposes
+(`enabled`, `compile_enabled`, `host`, `port`, `tag`, `level`, `hostname`,
+`sent`, `dropped`, `queued`, `resolve_failed`, `send_failed`,
+`queue_drops`, `dropped_not_started`, `dropped_disabled`,
+`dropped_queue_full`, `dropped_no_work_buffers`, `gated`, `poll_failures`,
+`wifi_disconnects`, `mqtt_disconnects`; `max_uri_handlers` 59). The
+hostname is `g_state->device_id` when set (lock copy, UTF-8 preserved),
+falling back to the MAC-hex fallback with a warn-once log. The Settings page exposes
 a Syslog card (`renderSyslog()` / `saveSyslog()` in `app.js`) that
 fetches `GET /syslog_status` and saves via `POST /syslog_config` — no
 reboot, unlike Wi-Fi. Display: a `SETUP_SYSLOG` page in `ui_setup.c`
@@ -375,7 +502,7 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display firmware is v1.2.16 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# Display firmware is v1.3.0 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,
 # dot-truncated status + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT
@@ -401,7 +528,7 @@ idf.py build
 # updated on every 400 ms `refresh_home()` tick. Tapping a dot jumps to
 # the page containing that device (`enabled_index / settings_home_count()`)
 # without opening the card. There is no `"n / pages"` indicator anymore.
-# Home header status icons (v1.2.16): the Wi-Fi / MQTT text pills are
+# Home header status icons (v1.3.0-rc9): the Wi-Fi / MQTT text pills are
 # replaced by icon-only, non-clickable indicators — `LV_SYMBOL_WIFI`
 # (0xF1EB) for Wi-Fi and `LV_SYMBOL_LOOP` (0xF079) for MQTT (circular/loop
 # symbol for the publish/subscribe loop, replacing the v1.2.15

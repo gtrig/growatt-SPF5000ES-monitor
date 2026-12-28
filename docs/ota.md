@@ -120,11 +120,106 @@ from the httpd task; aborts reset them via `ota_popup_abort()`.
 First install is `idf.py -p /dev/ttyACM0 flash` from `display/`; do not
 flash the root inverter build to `ttyACM0`.
 
+## Display OTA slowness (1.3.0-rc10)
+
+The `1.3.0-rc9` display OTA took ~4 m 17 s to upload 1,683,568 bytes
+(~6.5 kB/s; the first attempt aborted at 379,983 bytes in ~127 s at
+~1.75 kB/s, `OTA receive ended early`, with ping RTT 1,081–1,400 ms and
+33% loss to 192.168.8.230). The root cause is a weak Wi-Fi link, not
+flash writes: 1,440-byte chunks arrived every ~200–300 ms, so
+`httpd_req_recv()` was starved by a 4 KiB buffer and a low-priority
+(httpd 3, below `net_task` 5) httpd task, while the 400 ms LVGL tick
+kept refreshing the home/device screens under the OTA popup. `PS_NONE`
+was already set, `mqtt_mon_pause_polling()` and `syslog_client_pause(true)`
+already stop MQTT/syslog traffic, and `device_ping` already gates on
+`mqtt_mon_is_paused()`, so no other Wi-Fi traffic competes during
+`ota_handler()`.
+
+1.3.0-rc10 therefore (display only; inverter unchanged except the
+version bump):
+- `display/main/wifi_app.c`: log STA RSSI via `esp_wifi_sta_get_ap_info()`
+  on `IP_EVENT_STA_GOT_IP` (the `WIFI_EVENT_STA_CONNECTED` event carries
+  no RSSI) and `wifi_event_sta_disconnected_t.rssi` on disconnect, with
+  SSID/BSSID/channel; expose `wifi_app_rssi()` for the OTA start log.
+- `display/main/ota_http.c`: raise `config.task_priority` from 3 to 8
+  (above `net_task` at 5, below the watchdog heartbeat at 11), enlarge the
+  static receive buffer from 4096 to 8192 bytes, keep `recv`/`send`
+  timeouts at 120 s. Log `elapsed_ms`/`bps` after each `esp_ota_write()`
+  and total `duration`/`avg_bps` at `OTA end OK`, plus `wifi_connected`/
+  `rssi`/`ip` at OTA start, so a slow OTA can be told apart between
+  TCP/RTT/loss and flash-write latency.
+- `display/main/ui.c` / `ui_flow.c`: the 400 ms `on_tick` skips
+  clock/home/device refreshes while the OTA popup is active (popup-only
+  refresh via `refresh_ota_popup()`), and the 40 ms `on_flow` timer is
+  paused via the new `ui_ota_updating()` getter. The popup and its
+  flag-only progress updates are preserved.
+- The inverter's `main/web_ui.c` OTA handler is unchanged except the
+  header version bump.
+
+Expected throughput on a healthy link is ~60–100 kB/s (1.68 MB in
+~17–28 s) vs ~1.75–6.5 kB/s on the weak-link measurements above. A
+slow OTA now reports `OTA received ... elapsed=... bps=...` in the
+serial log and syslog, so the next diagnosis is RSSI + bps, not a
+flash-write guess.
+
+## Deferred health marking (1.3.0-rc9)
+
+`esp_ota_mark_app_valid_cancel_rollback()` is **not** called from `app_main()`
+after startup. `boot_diag_start_health_check()` creates a health-check task
+that marks the running image valid only after the first successful poll and
+MQTT connect (inverter), or 15 s after startup (display). If neither is met, a 60 s fallback calls
+`esp_ota_mark_app_invalid_rollback_and_reboot()` (health_ok=false,
+`health_reason` recorded in NVS) instead of marking the image valid.
+**1.3.0-rc9:** the health-check task never returns — it calls
+`vTaskDelete(NULL)` after `boot_diag_mark_valid()` (exactly once, guarded by
+`s_mark_valid_done`). Returning from the task in rc8 aborted it
+(`FreeRTOS: Task "health_check" should not return`, `IllegalInstruction`
+pc `0x40383e8c` via `panic_abort`). On the inverter, a graceful no-inverter
+poll timeout (`poll_failures > 0`, `failure_count` increasing, `Response
+timeout (raw=0 bytes)`, MQTT connected) is health evidence, not a crash:
+it marks valid only when no panic was captured since boot
+(`boot_diag_panic_ram_get()` generation unchanged). If the rollback in
+`boot_diag_mark_valid(false)` fails (`ESP_ERR_OTA_ROLLBACK_INVALID_STATE`
+/ "Rollback is not possible", e.g. already on `ota_0`), it logs a warning,
+persists health, and leaves the device running — no reboot, no abort.
+A panic before health marking rolls back. `boot_diag_init()` logs
+running/next partition, `ota_state` (including `PENDING_VERIFY`
+explicitly), `boot_count`, `rollback_count` (detected when the running
+partition differs from the last recorded one and the previous boot did
+not mark valid), and the persisted `last_panic` record before marking.
+In 1.3.0-rc9 the IWDT timeout is raised to 3000 ms (was 800 ms with
+SPIRAM) so a legit 900 ms gap + 1000 ms response poll completes
+before the interrupt watchdog fires. The panic handler stores the
+record in `.rtc_noinit`
+(volatile RAM only; normal `.bss` is cleared on reboot — the rc4 RAM
+record was lost before `boot_diag_init()` could read it). `boot_diag_init()`
+persists it to NVS (generation dedup) and logs it before any health
+marking. A no-inverter Modbus timeout is a recoverable timeout, not a
+panic: `read_header_scan()` / `read_exact()` poll non-blockingly
+(`uart_read_bytes(..., 0)` + `vTaskDelay(10)`) and return after
+`MODBUS_RESPONSE_TIMEOUT_MS`. `esp_ota_end()` frees the handle via its
+cleanup path on success and failure, so the finalizer must not call
+`esp_ota_abort()` after `end()`; `esp_ota_set_boot_partition()` failures
+after a successful `end()` are logged and do not abort either.
+
+**Panic-flow audit (1.3.0-rc9):** every OTA failure path in `ota_handler()`
+resumes polling, MQTT, JK-BMS and syslog before returning; the success
+path does not resume before `esp_restart()`. `mqtt_client_pause_polling()`
+releases the handle under `mqtt_lock` and clears pending/started/reconnect
+state; `mqtt_client_service()` and publish helpers are no-ops/refused
+while paused. `ota_finalize.c` uses a short-lived request semaphore and
+never logs inside a critical section. The `1.3.0-rc6` panic was a
+`mqtt_client_service()` lock-held log, not an OTA path (see `docs/mqtt.md`).
+
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": "1.2.16", "partition": ...,
-"offset": ..., "size": ...}` for the running partition (both projects
-are versioned `1.2.16`).
+`GET /version` returns `{"version": ..., "ui": "1.3.0", "partition": ...,
+"offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ...,
+"health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ...,
+"last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` for the
+running partition (both projects are versioned `1.3.0`). `GET /status.json`
+(inverter) adds `boot_count`, `rollback_count`, `ota_state`, `mark_valid_done`,
+`health_ok`, `health_reason`, and `last_panic_*` fields.
 
 ## Known issues
 
@@ -140,4 +235,9 @@ connection / `exit 56`), and a full upload can reset the device while
 `GET /version` still reports the previous partition — i.e. the new image
 did not mark valid and rolled back. The flaky link (intermittent
 `GET /version` timeouts, ping 20-66% loss) is the most likely cause;
-retry and confirm the partition swap before declaring success.
+retry and confirm the partition swap before declaring success. In
+1.3.0, slowness on a weak link (RTT ~1 s, 33% loss, ~1.75–6.5 kB/s)
+is mitigated by raising the httpd task priority, enlarging the receive
+buffer, and pausing LVGL refreshes during OTA (see above); diagnose
+further uploads with the new `OTA received ... elapsed_ms/bps` and
+`wifi_app_rssi()` logs, and expect ~60–100 kB/s on a healthy link.

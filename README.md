@@ -2,7 +2,7 @@
 
 ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
-readings on the LAN, MQTT, and the JK-BMS over BLE. Current version: `1.2.16`
+readings on the LAN, MQTT, and the JK-BMS over BLE. Current version: `1.3.0`
 (`ESPGROWATT_VERSION` in `main/config.h`).
 
 ## What it does
@@ -56,6 +56,20 @@ idf.py build
 
 The Waveshare 800×480 MQTT monitor is a separate project in `display/`.
 Build and flash it from that folder. See [display/README.md](display/README.md).
+
+**Panic-flow audit (1.3.0-rc9):** the `1.3.0-rc6` panic loop (28
+`IllegalInstruction` panics in ~90 s on `.231`, 0 IWDT) was caused by a
+lock-held `ESP_LOG` in `mqtt_client_service()`; rc8 unlocks before every
+log/syslog in `mqtt_client_service()`, `mqtt_client_init()` and
+`mqtt_client_start()` and removes nested `mqtt_state_lock()` calls.
+rc9 fixes the remaining rc8 reboot loop: the `health_check_task()` in
+`boot_diag.c` returned after marking (FreeRTOS abort, `IllegalInstruction`
+pc `0x40383e8c` every ~61 s on a USB-only device with no inverter) — rc9
+deletes the task with `vTaskDelete(NULL)` after marking exactly once,
+treats graceful no-inverter poll timeouts (`poll_failures > 0`, MQTT
+connected, no panic since boot) as health, and leaves the device running
+when rollback fails instead of rebooting/aborting.
+See [docs/mqtt.md](docs/mqtt.md) and [docs/configuration.md](docs/configuration.md).
 
 ## Flash / update
 

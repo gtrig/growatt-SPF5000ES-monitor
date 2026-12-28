@@ -2,6 +2,370 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.0 — 2026-12-28
+
+- Final release (no `-rcN` suffix): `1.3.0-rc10` verified stable on
+  `.231` (OTA partition swap `ota_1` → `ota_0`, `boot_count` 2485 → 2486,
+  `rollback_count` unchanged at 3, `health_ok:true`, `last_panic_count:0`,
+  `poll_successes` advancing 5191 → 5200, `modbus_online:true`,
+  MQTT `connected:true`, JK-BMS connected) and promoted to final
+  `1.3.0`. Version bumped from `1.3.0-rc10` to `1.3.0` in both projects
+  (`ESPGROWATT_VERSION` in `main/config.h`, `DISPLAY_VERSION` in
+  `display/main/ui_common.h`); all version strings in `main/web_ui.c`
+  (six header versions), `display/ui/lcd_monitor_mockup.html`, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/*.md`, and `docs/README.md`
+  updated to `1.3.0`. No commit, no deployment yet in this change —
+  final builds are then deployed to `.232` and the display via OTA.
+- The `1.3.0-rc10` display OTA slowness fix (see below) is included.
+
+## 1.3.0-rc10 (verified on `.231` — promoted to final `1.3.0`; final `1.3.0` pending deployment) — 2026-12-28
+
+- Display OTA slowness investigation and fix (RC increment only; no
+  major/minor/patch bump). The `1.3.0-rc9` display OTA took ~4 m 17 s
+  to upload 1,683,568 bytes (~6.5 kB/s); the first attempt aborted at
+  379,983 bytes in ~127 s at ~1.75 kB/s (`OTA receive ended early`)
+  with ping RTT 1,081–1,400 ms and 33% loss to 192.168.8.230, and
+  1,440-byte chunks every ~200–300 ms in the USB serial log. Root cause:
+  weak Wi-Fi link starving `httpd_req_recv()` — 4 KiB buffer and
+  httpd task priority 3 (below `net_task` at 5), while the 400 ms
+  LVGL tick kept refreshing home/device screens under the OTA popup.
+  `PS_NONE`, MQTT/syslog pause, and `device_ping` gating were already
+  correct, so no competing Wi-Fi traffic was found during
+  `ota_handler()`. Changes (display only):
+  - `display/main/wifi_app.c`: log STA RSSI via
+    `esp_wifi_sta_get_ap_info()` on `IP_EVENT_STA_GOT_IP` (the
+    `WIFI_EVENT_STA_CONNECTED` event carries no RSSI) and
+    `wifi_event_sta_disconnected_t.rssi` on disconnect, with SSID/BSSID/
+    channel; expose `wifi_app_rssi()`. `display/main/ota_http.c`:
+    raise `config.task_priority` from 3 to 8, enlarge the receive
+    buffer from 4096 to 8192 bytes, keep `recv`/`send` timeouts at 120
+    s; log `elapsed_ms`/`bps` after each `esp_ota_write()`, total
+    `duration`/`avg_bps` at `OTA end OK`, and `wifi_connected`/`rssi`/
+    `ip` at OTA start. `display/main/ui.c` / `ui_flow.c`: the 400 ms
+    `on_tick` skips clock/home/device refreshes while the OTA popup is
+    active (popup-only refresh) and the 40 ms `on_flow` timer is paused
+    via a new `ui_ota_updating()` getter. `display/main/main.c`: fix
+    the watchdog comment to httpd priority 8.
+  - Version bumped to `1.3.0-rc10` in both projects (RC increment
+    only; do not bump minor/patch). Inverter `main/web_ui.c` header
+    strings bumped to `1.3.0-rc10`; docs (`README.md`, `docs/*.md`,
+    `display/README.md`, `display/ui/README.md`, mockup) updated.
+  - No commit, no deployment (builds only, per PM). The `1.3.0-rc9`
+    display OTA itself verified successfully: partition swapped
+    `ota_0` → `ota_1`, `boot_count` 575 → 576, `health_ok:true`,
+    `last_panic_count:0`.
+
+## 1.3.0-rc9 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Fix the remaining `1.3.0-rc8` reboot loop (health-check task abort, not
+  polling/MQTT/IWDT). On `.231` (USB-only, no inverter), every ~61–62 s the
+  `health_check_task()` in `main/boot_diag.c` called
+  `boot_diag_mark_valid(false)`, failed to roll back (`esp_ota_mark_app_invalid_rollback_and_reboot()`
+  returned `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` / "Rollback is not possible"
+  on `ota_0`), then returned from the task — FreeRTOS aborted it
+  (`IllegalInstruction` pc `0x40383e8c`, panic capture `generation` advancing).
+  The task never marks valid on a USB-only device because `poll_successes`
+  never increases, so graceful poll timeouts (`Response timeout (raw=0 bytes)`,
+  `failure_count` increasing, `modbus_online:false`) were treated as health
+  failures. Fix in `main/boot_diag.c`:
+  - `health_check_task()` never returns: it calls `vTaskDelete(NULL)` after
+    `boot_diag_mark_valid()` (exactly once, guarded by `s_mark_valid_done`).
+  - Graceful no-inverter health: mark valid when `poll_failures > 0` and
+    `failure_count > 0` and MQTT is connected (or MQTT not enabled) and the
+    RAM panic generation has not increased since health-check start
+    (`boot_diag_panic_ram_get()` baseline). Do not mark valid if a panic was
+    captured since boot — mark invalid instead.
+  - `boot_diag_mark_valid(false)`: if rollback fails, log a warning, persist
+    health, and leave the device running; only a successful rollback reboots.
+    No reboot/abort on `ESP_ERR_OTA_ROLLBACK_INVALID_STATE` or any error.
+- Display: `display/main/boot_diag.c` `health_check_task()` applies the same
+  `vTaskDelete(NULL)` fix after `boot_diag_mark_valid(true)` (15 s time-based
+  marking); `boot_diag_mark_valid(false)` uses the same rollback-failure
+  handling as the inverter.
+- Version bumped to `1.3.0-rc9` in both projects (RC increment only; do
+  not bump minor/patch while fixing panics). Docs (`README.md`,
+  `docs/*.md`, `display/README.md`, `display/ui/README.md`, mockup) updated.
+  No commit, no deployment (builds only, per PM).
+
+## 1.3.0-rc8 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Fix the `1.3.0-rc6` panic loop (28 `IllegalInstruction` panics in ~90 s,
+  0 IWDT) on `.231` (USB-only, no inverter, no HTTP stabilisation). Root
+  cause: `mqtt_client_service()` in `main/mqtt_client_app.c` acquired
+  `mqtt_state_lock()` at line 1465 and never released it before the diag
+  `ESP_LOGW` at 1491, the nested `mqtt_state_lock()` at 1499 inside the
+  outer lock, and `mqtt_client_mark_start_pending()` at 1519 (which itself
+  acquires `mqtt_state_lock()`). The nested `portENTER_CRITICAL` + `ESP_LOG`
+  inside the held lock aborted in `lock_acquire_generic` via
+  `esp_log_va`/`_vfprintf_r`. Fixed by unlocking before any log/syslog and
+  before `mark_start_pending()`; diag/paused logs now snapshot state under
+  a fresh lock and log after unlock. The `1.3.0-rc7` fix (missing
+  `mqtt_state_unlock()` in `mqtt_client_service()`) is subsumed here.
+- Full panic-flow review (not just the first panic):
+  - `mqtt_client_init()`: topic/password warning logs moved after
+    `mqtt_unlock()` (snapshot topics/password first); `mqtt_client_start()`:
+    re-check log, init-failure and start-failure logs moved after
+    `mqtt_unlock()` / after `mqtt_client_release()`; `mqtt_init_mutex()`
+    failure log replaced with lock-free `ESP_EARLY_LOGE` inside
+    `portENTER_CRITICAL`.
+  - `mqtt_client_mark_start_pending()` / `mqtt_client_notify_wifi_ready()` /
+    `mqtt_client_wifi_ready()`: already unlock before logging (verified).
+  - `poll_once()` / `growatt_modbus.c`: no `ESP_LOG` / `portENTER_CRITICAL` /
+    app-state lock held during UART I/O; bounded `modbus_flush_input_bounded()`
+    (100 ms, 64-byte cap). `polling_task` delays the first `poll_once()` by
+    2000 ms and feeds the TWDT.
+  - `syslog_client.c` / `boot_diag.c` / `panic_capture.c` /
+    `__wrap_esp_panic_handler()`: ISR-safe, RAM-only capture; no locks/heap/NVS/
+    scheduler inside critical sections; `boot_diag_panic_ram_capture()` is
+    ISR-safe, NVS persistence deferred to normal boot context.
+  - `jk_bms_ble.c` critical sections (389, 463, 941): no logs inside.
+    `ota_finalize.c` / `ota_http.c` / `ota_handler`: pause/resume of polling,
+    MQTT, JK-BMS and syslog on every failure path; success path does not
+    resume before `esp_restart()`.
+  - Display audit: `syslog_client.c`, `model.c`, `settings.c`, `ota_http.c`,
+    `boot_diag.c`, `panic_capture.c` — no log inside `portENTER_CRITICAL` /
+    lock holds; `GET /version` unreachable on `.230` is an ARP-incomplete /
+    network issue, not a panic loop (documented as such).
+  - Remaining `portMAX_DELAY` semaphore takes are mutexes (`mqtt_lock`,
+    `mqtt_state_lock`, `app_state_take_lock`, `write_lock`, `model_lock`,
+    `settings_take_lock`, `error_log`, `wifi_scan`) whose holders are
+    short-lived and never hold the lock while logging or blocking UART I/O;
+    `ota_finalize` request semaphore is also short-lived. Bounded
+    `uart_flush_input()` was replaced, not the mutexes.
+- Version bumped to `1.3.0-rc8` in both projects (RC increment only; do
+  not bump minor/patch while fixing panics). `1.3.0-rc7` is subsumed.
+- Verified: both projects build (`ESPGrowatt.bin` 0x184940, 49% free,
+  SHA256 `433cb757e0812d0d5bb2ad61c5b53615a7134519193d42b32825a2faa410fcd6`;
+  `ESPGrowattDisplay.bin` 0x19af90, 46% free, SHA256
+  `6e7933f13ea4ea624174143da79cf1092e570e71513af713c36f73704185f236`);
+  `CONFIG_ESP_INT_WDT_TIMEOUT_MS=3000` in both `build/config/sdkconfig.h`.
+  No commit, no deployment (`.231` only, USB-only; `.232` and display
+  OTA not attempted on the unstable `rc6` build).
+
+## 1.3.0-rc6 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Fix IWDT panic loop: `CONFIG_ESP_INT_WDT_TIMEOUT_MS` was 800 ms
+  (SPIRAM default) — shorter than a legit Modbus poll (900 ms gap +
+  1000 ms response timeout). 34 `Interrupt wdt timeout on CPU0`
+  panics in ~70 s on first poll after `polling_uart_begin` in
+  `xQueueSemaphoreTake` / `uart_read_bytes` / `read_header_scan`.
+  Set `CONFIG_ESP_INT_WDT_TIMEOUT_MS=3000` and
+  `CONFIG_ESP_INT_WDT_CHECK_CPU1=y` in both `sdkconfig.defaults`
+  (verify in build config); IWDT kept enabled as a safety net.
+- Replace blocking `uart_flush_input()` (`xSemaphoreTake(rx_mux,
+  portMAX_DELAY)`, RX IRQ disable) with `modbus_flush_input_bounded()`:
+  100 ms deadline, 64-byte cap, `uart_get_buffered_data_len()` +
+  `uart_read_bytes(..., 0)` + `vTaskDelay(10/1)`. Applied in
+  `modbus_transaction()`, `modbus_write_single_register()`, and
+  `modbus_raw_capture_ex()`; `modbus_write_holding_register()` uses
+  the single-register path, so it inherits the fix.
+- All Modbus reads poll `uart_get_buffered_data_len()` before
+  `uart_read_bytes(..., 0)` via `modbus_read_one_byte()` and yield
+  `vTaskDelay(1)` between every byte, even on success. No tight
+  loop without a delay/deadline check in `read_header_scan()`,
+  `read_exact()`, `read_write_response_scan()`,
+  `modbus_raw_capture_ex()`.
+- `polling_task()` delays the first `poll_once()` by 2 s (logged),
+  feeds the TWDT at loop start and after each chunk
+  (`esp_task_wdt_reset()` in `poll_chunk_diag()` and after
+  `poll_once()`). TWDT feeding does not reset IWDT — the IWDT
+  timeout raise is the fix.
+- Display: no UART/Modbus, so only the IWDT bump (no flush fix).
+  No display panic was found in available logs (rc2 monitor);
+  `GET /version` reachability on rc6 is pending deployment.
+- Verified: `Last panic (RAM)` worked in rc5 (generations 5→38,
+  persisted). Not regressed in rc6.
+- Version bumped to `1.3.0-rc6` in both projects (RC increment only).
+
+## 1.3.0-rc5 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Fix `read_header_scan()` / `read_exact()` / `read_write_response_scan()` /
+  `modbus_raw_capture_ex()` blocking in `uart_read_bytes(..., 100 ms)`.
+  The rc4 loop (22 panics in ~90 s, ~400 ms after `polling_uart_begin`,
+  in `vListInsert` / `vTaskPlaceOnEventList` / `xRingbufferReceiveUpTo` /
+  `uart_read_bytes` / `read_header_scan` / `modbus_transaction` / `poll_once`)
+  was the blocking UART read itself, starving the TWDT idle task.
+  Now non-blocking: `uart_read_bytes(..., 0)` + `vTaskDelay(10)` +
+  `deadline_expired()` after each poll. A missing inverter times out
+  after `MODBUS_RESPONSE_TIMEOUT_MS` (1000 ms), returns `-1` / partial
+  count, `modbus_transaction()` returns `MB_ERR_TIMEOUT` / `MB_ERR_BAD_RESPONSE`,
+  `poll_once()` calls `poll_chunk_failed()` (`modbus_online=false`,
+  `failure_count++`) and continues — no panic, no hang, HTTP stays
+  reachable. "No inverter attached" is a recoverable timeout, not a panic.
+- `polling_task` now subscribes to the TWDT (`esp_task_wdt_add(NULL)`)
+  and feeds it on every loop iteration (`esp_task_wdt_reset()` before
+  `poll_once()` and after `polling_uart_end()`). `idle_core_mask`
+  remains `0x3` (both cores monitored) and `trigger_panic=true` remains.
+- Per-chunk diagnostics in `poll_once()` (1.3.0-rc5): `poll_chunk_diag()`
+  logs result, duration, `last_raw_count` and `last_error` after each
+  transaction completes, outside any blocking UART I/O.
+- Panic RAM persistence fix: the rc4 RAM record was in normal `.bss`,
+  cleared on reboot, so `Last panic (RAM)` never appeared. In 1.3.0-rc5
+  it is in `.rtc_noinit` (`RTC_NOINIT_ATTR`) with a magic guard;
+  `boot_diag_init()` logs it if `generation>0` and persists it via
+  `boot_diag_panic_ram_persist()` (generation dedup).
+- Version bumped to `1.3.0-rc5` in both projects (RC increment only).
+
+## 1.3.0-rc4 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Panic handler rewritten to be ISR-safe / RAM-only. The rc3 handler
+  called `xTaskGetCurrentTaskHandle()`, `pcTaskGetName()`,
+  `esp_timer_get_time()`, `esp_get_free_internal_heap_size()`,
+  `heap_caps_get_largest_free_block()`, `polling_is_paused()/enabled()`,
+  `ota_finalize_ready()`, `g_state` access, `mqtt_panic_connected()`,
+  `boot_diag_get_last_panic()` (NVS read + locks) and
+  `boot_diag_save_panic_record()` (NVS open/set/commit, locks, retry).
+  All block in panic context (interrupts disabled, scheduler stopped)
+  and themselves triggered "Interrupt wdt timeout on CPU0" panics in a
+  loop (2 panics in ~90 s, first frame `__wrap_esp_panic_handler`).
+  Now `__wrap_esp_panic_handler()` reads only `panic_info_t` fields
+  (`reason`, `description`, `core`, `addr`, `frame`, `exception`) via
+  `panic_print_str` only and stores the record in a volatile static
+  RAM structure (`boot_diag_panic_ram_capture()`). No locks, no heap,
+  no scheduler, no NVS, no g_state/mqtt/polling calls in panic context.
+- NVS persistence deferred to next boot: `boot_diag_init()` reads the
+  volatile RAM record and persists it via `boot_diag_panic_ram_persist()`
+  (normal task context, proper error handling, generation-based dedup
+  via `last_panic_generation`). RAM is not cleared until the next
+  panic overwrites it. `boot_diag_save_panic_record()` removed from both
+  projects.
+- `boot_count=1099` / `ota_state=VALID(2)` / `last_mark_valid=0` explained:
+  `boot_diag_init()` increments `boot_count` on every boot (load+1);
+  `ota_state=VALID` means a previous boot's health check marked the
+  image valid; `last_mark_valid=0` is the flag loaded from the previous
+  boot (init resets it to `false` after loading once, to consume it).
+  It is not evidence of an invalid image.
+- Polling watchdog audit: `modbus_wait_for_gap()` / `read_header_scan()`
+  / `read_exact()` contain no `portENTER_CRITICAL` and no `ESP_LOG`;
+  worst-case `poll_once()` is ~9.5 s (5 chunks × (900 ms gap + 1000 ms
+  timeout)). No `app_state_lock` / `mqtt_lock` is held during blocking
+  UART I/O; `polling_uart_begin()` / `polling_uart_end()` are flag-only.
+  The rc3 panic loop was the panic handler itself, not polling starvation.
+- Version bumped to `1.3.0-rc4` in both projects (RC increment only).
+
+## 1.3.0-rc3 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Fix `.231` panic loop (`IllegalInstruction` in `modbus_transaction` at
+  `growatt_modbus.c:232`, `lock_acquire_generic` in `_vfprintf_r` ->
+  `esp_log_va`): removed **all** `ESP_LOG*` calls from `growatt_modbus.c`
+  (19 calls in `modbus_transaction()`, `read_header_scan()`,
+  `read_write_response_scan()`, `modbus_write_single_register()`,
+  `modbus_raw_capture_ex()`, `modbus_set_baud()`). `read_header_scan()`,
+  `read_exact()`, `modbus_wait_for_gap()`, `poll_once()` and
+  `polling_task()` had no `portENTER_CRITICAL` / ISR / cache-frozen
+  `ESP_LOG` calls; poll_once/polling_task logs are outside `app_state_lock`.
+  Root cause: ESP-IDF log mutex contention (ESP-IDF issue #4412) — `ESP_LOG`
+  in the polling loop starved the watchdog heartbeat before
+  `esp_ota_mark_app_valid_cancel_rollback()`, so the bootloader rolled back.
+- Panic persistence hardened: `boot_diag_save_panic_record()` now returns
+  `esp_err_t`, checks `nvs_open`/`nvs_set`/`nvs_commit` and reports
+  failures via `panic_print_str()` only (no `ESP_LOG`/locks in panic
+  context), retrying `nvs_open` once. `boot_diag_init()` still does not
+  clear the record and logs `PENDING_VERIFY` explicitly before health
+  marking. `panic_capture` prints the save result. Previous `rc2` silent
+  failures left `last_panic_count:0` / `reason:"(none)"`.
+- OTA health marking: `boot_diag_mark_valid(false, ...)` now calls
+  `esp_ota_mark_app_invalid_rollback_and_reboot()` instead of marking
+  valid; `boot_diag_mark_valid(true, ...)` alone marks valid. Inverter
+  health check marks on first successful poll + MQTT connect (1 s poll,
+  30 s MQTT fallback, 60 s overall). Display: 15 s time-based check.
+- Inverter OTA now pauses MQTT and JK-BMS BLE: `mqtt_client_pause_polling()`
+  / `mqtt_client_resume_polling()` release the handle via
+  `mqtt_client_release()`, clear `s_mqtt_start_pending`/`s_mqtt_started`/
+  `s_reconnect_pending`, set `s_mqtt_ota_paused` (service/start/publish
+  no-op, reconnect scheduling refused). `polling_task` no longer calls
+  `mqtt_client_service()` during OTA. `jk_bms_ble_pause_ota()` defers BLE
+  scan/handshake. `GET /mqtt_status` exposes `ota_paused`,
+  `last_ota_pause_ms`, `last_ota_resume_ms`, `publish_attempts_during_ota`.
+  Display already paused MQTT via `mqtt_mon_pause_polling()` / `syslog_client_pause(true)`.
+- Watchdog decision: `trigger_panic=true` retained. The panic is no longer
+  treated as heartbeat starvation — it was log-mutex contention in
+  `modbus_transaction`; after removing those logs the watchdog still
+  needs to panic on starvation of idle cores. ISR remains flag-only.
+- Version bumped to `1.3.0-rc3` in both projects (RC increment only).
+
+## 1.3.0-rc2 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Panic logging: `__wrap_esp_panic_handler()` in `main/panic_capture.c` and
+  `display/main/panic_capture.c` (linker wrap `-Wl,--wrap=esp_panic_handler`)
+  runs before the original `esp_panic_handler()`, captures reason,
+  description, current task, core, pc/sp, exception, uptime, heap, and
+  OTA/Wi-Fi/MQTT/polling flags, prints a summary via `panic_print_str()`
+  (no `ESP_LOG`, no locks in panic context), and persists the record to
+  NVS `settings` / `lcdmon` as `last_panic_*`. On next boot
+  `boot_diag_init()` logs it via `ESP_LOGE` + `syslog_client_error()` as
+  `Last panic: ... (count=N, ...)`. `GET /version` and `GET /status.json`
+  (inverter) and `GET /version` / `GET /syslog_status` (display) expose
+  `last_panic_*`. The watchdog ISR handler sets a deferred flag only
+  (re-entering `esp_task_wdt_print_triggered_tasks()` in ISR context is
+  unsafe); `trigger_panic=true` remains the last resort.
+- Deferred OTA health marking: `boot_diag_start_health_check()` marks
+  the running image valid only after the first successful poll + MQTT
+  connect (inverter, 60 s fallback) or 15 s after startup (display);
+  `app_main()` no longer calls `esp_ota_mark_app_valid_cancel_rollback()`
+  immediately. `boot_diag_init()` logs running/next partition, `ota_state`,
+  `boot_count`, `rollback_count` (detected when the running partition
+  changes without `mark_valid`), and the persisted `last_panic`. OTA
+  finalizer logging clarifies that `esp_ota_end()` frees the handle on
+  success and failure (no `esp_ota_abort()` after `end()`) and logs
+  `esp_ota_end` / `esp_ota_set_boot_partition` failures.
+- MQTT crash-loop fixes: publish helpers hold `mqtt_lock` through
+  `esp_mqtt_client_publish()`; `mqtt_client_start()` re-checks the
+  already-connected guard under `mqtt_lock` before release/init; service
+  skips the start call when Wi-Fi is not ready (keeps `start_pending`).
+- Version bumped to `1.3.0-rc2` in both projects (RC increment only);
+  docs (`docs/ota.md`, `docs/architecture.md`, `docs/configuration.md`,
+  `docs/web-ui.md`, `docs/mqtt.md`) and UI headers updated.
+
+## 1.3.0-rc1 (in progress — pending `.231` verification; final `1.3.0` pending verification/deployment) — 2026-12-28
+
+- Watchdog diagnostics: `watchdog_heartbeat_task` now measures reset delta,
+  logs reset errors immediately, and logs a throttled (10 s / delta > 1100 ms)
+  diagnostic line with uptime, reset count, last delta, free heap, largest
+  free internal block, and `esp_task_wdt_status()`. `watchdog_init` logs
+  the config (timeout, `idle_core_mask`, `trigger_panic`) and heartbeat
+  creation success/failure with stack size. The weak
+  `esp_task_wdt_isr_user_handler()` is a deliberate no-op: the IDF ISR
+  already calls `esp_task_wdt_print_triggered_tasks()`, and re-entering it
+  in ISR context (no ESP_LOG, no locks) is unsafe. `trigger_panic=true`
+  remains the last resort.
+- Polling diagnostics: `poll_once()` logs per-chunk duration and result,
+  `poll_chunk_failed()` logs start/duration, and a summary log records
+  failed-chunk counts. `poll_successes`, `poll_failures`, and
+  `last_poll_duration_ms` are exposed via `GET /status.json`. `polling_task`
+  logs loop duration, `mqtt_client_service()` duration, and
+  `polling_uart_begin`/`polling_uart_end` transitions.
+- Wi-Fi recovery logs: `wifi_event_handler` logs disconnect reason, RSSI,
+  SSID/BSSID, IP state, and `got_ip`/`attempted`/`fallback` flags with
+  first-3-then-10 s-summary throttling. `wifi_monitor_task` logs
+  `esp_wifi_connect()` return values, retry counts/max, AP-fallback
+  reasons, and AP-retry reboot reasons. `mqtt_client_wifi_ready()` logs
+  readiness transitions only (not every poll).
+- MQTT recovery / transmission: `mqtt_client_service()` logs a deferred
+  start when polling is paused (OTA), clears stuck `s_mqtt_started`
+  while disconnected, logs reconnect attempts and `mqtt_client_start()`
+  return values, and runs even when polling is disabled. Publish helpers
+  return `esp_err_t` (`ESP_OK` / `ESP_ERR_INVALID_STATE` / `ESP_FAIL`);
+  counters (`publish_attempts`, `publish_success`, `publish_failed`,
+  `publish_dropped_disconnected`, `reconnect_attempts`, `disconnects`,
+  `errors`, `last_connect_ms`, `last_disconnect_ms`, `last_publish_ms`)
+  are exposed via `GET /mqtt_status`, with throttled failure logs
+  (5 s) and event-handler logging of `event_id` / `error_handle` details.
+- Syslog diagnostics: hostname is `g_state->device_id` (lock copy,
+  UTF-8) on the inverter, falling back to MAC-hex with warn-once, and
+  `GRWDisplay` unconditionally on the display. `syslog_client` counters
+  (`resolve_failed`, `send_failed`, `queue_drops`, `dropped_*`,
+  `gated`, plus `poll_failures` / `wifi_disconnects` / `mqtt_disconnects`
+  forwarded via syslog) are exposed via `GET /syslog_status` (both
+  projects, no new endpoints). Gated/backoff/socket-retry logging is
+  throttled; `syslog task started` / `syslog config updated` logs include
+  the hostname. Socket() failures retry forever with throttled logging.
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.3.0-rc1` (RC suffix;
+  do not use bare `1.3.0` or `1.2.17`), and the six `main/web_ui.c`
+  header versions and the mockup header. Final `1.3.0` is pending
+  `.231` verification (`.232` must not receive RC builds).
+
 ## 1.2.16 — 2026-12-27
 
 - Display: replace the MQTT header icon with `LV_SYMBOL_LOOP` (0xF079).

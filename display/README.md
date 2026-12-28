@@ -15,10 +15,10 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.2.16`
+The home header shows the display firmware version as `ESPGrowatt v1.3.0`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.2.16 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.16`).
+`LCD monitor v1.3.0 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.0`).
 The syslog queue is 32 × 256 B (`SYSLOG_QUEUE_LEN 256`, `s_work_msg`
 `SYSLOG_QUEUE_LEN - 160` = 96 B, `s_work_sd` 512 B) with heap-allocated
 work buffers and no `record[2048]` on the main-task stack.
@@ -140,7 +140,17 @@ values and the default password `test1234`). `GET /syslog_status`
   difference), preserving slide direction on wraps. `home_page_step()`
   animates the newly rebuilt home body sliding in from +/-160 px to x=0
   over 300 ms (ease-out) instead of an instant rebuild.
-- Home header status icons (v1.2.16): the former Wi-Fi / MQTT text pills
+- Panic-flow audit (1.3.0-rc9): no log inside `portENTER_CRITICAL` / lock
+  holds in `display/main/syslog_client.c`, `model.c`, `settings.c`,
+  `ota_http.c`, `boot_diag.c` or `panic_capture.c`; the panic handler is
+  ISR-safe (RAM-only) and defers NVS persistence to boot. The display's
+  `GET /version` unreachable on `192.168.8.230` is an ARP-incomplete /
+  network issue, not a panic loop. In 1.3.0-rc9, `health_check_task()` in
+  `display/main/boot_diag.c` never returns — after `boot_diag_mark_valid()`
+  (15 s time-based) it calls `vTaskDelete(NULL)` exactly once, and a failed
+  `esp_ota_mark_app_invalid_rollback_and_reboot()` persists health and
+  leaves the device running instead of aborting.
+- Home header status icons (v1.3.0-rc9): the former Wi-Fi / MQTT text pills
   are now icon-only, non-clickable status indicators. Wi-Fi uses
   `LV_SYMBOL_WIFI` (0xF1EB) and MQTT uses `LV_SYMBOL_LOOP` (0xF079), the
   circular/loop symbol for the publish/subscribe loop, replacing the
@@ -199,7 +209,15 @@ values and the default password `test1234`). `GET /syslog_status`
   the bar at 100% with a "Verifying firmware..." status. The 400 ms LVGL
   tick updates the bar (`lv_bar_set_value`, 560×260 panel) from the
   volatile counters, never from the httpd task; aborts reset them via
-  `ota_popup_abort()`.
+  `ota_popup_abort()`. In 1.3.0, the 400 ms tick skips clock/home/device
+  refreshes while the OTA popup is active (popup-only refresh) and the
+  40 ms flow timer is paused via `ui_ota_updating()`, so LVGL redraws do
+  not compete with `httpd_req_recv()`. The httpd task priority is raised
+  from 3 to 8 (above `net_task` at 5) and the receive buffer enlarged from
+  4 KiB to 8 KiB, with `recv`/`send` timeouts kept at 120 s. `wifi_app.c`
+  logs STA RSSI on `IP_EVENT_STA_GOT_IP` / `WIFI_EVENT_STA_DISCONNECTED`
+  and `ota_http.c` logs `elapsed_ms`/`bps` after each `esp_ota_write()` and
+  total duration/average bps at `OTA end OK`; see `docs/ota.md`.
 - `esp_ota_begin()`, `esp_ota_end()` / `esp_ota_set_boot_partition()` run
   from an internal-DRAM finalizer task (`ota_finalize.c`, 16 KiB internal
   stack, created early in `app_main()` before LVGL/net_task), not from

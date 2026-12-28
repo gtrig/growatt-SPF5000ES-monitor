@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ESPGrowatt LCD monitor — UI/UX MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
-     Updated: 2026-12-27 (v1.2.16: MQTT header icon changed from LV_SYMBOL_ENVELOPE (0xF0E0) to LV_SYMBOL_LOOP (0xF079) — circular/loop symbol for MQTT's publish/subscribe loop; v1.2.15: home header Wi-Fi/MQTT text pills replaced with icon-only status indicators — LV_SYMBOL_WIFI (0xF1EB) and LV_SYMBOL_ENVELOPE (0xF0E0, messaging stand-in for MQTT), green COL_OK when connected / red COL_BAD when down, non-clickable; v1.2.14: Controls Ping/Restart in the same 2-column grid as the six command buttons — 4th row, Ping COL_CARD2, Restart dark red 0x3a1b1b, no separate action row; v1.2.13: flex-stretch fix — explicit 226 px Settings grid / 204 px Edit-device grid, START/no-grow; 2-column Settings cards, 64 px Edit-device fields, 36 px Syslog levels)
+     Updated: 2026-12-28 (v1.3.0-rc10: header version bump only — OTA slowness fix (httpd priority / receive buffer / LVGL refresh pause / RSSI+throughput logging) is firmware-side, no mockup change; v1.3.0-rc9: header version bump only — health-check task `vTaskDelete` fix and hostname `GRWDisplay` are firmware-side, no mockup change; v1.2.16: MQTT header icon changed from LV_SYMBOL_ENVELOPE (0xF0E0) to LV_SYMBOL_LOOP (0xF079) — circular/loop symbol for MQTT's publish/subscribe loop; v1.2.15: home header Wi-Fi/MQTT text pills replaced with icon-only status indicators — LV_SYMBOL_WIFI (0xF1EB) and LV_SYMBOL_ENVELOPE (0xF0E0, messaging stand-in for MQTT), green COL_OK when connected / red COL_BAD when down, non-clickable; v1.2.14: Controls Ping/Restart in the same 2-column grid as the six command buttons — 4th row, Ping COL_CARD2, Restart dark red 0x3a1b1b, no separate action row; v1.2.13: flex-stretch fix — explicit 226 px Settings grid / 204 px Edit-device grid, START/no-grow; 2-column Settings cards, 64 px Edit-device fields, 36 px Syslog levels)
      Status: DESIGN ONLY. Do not implement LVGL or display firmware until this
      mockup is approved. Open in any browser. The panel is exactly 800x480.
      No backend: all values are simulated.
@@ -337,7 +337,7 @@ function headerHome(){
      loop — replacing the former LV_SYMBOL_ENVELOPE envelope. Green (ok)
      when connected, red (bad) when down. */
   const wifiOk = !!ui.wifiSsid, mqttOk = !!ui.mqttHost;
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.2.16</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.3.0</div><div class="grow"></div>
     <span class="hdr-icon ${wifiOk ? 'ok' : 'bad'}" aria-label="Wi-Fi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5c2.8-4.5 6-6.5 8-6.5s5.2 2 8 6.5"/><path d="M7.5 14c2.2-3.5 4.5-5 5.5-5s3.3 1.5 5.5 5"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></svg></span>
     <span class="hdr-icon ${mqttOk ? 'ok' : 'bad'}" aria-label="MQTT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7c3.5-2.5 7.5-2.5 11-1.5"/><path d="M15.5 4.5l2 2.5-2 1"/><path d="M19 17c-3.5 2.5-7.5 2.5-11 1.5"/><path d="M8.5 19.5l-2-2.5 2-1"/></svg></span>
     ${deviceDotsHtml()}
