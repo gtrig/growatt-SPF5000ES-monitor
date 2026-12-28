@@ -10,6 +10,7 @@
 #include "esp_system.h"
 #include "esp_ota_ops.h"
 #include "esp_task_wdt.h"
+#include "esp_heap_caps.h"
 #include "config.h"
 #include "state.h"
 #include "growatt_modbus.h"
@@ -19,6 +20,7 @@
 #include "mqtt_client_app.h"
 #include "syslog_client.h"
 #include "ota_finalize.h"
+#include "boot_diag.h"
 #include "wifi_scan.h"
 #include "error_log.h"
 #include "nimble/nimble_port.h"
@@ -46,6 +48,26 @@ static const char *TAG = "app";
  * even during BLE notification storms / scan churn. */
 #define WATCHDOG_HEARTBEAT_PRIORITY 13
 
+/* Deferred watchdog diagnostic queue (1.3.0-rc2): ISR sets a flag only
+ * (no locks, no ESP_LOG, no re-entering esp_task_wdt_print_triggered_tasks).
+ * The heartbeat task polls the flag and logs it, but trigger_panic=true
+ * resets the device before the heartbeat can consume it, so this queue is
+ * best-effort documentation of the intended deferred diagnostic; the
+ * pre-panic heartbeat diag lines and the persisted last-panic record
+ * (panic_capture.c) are the diagnosable signals. */
+static volatile uint32_t s_wdt_trigger_count = 0;
+static volatile uint64_t s_wdt_trigger_ms = 0;
+
+void esp_task_wdt_isr_user_handler(void)
+{
+    /* Deferred flag only: diagnostics already printed by the IDF ISR itself.
+     * Re-entering esp_task_wdt_print_triggered_tasks() here risks duplicate
+     * reporting and lock/SLIST access in ISR context; ESP_LOG / locks are
+     * prohibited in ISR context. */
+    s_wdt_trigger_count++;
+    s_wdt_trigger_ms = app_now_ms();
+}
+
 static void watchdog_heartbeat_task(void *arg)
 {
     (void)arg;
@@ -59,10 +81,48 @@ static void watchdog_heartbeat_task(void *arg)
     ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
              (int)WATCHDOG_TIMEOUT_MS);
     syslog_client_info("watchdog_heartbeat subscribed (timeout %d ms)", (int)WATCHDOG_TIMEOUT_MS);
+    uint64_t last_reset_ms = 0;
+    uint64_t last_diag_ms = 0;
+    uint32_t reset_count = 0;
+    uint64_t last_delta_ms = 0;
     while (true) {
         /* Feed the watchdog for this task only. No I/O, no locks, no
          * blocking calls: this is the sole heartbeat source. */
-        esp_task_wdt_reset();
+        uint64_t now_ms = app_now_ms();
+        if (last_reset_ms != 0) {
+            last_delta_ms = now_ms - last_reset_ms;
+        }
+        last_reset_ms = now_ms;
+        reset_count++;
+        esp_err_t reset_err = esp_task_wdt_reset();
+        if (reset_err != ESP_OK) {
+            ESP_LOGE(TAG, "watchdog_heartbeat: esp_task_wdt_reset failed: %s (%d) uptime=%llu reset_count=%u last_delta=%llu",
+                     esp_err_to_name(reset_err), (int)reset_err,
+                     (unsigned long long)now_ms, reset_count, (unsigned long long)last_delta_ms);
+            syslog_client_error("watchdog_heartbeat: esp_task_wdt_reset failed: %s (%d) uptime=%llu reset_count=%u last_delta=%llu",
+                                esp_err_to_name(reset_err), (int)reset_err,
+                                (unsigned long long)now_ms, reset_count, (unsigned long long)last_delta_ms);
+        }
+        if (s_wdt_trigger_count > 0) {
+            ESP_LOGW(TAG, "watchdog ISR deferred diagnostic: trigger_count=%u last_trigger_ms=%llu (panic may reset before consumption)",
+                     s_wdt_trigger_count, (unsigned long long)s_wdt_trigger_ms);
+            syslog_client_warn("watchdog ISR deferred diagnostic: trigger_count=%u last_trigger_ms=%llu (panic may reset before consumption)",
+                               s_wdt_trigger_count, (unsigned long long)s_wdt_trigger_ms);
+            s_wdt_trigger_count = 0;
+        }
+        bool anomalous = last_delta_ms > 1100;
+        if (anomalous || (last_diag_ms == 0 || now_ms - last_diag_ms >= 10000)) {
+            last_diag_ms = now_ms;
+            esp_err_t status = esp_task_wdt_status(NULL);
+            ESP_LOGW(TAG, "watchdog heartbeat diag: uptime=%llu reset_count=%u last_delta=%llu ms free_heap=%u largest_free=%u status=%s (%d) anomalous=%d",
+                     (unsigned long long)now_ms, reset_count, (unsigned long long)last_delta_ms,
+                     esp_get_free_internal_heap_size(), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                     esp_err_to_name(status), (int)status, (int)anomalous);
+            syslog_client_warn("watchdog heartbeat diag: uptime=%llu reset_count=%u last_delta=%llu ms free_heap=%u largest_free=%u status=%s (%d) anomalous=%d",
+                               (unsigned long long)now_ms, reset_count, (unsigned long long)last_delta_ms,
+                               esp_get_free_internal_heap_size(), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                               esp_err_to_name(status), (int)status, (int)anomalous);
+        }
         vTaskDelay(WATCHDOG_HEARTBEAT_MS / portTICK_PERIOD_MS);
     }
 }
@@ -74,6 +134,12 @@ static void watchdog_init(void)
         .idle_core_mask = (1 << 0) | (1 << 1),
         .trigger_panic = true,
     };
+    ESP_LOGI(TAG, "watchdog config: timeout=%d ms, idle_core_mask=0x%02x, trigger_panic=%d, heartbeat_priority=%d, heartbeat_stack=%d",
+              (int)WATCHDOG_TIMEOUT_MS, (int)config.idle_core_mask, (int)config.trigger_panic,
+              WATCHDOG_HEARTBEAT_PRIORITY, WATCHDOG_HEARTBEAT_STACK);
+    syslog_client_info("watchdog config: timeout=%d ms, idle_core_mask=0x%02x, trigger_panic=%d, heartbeat_priority=%d, heartbeat_stack=%d",
+                       (int)WATCHDOG_TIMEOUT_MS, (int)config.idle_core_mask, (int)config.trigger_panic,
+                       WATCHDOG_HEARTBEAT_PRIORITY, WATCHDOG_HEARTBEAT_STACK);
     esp_err_t init_err = esp_task_wdt_init(&config);
     if (init_err == ESP_ERR_INVALID_STATE) {
         /* Already initialized (e.g. CONFIG_ESP_TASK_WDT_INIT was set);
@@ -95,8 +161,15 @@ static void watchdog_init(void)
                                  WATCHDOG_HEARTBEAT_STACK, NULL,
                                  WATCHDOG_HEARTBEAT_PRIORITY, NULL);
     if (ret != pdPASS) {
-        ESP_LOGE(TAG, "watchdog_heartbeat creation failed: %d", (int)ret);
-        syslog_client_error("watchdog_heartbeat creation failed: %d", (int)ret);
+        ESP_LOGE(TAG, "watchdog_heartbeat creation failed: %d (stack=%d priority=%d)",
+                 (int)ret, WATCHDOG_HEARTBEAT_STACK, WATCHDOG_HEARTBEAT_PRIORITY);
+        syslog_client_error("watchdog_heartbeat creation failed: %d (stack=%d priority=%d)",
+                            (int)ret, WATCHDOG_HEARTBEAT_STACK, WATCHDOG_HEARTBEAT_PRIORITY);
+    } else {
+        ESP_LOGI(TAG, "watchdog_heartbeat created: stack=%d priority=%d",
+                 WATCHDOG_HEARTBEAT_STACK, WATCHDOG_HEARTBEAT_PRIORITY);
+        syslog_client_info("watchdog_heartbeat created: stack=%d priority=%d",
+                           WATCHDOG_HEARTBEAT_STACK, WATCHDOG_HEARTBEAT_PRIORITY);
     }
 }
 
@@ -193,10 +266,14 @@ static void wifi_monitor_task(void *arg)
                     ESP_LOGW(TAG, "STA join failed, retry %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
                     syslog_client_warn("STA join failed, retry %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
                     app_state_log("Wi-Fi join failed, retrying (%d/%d)", s_sta_reconnects, STA_RECONNECT_MAX);
-                    esp_wifi_connect();
+                    esp_err_t conn_err = esp_wifi_connect();
+                    ESP_LOGW(TAG, "esp_wifi_connect() for join retry %d/%d returned: %s (%d)",
+                             s_sta_reconnects, STA_RECONNECT_MAX, esp_err_to_name(conn_err), (int)conn_err);
+                    syslog_client_warn("esp_wifi_connect() for join retry %d/%d returned: %s (%d)",
+                                       s_sta_reconnects, STA_RECONNECT_MAX, esp_err_to_name(conn_err), (int)conn_err);
                 } else {
-                    ESP_LOGW(TAG, "STA join failed, switching to AP");
-                    syslog_client_warn("STA join failed, switching to AP");
+                    ESP_LOGW(TAG, "STA join failed, switching to AP: retries=%d/%d (exhausted)", s_sta_reconnects, STA_RECONNECT_MAX);
+                    syslog_client_warn("STA join failed, switching to AP: retries=%d/%d (exhausted)", s_sta_reconnects, STA_RECONNECT_MAX);
                     wifi_fallback_to_ap();
                 }
             } else if (s_wifi_sta_attempted && s_wifi_sta_got_ip && !s_wifi_fallback_done) {
@@ -209,10 +286,14 @@ static void wifi_monitor_task(void *arg)
                     ESP_LOGW(TAG, "STA dropped, reconnect %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
                     syslog_client_warn("STA dropped, reconnect %d/%d", s_sta_reconnects, STA_RECONNECT_MAX);
                     app_state_log("Wi-Fi dropped, reconnecting (%d/%d)", s_sta_reconnects, STA_RECONNECT_MAX);
-                    esp_wifi_connect();
+                    esp_err_t conn_err = esp_wifi_connect();
+                    ESP_LOGW(TAG, "esp_wifi_connect() for reconnect %d/%d returned: %s (%d)",
+                             s_sta_reconnects, STA_RECONNECT_MAX, esp_err_to_name(conn_err), (int)conn_err);
+                    syslog_client_warn("esp_wifi_connect() for reconnect %d/%d returned: %s (%d)",
+                                       s_sta_reconnects, STA_RECONNECT_MAX, esp_err_to_name(conn_err), (int)conn_err);
                 } else {
-                    ESP_LOGW(TAG, "STA reconnect failed, switching to AP");
-                    syslog_client_warn("STA reconnect failed, switching to AP");
+                    ESP_LOGW(TAG, "STA reconnect failed, switching to AP: retries=%d/%d (exhausted) got_ip=%d", s_sta_reconnects, STA_RECONNECT_MAX, (int)s_wifi_sta_got_ip);
+                    syslog_client_warn("STA reconnect failed, switching to AP: retries=%d/%d (exhausted) got_ip=%d", s_sta_reconnects, STA_RECONNECT_MAX, (int)s_wifi_sta_got_ip);
                     s_wifi_sta_got_ip = false;
                     wifi_fallback_to_ap();
                 }
@@ -223,7 +304,7 @@ static void wifi_monitor_task(void *arg)
         if (s_ap_retry_armed && s_wifi_sta_attempted && s_wifi_fallback_done && !s_wifi_sta_got_ip) {
             uint64_t now_ms = app_now_ms();
             if ((now_ms - s_ap_retry_started_ms) >= AP_STA_RETRY_REBOOT_MS) {
-                ESP_LOGW(TAG, "AP fallback retry: rebooting to join the configured Wi-Fi");
+                ESP_LOGW(TAG, "AP fallback retry: rebooting to join the configured Wi-Fi (elapsed %llu ms, armed=%d)", (unsigned long long)(now_ms - s_ap_retry_started_ms), (int)s_ap_retry_armed);
                 app_state_log("AP fallback: rebooting to retry configured Wi-Fi");
                 vTaskDelay(200 / portTICK_PERIOD_MS);
                 esp_restart();
@@ -265,8 +346,35 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         }
     }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        ESP_LOGI(TAG, "STA disconnected (got_ip=%d attempted=%d)", s_wifi_sta_got_ip, s_wifi_sta_attempted);
-        syslog_client_info("STA disconnected (got_ip=%d attempted=%d)", (int)s_wifi_sta_got_ip, (int)s_wifi_sta_attempted);
+        wifi_event_sta_disconnected_t *disc = (wifi_event_sta_disconnected_t *)event_data;
+        uint8_t reason = disc ? disc->reason : 0xff;
+        int8_t rssi = disc ? disc->rssi : 0;
+        char ssid[32] = {0};
+        if (disc && disc->ssid_len > 0 && disc->ssid_len < sizeof(ssid)) {
+            memcpy(ssid, disc->ssid, disc->ssid_len);
+            ssid[disc->ssid_len] = '\0';
+        }
+        char bssid[18] = {0};
+        if (disc) {
+            snprintf(bssid, sizeof(bssid), "%02x:%02x:%02x:%02x:%02x:%02x",
+                     disc->bssid[0], disc->bssid[1], disc->bssid[2], disc->bssid[3], disc->bssid[4], disc->bssid[5]);
+        }
+        uint64_t now_ms = app_now_ms();
+        static uint32_t s_disconnect_count = 0;
+        static uint64_t s_last_disconnect_log_ms = 0;
+        s_disconnect_count++;
+        bool should_log = s_disconnect_count <= 3 || now_ms - s_last_disconnect_log_ms >= 10000;
+        if (should_log) {
+            s_last_disconnect_log_ms = now_ms;
+            ESP_LOGW(TAG, "STA disconnected: reason=%d rssi=%d ssid=%s bssid=%s got_ip=%d attempted=%d fallback=%d disconnects=%u",
+                     (int)reason, (int)rssi, ssid, bssid,
+                     (int)s_wifi_sta_got_ip, (int)s_wifi_sta_attempted, (int)s_wifi_fallback_done, s_disconnect_count);
+            syslog_client_warn("STA disconnected: reason=%d rssi=%d ssid=%s bssid=%s got_ip=%d attempted=%d fallback=%d disconnects=%u",
+                               (int)reason, (int)rssi, ssid, bssid,
+                               (int)s_wifi_sta_got_ip, (int)s_wifi_sta_attempted, (int)s_wifi_fallback_done, s_disconnect_count);
+            app_state_log("STA disconnected: reason=%d rssi=%d disconnects=%u",
+                          (int)reason, (int)rssi, s_disconnect_count);
+        }
         if (g_state) {
             app_state_take_lock();
             g_state->wifi_sta_connected = false;
@@ -294,8 +402,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
  * (input 45-89, input 90-97, holding 0-44, holding 45-89, holding 90-112),
  * not just the first chunk. The error text is copied under the lock, then
  * logged after unlocking so a later request does not overwrite it. */
-static void poll_chunk_failed(bool input_chunk, const char *label)
+static void poll_chunk_failed(bool input_chunk, const char *label, uint64_t start_ms)
 {
+    uint64_t elapsed_ms = start_ms ? app_now_ms() - start_ms : 0;
     char error_text[128];
     app_state_take_lock();
     if (input_chunk) {
@@ -309,9 +418,43 @@ static void poll_chunk_failed(bool input_chunk, const char *label)
     strncpy(error_text, g_state->modbus.last_error, sizeof(error_text) - 1);
     error_text[sizeof(error_text) - 1] = '\0';
     app_state_give_lock();
-    app_state_log("%s failed: %s", label, error_text);
+    app_state_log("%s failed after %llu ms: %s", label, (unsigned long long)elapsed_ms, error_text);
+    ESP_LOGW(TAG, "%s failed after %llu ms: %s", label, (unsigned long long)elapsed_ms, error_text);
     /* Syslog (v1.1.15): forward poll failures (WARN-level, no payload). */
-    syslog_client_warn("%s failed: %s", label, error_text);
+    syslog_client_warn("%s failed after %llu ms: %s", label, (unsigned long long)elapsed_ms, error_text);
+}
+
+/* 1.3.0-rc6: per-chunk diagnostic after each Modbus transaction completes,
+ * outside any blocking UART I/O. Logs result, duration, raw_count and
+ * last_error so a no-inverter timeout (MB_ERR_TIMEOUT, raw=0) is
+ * diagnosable from GET /status.json / syslog without a panic. */
+static void poll_chunk_diag(const char *label, modbus_result_t result, uint64_t duration_ms)
+{
+    char error_text[128];
+    if (g_state) {
+        strncpy(error_text, g_state->modbus.last_error, sizeof(error_text) - 1);
+        error_text[sizeof(error_text) - 1] = '\0';
+    } else {
+        error_text[0] = '\0';
+    }
+    if (result == MB_OK) {
+        ESP_LOGI(TAG, "Chunk diag: %s result=%d duration=%llu ms raw=%d error=%s",
+                 label, (int)result, (unsigned long long)duration_ms,
+                 g_state ? g_state->modbus.last_raw_count : 0, error_text);
+        syslog_client_info("Chunk diag: %s result=%d duration=%llu ms raw=%d error=%s",
+                           label, (int)result, (unsigned long long)duration_ms,
+                           g_state ? g_state->modbus.last_raw_count : 0, error_text);
+    } else {
+        ESP_LOGW(TAG, "Chunk diag: %s result=%d duration=%llu ms raw=%d error=%s",
+                 label, (int)result, (unsigned long long)duration_ms,
+                 g_state ? g_state->modbus.last_raw_count : 0, error_text);
+        syslog_client_warn("Chunk diag: %s result=%d duration=%llu ms raw=%d error=%s",
+                           label, (int)result, (unsigned long long)duration_ms,
+                           g_state ? g_state->modbus.last_raw_count : 0, error_text);
+    }
+    /* 1.3.0-rc6: feed the TWDT after each chunk so a long Modbus wait
+     * (900 ms gap + 1000 ms timeout) never starves the idle task. */
+    esp_task_wdt_reset();
 }
 
 void poll_once(void)
@@ -321,6 +464,7 @@ void poll_once(void)
         return;
     }
     uint64_t start_ms = app_now_ms();
+    int failed_chunks = 0;
 
     /* Input registers 0..97 in 45-word chunks (0-44, 45-89, 90-97).
      * The first chunk is the live-verified set; the extra chunks provide
@@ -330,8 +474,11 @@ void poll_once(void)
      * read and every chunk wait via modbus_wait_for_gap() (not a local
      * last_request_ms). */
     uint16_t input_buf[45];
+    uint64_t chunk_start_ms = app_now_ms();
     modbus_wait_for_gap(&g_state->modbus);
     modbus_result_t r1 = modbus_read_input_registers(&g_state->modbus, 0, 45, input_buf);
+    uint64_t chunk_ms = app_now_ms() - chunk_start_ms;
+    poll_chunk_diag("Input poll 0-44", r1, chunk_ms);
     if (r1 == MB_OK) {
         app_state_take_lock();
         memcpy(g_state->growatt.input, input_buf, sizeof(input_buf));
@@ -343,73 +490,108 @@ void poll_once(void)
         g_state->growatt.last_error[0] = '\0';
         app_state_give_lock();
         error_log_note_growatt(input_buf[40], input_buf[41], input_buf[42]);
-        app_state_log("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
+        app_state_log("Input poll OK (%llu ms): status=%s (%u), battery raw=%u, SOC=%u%%",
+                      (unsigned long long)chunk_ms,
                       growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
-        syslog_client_info("Input poll OK: status=%s (%u), battery raw=%u, SOC=%u%%",
+        syslog_client_info("Input poll OK (%llu ms): status=%s (%u), battery raw=%u, SOC=%u%%",
+                           (unsigned long long)chunk_ms,
                            growatt_system_status_text(input_buf[0]), input_buf[0], input_buf[17], input_buf[18]);
     } else {
-        poll_chunk_failed(true, "Input poll");
+        failed_chunks++;
+        poll_chunk_failed(true, "Input poll", chunk_start_ms);
     }
 
     /* Second chunk: 45..89 (45 words) */
     uint16_t input_buf2[45];
+    chunk_start_ms = app_now_ms();
     modbus_wait_for_gap(&g_state->modbus);
-    if (modbus_read_input_registers(&g_state->modbus, 45, 45, input_buf2) == MB_OK) {
+    modbus_result_t r2nd = modbus_read_input_registers(&g_state->modbus, 45, 45, input_buf2);
+    bool ok2 = (r2nd == MB_OK);
+    chunk_ms = app_now_ms() - chunk_start_ms;
+    poll_chunk_diag("Input chunk 45-89", r2nd, chunk_ms);
+    if (ok2) {
         app_state_take_lock();
         memcpy(&g_state->growatt.input[45], input_buf2, sizeof(input_buf2));
         app_state_give_lock();
+        ESP_LOGI(TAG, "Input chunk 45-89 OK (%llu ms)", (unsigned long long)chunk_ms);
+        syslog_client_info("Input chunk 45-89 OK (%llu ms)", (unsigned long long)chunk_ms);
     } else {
-        poll_chunk_failed(true, "Input chunk 45-89");
+        failed_chunks++;
+        poll_chunk_failed(true, "Input chunk 45-89", chunk_start_ms);
     }
     /* Third chunk: 90..97 (8 words) */
     uint16_t input_buf3[8];
+    chunk_start_ms = app_now_ms();
     modbus_wait_for_gap(&g_state->modbus);
-    if (modbus_read_input_registers(&g_state->modbus, 90, 8, input_buf3) == MB_OK) {
+    modbus_result_t r3rd = modbus_read_input_registers(&g_state->modbus, 90, 8, input_buf3);
+    bool ok3 = (r3rd == MB_OK);
+    chunk_ms = app_now_ms() - chunk_start_ms;
+    poll_chunk_diag("Input chunk 90-97", r3rd, chunk_ms);
+    if (ok3) {
         app_state_take_lock();
         memcpy(&g_state->growatt.input[90], input_buf3, sizeof(input_buf3));
         app_state_give_lock();
+        ESP_LOGI(TAG, "Input chunk 90-97 OK (%llu ms)", (unsigned long long)chunk_ms);
+        syslog_client_info("Input chunk 90-97 OK (%llu ms)", (unsigned long long)chunk_ms);
     } else {
-        poll_chunk_failed(true, "Input chunk 90-97");
+        failed_chunks++;
+        poll_chunk_failed(true, "Input chunk 90-97", chunk_start_ms);
     }
 
     /* Holding registers 0..44 */
+    chunk_start_ms = app_now_ms();
     modbus_wait_for_gap(&g_state->modbus);
     uint16_t holding_buf[45];
     modbus_result_t r2 = modbus_read_holding_registers(&g_state->modbus, 0, 45, holding_buf);
+    chunk_ms = app_now_ms() - chunk_start_ms;
+    poll_chunk_diag("Holding poll 0-44", r2, chunk_ms);
     if (r2 == MB_OK) {
         app_state_take_lock();
         memcpy(g_state->growatt.holding, holding_buf, sizeof(holding_buf));
         g_state->growatt.holding_valid = true;
         g_state->growatt.last_holding_ms = app_now_ms();
         app_state_give_lock();
-        app_state_log("Holding poll OK: output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
+        app_state_log("Holding poll OK (%llu ms): output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
+                      (unsigned long long)chunk_ms,
                       holding_buf[1], holding_buf[39], holding_buf[43], holding_buf[30]);
-        syslog_client_info("Holding poll OK: output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
+        syslog_client_info("Holding poll OK (%llu ms): output_config=%u, battery_type=%u, DTC=%u, com_addr=%u",
+                           (unsigned long long)chunk_ms,
                            holding_buf[1], holding_buf[39], holding_buf[43], holding_buf[30]);
     } else {
-        poll_chunk_failed(false, "Holding poll");
+        failed_chunks++;
+        poll_chunk_failed(false, "Holding poll", chunk_start_ms);
     }
 
+    chunk_start_ms = app_now_ms();
     modbus_wait_for_gap(&g_state->modbus);
     uint16_t holding_ext[45];
     bool ext_ok = false;
-    if (modbus_read_holding_registers(&g_state->modbus, 45, 45, holding_ext) == MB_OK) {
+    modbus_result_t r_ext = modbus_read_holding_registers(&g_state->modbus, 45, 45, holding_ext);
+    poll_chunk_diag("Holding poll 45-89", r_ext, app_now_ms() - chunk_start_ms);
+    if (r_ext == MB_OK) {
         app_state_take_lock();
         memcpy(&g_state->growatt.holding[45], holding_ext, sizeof(holding_ext));
         app_state_give_lock();
         modbus_wait_for_gap(&g_state->modbus);
         uint16_t holding_tail[23];
-        if (modbus_read_holding_registers(&g_state->modbus, 90, 23, holding_tail) == MB_OK) {
+        chunk_start_ms = app_now_ms();
+        modbus_result_t r_tail = modbus_read_holding_registers(&g_state->modbus, 90, 23, holding_tail);
+        poll_chunk_diag("Holding poll 90-112", r_tail, app_now_ms() - chunk_start_ms);
+        if (r_tail == MB_OK) {
             app_state_take_lock();
             memcpy(&g_state->growatt.holding[90], holding_tail, sizeof(holding_tail));
             g_state->growatt.holding_ext_valid = true;
             app_state_give_lock();
             ext_ok = true;
+            ESP_LOGI(TAG, "Holding poll 90-112 OK (%llu ms)", (unsigned long long)(app_now_ms() - chunk_start_ms));
+            syslog_client_info("Holding poll 90-112 OK (%llu ms)", (unsigned long long)(app_now_ms() - chunk_start_ms));
         } else {
-            poll_chunk_failed(false, "Holding poll 90-112");
+            failed_chunks++;
+            poll_chunk_failed(false, "Holding poll 90-112", chunk_start_ms);
         }
     } else {
-        poll_chunk_failed(false, "Holding poll 45-89");
+        failed_chunks++;
+        poll_chunk_failed(false, "Holding poll 45-89", chunk_start_ms);
     }
     if (!ext_ok) {
         app_state_take_lock();
@@ -417,35 +599,132 @@ void poll_once(void)
         app_state_give_lock();
     }
 
-    if (mqtt_client_is_connected()) {
-        mqtt_client_publish_status(&g_state->mqtt_client);
-        mqtt_client_publish_holding(&g_state->mqtt_client);
-        mqtt_client_publish_jk_bms(&g_state->mqtt_client);
+    uint64_t duration_ms = app_now_ms() - start_ms;
+    uint32_t poll_count = 0, failure_count = 0, poll_successes = 0;
+    app_state_take_lock();
+    g_state->growatt.last_poll_duration_ms = duration_ms;
+    if (failed_chunks == 0) {
+        g_state->growatt.poll_successes++;
+    } else {
+        g_state->growatt.poll_failures++;
     }
+    poll_count = g_state->growatt.poll_count;
+    failure_count = g_state->growatt.failure_count;
+    poll_successes = g_state->growatt.poll_successes;
+    app_state_give_lock();
+    if (failed_chunks != 0) {
+        ESP_LOGW(TAG, "Poll completed with %d failed chunks in %llu ms (poll_count=%u failures=%u successes=%u)",
+                 failed_chunks, (unsigned long long)duration_ms,
+                 poll_count, failure_count, poll_successes);
+        syslog_client_warn("Poll completed with %d failed chunks in %llu ms (poll_count=%u failures=%u successes=%u)",
+                           failed_chunks, (unsigned long long)duration_ms,
+                           poll_count, failure_count, poll_successes);
+    }
+
+    /* Publish unconditionally: mqtt_client_publish_*() check
+     * connected/handle themselves and count dropped-disconnected
+     * attempts, so a disconnected poll cycle is visible in
+     * GET /mqtt_status and the log instead of being silently skipped. */
+    mqtt_client_publish_status(&g_state->mqtt_client);
+    mqtt_client_publish_holding(&g_state->mqtt_client);
+    mqtt_client_publish_jk_bms(&g_state->mqtt_client);
 }
 
+/* 1.3.0-rc6 polling watchdog audit: worst-case poll_once() is ~9.5 s
+ * (5 chunks x (900 ms gap + 1000 ms response timeout)) plus
+ * mqtt_client_service(). No portENTER_CRITICAL / app_state_lock /
+ * mqtt_lock is held during blocking UART I/O in modbus_wait_for_gap(),
+ * read_header_scan() or read_exact(); locks are held only around
+ * short memcpy() after a read returns. polling_uart_begin()/end()
+ * are flag-only. The rc5 panic loop was the IWDT (800 ms default with
+ * SPIRAM) firing before a legit Modbus poll completed, plus
+ * uart_flush_input() blocking on rx_mux/portMAX_DELAY; 1.3.0-rc6
+ * raises CONFIG_ESP_INT_WDT_TIMEOUT_MS to 3000, removes the blocking
+ * flush, and polls buffered data with vTaskDelay(1). */
 static void polling_task(void *arg)
 {
+    /* 1.3.0-rc6: subscribe polling_task to the TWDT and feed it on every
+     * loop iteration, so a long Modbus wait (900 ms gap + 1000 ms timeout
+     * per chunk, ~9.5 s worst case) does not starve the idle task /
+     * heartbeat. The heartbeat (priority 13) still preempts polling
+     * (priority 10) during vTaskDelay in the non-blocking UART reads.
+     * idle_core_mask remains 0x3 (both cores monitored); trigger_panic
+     * remains true — do not disable it without a replacement. */
+    esp_task_wdt_add(NULL);
+    ESP_LOGI(TAG, "polling_task subscribed to TWDT");
+    /* 1.3.0-rc6: delay the first poll_once() by 2 s so Wi-Fi/MQTT/HTTP
+     * are up before the first Modbus read; avoids a first-poll IWDT
+     * panic before readiness. */
+    static bool s_first_poll_delay_done = false;
+    if (!s_first_poll_delay_done) {
+        ESP_LOGI(TAG, "polling_task: delaying first poll_once() by 2000 ms for Wi-Fi/MQTT/HTTP readiness");
+        syslog_client_info("polling_task: delaying first poll_once() by 2000 ms for Wi-Fi/MQTT/HTTP readiness");
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        esp_task_wdt_reset();
+        s_first_poll_delay_done = true;
+    }
     app_state_log("Polling task started");
     syslog_client_info("Polling task started");
+    uint64_t last_loop_start_ms = 0;
+    uint64_t last_service_ms = 0;
+    static uint64_t s_last_loop_diag_ms = 0;
     while (true) {
+        uint64_t loop_start_ms = app_now_ms();
+        if (last_loop_start_ms != 0) {
+            uint64_t loop_ms = loop_start_ms - last_loop_start_ms;
+            if (loop_ms > 1100 && (s_last_loop_diag_ms == 0 || loop_start_ms - s_last_loop_diag_ms >= 10000)) {
+                s_last_loop_diag_ms = loop_start_ms;
+                ESP_LOGW(TAG, "polling_task loop duration: %llu ms (previous loop, service took %llu ms)",
+                         (unsigned long long)loop_ms, (unsigned long long)(last_loop_start_ms - last_service_ms));
+                syslog_client_warn("polling_task loop duration: %llu ms (previous loop, service took %llu ms)",
+                                   (unsigned long long)loop_ms, (unsigned long long)(last_loop_start_ms - last_service_ms));
+            }
+        }
+        last_loop_start_ms = loop_start_ms;
+        esp_task_wdt_reset();
         if (!s_polling_enabled) {
+            uint64_t service_start_ms = app_now_ms();
             mqtt_client_service();
+            uint64_t service_ms = app_now_ms() - service_start_ms;
+            if (service_ms > 2000) {
+                ESP_LOGW(TAG, "polling_task: mqtt_client_service took %llu ms while polling disabled",
+                         (unsigned long long)service_ms);
+                syslog_client_warn("polling_task: mqtt_client_service took %llu ms while polling disabled",
+                                   (unsigned long long)service_ms);
+            }
+            last_service_ms = app_now_ms();
             vTaskDelay(100 / portTICK_PERIOD_MS);
             continue;
         }
+        ESP_LOGI(TAG, "polling_uart_begin at %llu ms", (unsigned long long)loop_start_ms);
+        syslog_client_info("polling_uart_begin at %llu ms", (unsigned long long)loop_start_ms);
         polling_uart_begin();
         if (!s_polling_enabled) {
             polling_uart_end();
+            ESP_LOGI(TAG, "polling_uart_end at %llu ms (polling disabled mid-loop)", (unsigned long long)app_now_ms());
+            syslog_client_info("polling_uart_end at %llu ms (polling disabled mid-loop)", (unsigned long long)app_now_ms());
             continue;
         }
+        uint64_t service_start_ms = app_now_ms();
         mqtt_client_service();
+        uint64_t service_ms = app_now_ms() - service_start_ms;
+        if (service_ms > 2000) {
+            ESP_LOGW(TAG, "polling_task: mqtt_client_service took %llu ms", (unsigned long long)service_ms);
+            syslog_client_warn("polling_task: mqtt_client_service took %llu ms", (unsigned long long)service_ms);
+        }
+        last_service_ms = app_now_ms();
         inverter_write_service();
         if (s_polling_enabled) {
             poll_once();
+            esp_task_wdt_reset();
             inverter_write_service();
         }
         polling_uart_end();
+        esp_task_wdt_reset();
+        ESP_LOGI(TAG, "polling_uart_end at %llu ms (loop %llu ms)", (unsigned long long)app_now_ms(),
+                 (unsigned long long)(app_now_ms() - loop_start_ms));
+        syslog_client_info("polling_uart_end at %llu ms (loop %llu ms)", (unsigned long long)app_now_ms(),
+                           (unsigned long long)(app_now_ms() - loop_start_ms));
         if (s_poll_requested) {
             s_poll_requested = false;
             continue;
@@ -593,7 +872,9 @@ static void init_wifi(void)
         s_wifi_sta_attempted = true;
         s_wifi_sta_got_ip = false;
         s_wifi_fallback_done = false;
-        esp_wifi_connect();
+        esp_err_t first_err = esp_wifi_connect();
+        ESP_LOGI(TAG, "Initial esp_wifi_connect() returned: %s (%d)", esp_err_to_name(first_err), (int)first_err);
+        syslog_client_info("Initial esp_wifi_connect() returned: %s (%d)", esp_err_to_name(first_err), (int)first_err);
     } else {
         /* No STA setup (disabled or empty SSID): start as AP. */
         s_wifi_sta_attempted = false;
@@ -652,6 +933,11 @@ void app_main(void)
         }
     }
     app_state_init();
+    /* 1.3.0-rc2: boot diagnostics before watchdog_init()/ota_finalize_start():
+     * logs running/next partition, ota state, boot_count, rollback detection
+     * and the persisted last-panic record. Must run after nvs_flash_init()
+     * and app_state_init(), before the deferred health check. */
+    boot_diag_init();
     error_log_init();
     watchdog_init();
     /* Create the OTA finalizer task early, before web_ui_init() exhausts
@@ -702,9 +988,13 @@ void app_main(void)
         app_state_log("MQTT auto-start deferred until Wi-Fi ready (pending)");
     }
 
-    /* Confirm this firmware boots only after startup finished, so a crash
-     * during init can still roll back to the previous OTA image. */
-    esp_ota_mark_app_valid_cancel_rollback();
+    /* 1.3.0-rc2: do NOT mark valid here. Deferred health check
+     * (boot_diag_start_health_check) marks valid only after the first
+     * successful poll + MQTT connect, or after a 60 s fallback. Marking
+     * immediately here was what allowed a booting-but-failing firmware
+     * to be kept and roll back on the next boot. Fallback marking in
+     * boot_diag.c keeps prior behaviour if the health task cannot start. */
+    boot_diag_start_health_check();
 
     while (true) {
         vTaskDelay(1000 / portTICK_PERIOD_MS);

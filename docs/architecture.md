@@ -10,7 +10,9 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 
 | File | Role |
 |---|---|
-| `main/main.c` | `app_main`, UART init, Wi-Fi AP, polling task, NimBLE host + JK-BMS tasks, MQTT auto-start |
+| `main/main.c` | `app_main`, UART init, Wi-Fi AP, polling task, NimBLE host + JK-BMS tasks, MQTT auto-start; watchdog ISR flag |
+| `main/boot_diag.c/.h` | Boot diagnostics (partition/ota_state, `boot_count`, `rollback_count`, deferred health marking, last-panic record) |
+| `main/panic_capture.c` | `__wrap_esp_panic_handler()` — records last panic in NVS before the original handler reboots |
 | `main/state.c/.h` | Shared `app_state_t`, `g_state`, polling control (`s_polling_enabled`, `s_poll_requested`), mutex, log ring |
 | `main/settings.c/.h` | NVS persistence (see [persistence.md](persistence.md)) |
 | `main/error_log.c/.h` | Named Growatt and JK-BMS error text, SNTP clock, and the last 5 errors kept in NVS |
@@ -30,8 +32,13 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    to defaults if it still fails)
 2. `app_state_init()` — defaults, then `settings_load()` (NVS over
    defaults), then checked `xSemaphoreCreateMutex()` for
-   `app_state` / `s_write_*`; `error_log_init()` and `watchdog_init()`
-   (15 s task watchdog, `watchdog_heartbeat_task` priority 11) follow
+   `app_state` / `s_write_*`; `boot_diag_init()` (1.3.0-rc9: running/next
+   partition, `ota_state`, `boot_count`, `rollback_count`, persisted
+   `last_panic`) and `error_log_init()` / `watchdog_init()` (15 s task
+   watchdog, `watchdog_heartbeat_task` priority 13; heartbeat logs reset
+   deltas / diagnostics, `esp_task_wdt_isr_user_handler()` sets a deferred
+   flag only — no re-entering `esp_task_wdt_print_triggered_tasks()` in ISR
+   context) follow
 3. CRC self-test (`01 03 00 00 00 01` -> `0x0A84`)
 4. `init_uart()`, `init_wifi()` — if STA is enabled and an SSID is stored,
    retry that join `STA_RECONNECT_MAX` (8) times every
@@ -51,14 +58,41 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 9. MQTT auto-start deferred until Wi-Fi STA has an IP (or AP fallback):
    `app_main()` marks a start pending only; `mqtt_client_service()`
    (polling task) calls `mqtt_client_start()` when `mqtt_client_wifi_ready()`.
-10. `esp_ota_mark_app_valid_cancel_rollback()` after startup finishes
+10. `boot_diag_start_health_check()` (1.3.0-rc9): deferred health check
+    marks valid only after the first successful poll + MQTT connect, or
+    a graceful no-inverter poll timeout (`poll_failures > 0`, no panic
+    since boot, MQTT connected), or a 60 s fallback (health_ok=false calls
+    `esp_ota_mark_app_invalid_rollback_and_reboot()`). The task never
+    returns — `vTaskDelete(NULL)` after marking exactly once (rc8
+    returned and aborted, `IllegalInstruction` pc `0x40383e8c`); a
+    failed rollback leaves the device running instead of rebooting.
+    No immediate `esp_ota_mark_app_valid_cancel_rollback()` in `app_main()`.
+    During OTA, `polling_task` no longer calls `mqtt_client_service()`
+    (`mqtt_client_pause_polling()` gates it, JK-BMS BLE defers scans).
+     **Panic-flow audit (1.3.0-rc9):** `app_main()` order is
+     `boot_diag_init()` → `watchdog_init()` → `ota_finalize_start()` →
+     `init_uart()` → `init_wifi()` → `syslog_client_init()` →
+     `polling_task` → `jk_bms_ble_task` → `mqtt_client_mark_start_pending()`
+     → `boot_diag_start_health_check()`. The rc8 panic loop was a
+     lock-held `ESP_LOG` in `mqtt_client_service()`, fixed by unlocking
+     before logging (see `docs/mqtt.md`); no other `portENTER_CRITICAL`/
+     mutex section in `polling_task`, `poll_once()`, `wifi_monitor_task()`
+     or `jk_bms_ble.c` logs inside its critical section.
+    `polling_task` subscribes to the TWDT and feeds it every loop
+    iteration; Modbus reads are non-blocking (`uart_get_buffered_data_len()`
+    + `uart_read_bytes(..., 0)` + `vTaskDelay(1)`) and flush via
+    `modbus_flush_input_bounded()` (100 ms / 64-byte cap), so a missing
+    inverter times out gracefully (MB_ERR_TIMEOUT, `modbus_online=false`,
+    `failure_count++`) instead of starving the idle task / TWDT. The
+    first poll is delayed 2 s for Wi-Fi/MQTT/HTTP readiness.
 
 ## Boot sequence (display, `display/main/main.c` `app_main()`)
 
 1. `nvs_flash_init()` (erase on `ESP_ERR_NVS_NO_FREE_PAGES` /
    `ESP_ERR_NVS_NEW_VERSION_FOUND`), then `settings_init()`,
-   `model_init()`, `mqtt_mon_init()`, `watchdog_init()` (15 s, priority
-   11)
+   `model_init()`, `mqtt_mon_init()`, `boot_diag_init()` (1.3.0-rc9:
+   `boot_count` / `rollback_count` / `last_panic`), `watchdog_init()`
+   (15 s, priority 11)
 2. `ota_finalize_start()` — created **early**, before LVGL / `net_task`
    exhaust internal heap, because `esp_ota_end()` /
    `esp_ota_set_boot_partition()` need a 16 KiB internal-DRAM stack
@@ -70,7 +104,8 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `ota_http_start()` (httpd task stack 32768 bytes, PSRAM)
 5. `net_task` (16384 bytes, PSRAM via `xTaskCreateWithCaps`) —
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
-6. `esp_ota_mark_app_valid_cancel_rollback()`, `LCD monitor v1.2.10 ready`
+6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
+   health marking), `LCD monitor v1.3.0-rc9 ready`
 
 ## Polling control
 
@@ -86,7 +121,7 @@ before `esp_ota_begin()`.
 
 `app_state_t` (state.h):
 
-- `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[113]` for 0-112)
+- `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[113]` for 0-112, `poll_successes`, `poll_failures`, `last_poll_duration_ms` — diagnostic counters exposed via `GET /status.json`)
 - `modbus` (`modbus_client_t`)
 - `jk_bms` (`jk_bms_ble_t` with `jk_bms_state_t` — cell voltages, SOC, temps, errors)
 - `mqtt_client` (`mqtt_client_t`) + `mqtt_host/user/password/topic/jk_bms_topic`
