@@ -26,6 +26,34 @@ static wifi_scan_item_t s_scan[WIFI_SCAN_MAX];
 static wifi_ap_record_t s_records[WIFI_SCAN_MAX];
 static int s_scan_count;
 static bool s_sntp_started;
+static int8_t s_last_rssi;
+
+/* Log the connected AP's RSSI (and SSID/BSSID/channel) via
+ * esp_wifi_sta_get_ap_info(). Called on IP_EVENT_STA_GOT_IP: the
+ * WIFI_EVENT_STA_CONNECTED event carries no RSSI, so the RSSI is
+ * only observable after association + DHCP. */
+static void log_connected_ap_info(void)
+{
+    wifi_ap_record_t ap = {0};
+    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+        ESP_LOGW(TAG, "STA ap_info unavailable (rssi unknown)");
+        syslog_client_warn("STA ap_info unavailable (rssi unknown)");
+        return;
+    }
+    s_last_rssi = ap.rssi;
+    char ssid[33] = {0};
+    if (ap.ssid[0]) {
+        strncpy(ssid, (char *)ap.ssid, sizeof(ssid) - 1);
+        ssid[sizeof(ssid) - 1] = '\0';
+    }
+    char bssid[18] = {0};
+    snprintf(bssid, sizeof(bssid), "%02x:%02x:%02x:%02x:%02x:%02x",
+             ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5]);
+    ESP_LOGI(TAG, "STA connected: ssid=%s bssid=%s channel=%d rssi=%d dBm",
+             ssid, bssid, (int)ap.primary, (int)ap.rssi);
+    syslog_client_info("STA connected: ssid=%s bssid=%s channel=%d rssi=%d dBm",
+                       ssid, bssid, (int)ap.primary, (int)ap.rssi);
+}
 
 /* Starts SNTP synchronisation once (sets TZ and fetches pool.ntp.org). */
 static void start_sntp(void)
@@ -50,7 +78,33 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         if (settings_get()->wifi_ssid[0]) esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        /* No RSSI in the STA_CONNECTED event; log the association, then
+         * log RSSI from esp_wifi_sta_get_ap_info() on GOT_IP. */
+        wifi_event_sta_connected_t *conn = data;
+        ESP_LOGI(TAG, "STA connected event: channel=%d aid=%d",
+                 conn ? (int)conn->channel : 0, conn ? (int)conn->aid : 0);
+        syslog_client_info("STA connected event: channel=%d aid=%d",
+                           conn ? (int)conn->channel : 0, conn ? (int)conn->aid : 0);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *disc = data;
+        int8_t rssi = disc ? disc->rssi : 0;
+        if (disc) s_last_rssi = disc->rssi;
+        char ssid[33] = {0};
+        if (disc && disc->ssid_len > 0 && disc->ssid_len < sizeof(ssid)) {
+            memcpy(ssid, disc->ssid, disc->ssid_len);
+            ssid[disc->ssid_len] = '\0';
+        }
+        char bssid[18] = {0};
+        if (disc) {
+            snprintf(bssid, sizeof(bssid), "%02x:%02x:%02x:%02x:%02x:%02x",
+                     disc->bssid[0], disc->bssid[1], disc->bssid[2], disc->bssid[3],
+                     disc->bssid[4], disc->bssid[5]);
+        }
+        ESP_LOGW(TAG, "STA disconnected: reason=%d rssi=%d ssid=%s bssid=%s",
+                 disc ? (int)disc->reason : 0xff, (int)rssi, ssid, bssid);
+        syslog_client_warn("STA disconnected: reason=%d rssi=%d ssid=%s bssid=%s",
+                           disc ? (int)disc->reason : 0xff, (int)rssi, ssid, bssid);
         s_connected = false;
         s_ip[0] = '\0';
         if (settings_get()->wifi_ssid[0]) {
@@ -92,6 +146,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_error[0] = '\0';
         ESP_LOGI(TAG, "STA IP %s", s_ip);
         syslog_client_info("STA IP %s", s_ip);
+        log_connected_ap_info();
         start_sntp();
     }
 }
@@ -125,6 +180,8 @@ bool wifi_app_connected(void) { return s_connected; }
 const char *wifi_app_ip(void) { return s_ip; }
 /* Returns the last Wi-Fi error string. */
 const char *wifi_app_error(void) { return s_error; }
+/* Returns the last known STA RSSI in dBm, or 0 if unknown. */
+int wifi_app_rssi(void) { return s_last_rssi; }
 
 /* Disconnects and connects to the given SSID/password. */
 void wifi_app_connect(const char *ssid, const char *password)

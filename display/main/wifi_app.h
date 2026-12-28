@@ -19,6 +19,8 @@ bool wifi_app_connected(void);
 const char *wifi_app_ip(void);
 /* Returns the last Wi-Fi error string. */
 const char *wifi_app_error(void);
+/* Returns the last known STA RSSI in dBm, or 0 if unknown. */
+int wifi_app_rssi(void);
 /* Disconnects and connects to the given SSID/password. */
 void wifi_app_connect(const char *ssid, const char *password);
 /* Starts a Wi-Fi network scan. */

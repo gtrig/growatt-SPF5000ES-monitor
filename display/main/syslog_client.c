@@ -47,6 +47,15 @@ static int s_queue_tail = 0;
 static int s_queue_count = 0;
 static uint32_t s_sent = 0;
 static uint32_t s_dropped = 0;
+static uint32_t s_resolve_failed = 0;
+static uint32_t s_send_failed = 0;
+static uint32_t s_queue_drops = 0;
+static uint32_t s_dropped_not_started = 0;
+static uint32_t s_dropped_disabled = 0;
+static uint32_t s_dropped_queue_full = 0;
+static uint32_t s_dropped_no_work_buffers = 0;
+static uint32_t s_gated = 0;
+static uint64_t s_last_gated_log_ms = 0;
 static uint32_t s_msg_id = 0; /* Monotonic Msg ID (v1.2.5); incremented under s_queue_mux. */
 
 /* Scratch buffers for syslog_client_log_v(), allocated once in
@@ -188,18 +197,12 @@ static void syslog_format_timestamp(char *out, size_t cap)
     }
 }
 
+/* RFC 5424 field 5 hostname: always "GRWDisplay" on the display,
+ * regardless of MAC or settings tag. Proc ID stays MAC-based. */
 static void syslog_hostname(char *out, size_t cap)
 {
-    uint8_t mac[6] = {0};
-    if (esp_read_mac(mac, ESP_MAC_BASE) == ESP_OK) {
-        snprintf(out, cap, "%02x%02x%02x%02x%02x%02x",
-                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-        return;
-    }
-    syslog_lock_cfg();
-    const char *tag = s_cfg.tag[0] ? s_cfg.tag : SYSLOG_DEFAULT_TAG;
-    strncpy(out, tag, cap - 1);
-    syslog_unlock_cfg();
+    if (cap < 2) return;
+    strncpy(out, "GRWDisplay", cap - 1);
     out[cap - 1] = '\0';
 }
 
@@ -304,18 +307,22 @@ void syslog_client_init(void)
         s_started = false;
         return;
     }
-    ESP_LOGI(TAG, "syslog task started (host=%s port=%d tag=%s level=%d)",
-              s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level);
+    char hostname[32] = {0};
+    syslog_hostname(hostname, sizeof(hostname));
+    ESP_LOGI(TAG, "syslog task started (host=%s port=%d tag=%s level=%d hostname=%s)",
+              s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level, hostname);
     /* s_started is already true here, so this enqueues via the new INFO helper. */
-    syslog_client_info("syslog task started host=%s port=%d tag=%s level=%d",
-                       s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level);
+    syslog_client_info("syslog task started host=%s port=%d tag=%s level=%d hostname=%s",
+                       s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level, hostname);
 }
 
 void syslog_client_update_config(void)
 {
     syslog_read_config();
-    ESP_LOGI(TAG, "syslog config updated: enabled=%d host=%s port=%d tag=%s level=%d",
-             s_cfg.enabled, s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level);
+    char hostname[32] = {0};
+    syslog_hostname(hostname, sizeof(hostname));
+    ESP_LOGI(TAG, "syslog config updated: enabled=%d host=%s port=%d tag=%s level=%d hostname=%s",
+             s_cfg.enabled, s_cfg.host, s_cfg.port, s_cfg.tag, s_cfg.level, hostname);
 }
 
 void syslog_client_pause(bool paused) { s_paused = paused; }
@@ -385,15 +392,33 @@ static void syslog_escape_sd(const char *src, char *dst, size_t cap)
 
 static void syslog_client_log_v(int level, const char *fmt, va_list args)
 {
-    if (!s_started || !s_queue || !fmt ||
-        !s_work_msg || !s_work_ts || !s_work_hostname || !s_work_tag ||
+    if (!s_started || !s_queue || !fmt) {
+        syslog_lock_stats();
+        if (!s_started) s_dropped_not_started++;
+        else if (!s_queue || !fmt) s_dropped_no_work_buffers++;
+        syslog_unlock_stats();
+        return;
+    }
+    if (!s_work_msg || !s_work_ts || !s_work_hostname || !s_work_tag ||
         !s_work_host || !s_work_tag_esc || !s_work_host_esc || !s_work_sd ||
-        !s_work_proc_id || !s_work_msg_id) return;
+        !s_work_proc_id || !s_work_msg_id) {
+        syslog_lock_stats();
+        s_dropped_no_work_buffers++;
+        syslog_unlock_stats();
+        return;
+    }
     syslog_lock_cfg();
     int cfg_level = s_cfg.level;
     bool enabled = s_cfg.enabled;
     syslog_unlock_cfg();
-    if (!enabled || level < cfg_level) return;
+    if (!enabled) {
+        syslog_lock_stats();
+        s_dropped_disabled++;
+        s_dropped++;
+        syslog_unlock_stats();
+        return;
+    }
+    if (level < cfg_level) return;
     syslog_lock_queue();
     if (s_queue_count == SYSLOG_QUEUE_CAP) {
         /* Drop-oldest: advance head, free one slot, count as dropped. */
@@ -401,6 +426,8 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         if (s_queue_count > 0) s_queue_count--;
         syslog_lock_stats();
         s_dropped++;
+        s_queue_drops++;
+        s_dropped_queue_full++;
         syslog_unlock_stats();
     }
     if (s_queue_count < SYSLOG_QUEUE_CAP) {
@@ -444,6 +471,8 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
     } else {
         syslog_lock_stats();
         s_dropped++;
+        s_queue_drops++;
+        s_dropped_queue_full++;
         syslog_unlock_stats();
     }
     syslog_unlock_queue();
@@ -492,6 +521,33 @@ void syslog_client_get_stats(uint32_t *sent, uint32_t *dropped, uint32_t *queued
     if (dropped) *dropped = d;
     if (queued) *queued = (uint32_t)q;
 }
+
+void syslog_client_get_stats_ex(syslog_stats_t *out)
+{
+    if (!out) return;
+    syslog_lock_stats();
+    out->sent = s_sent;
+    out->dropped = s_dropped;
+    out->resolve_failed = s_resolve_failed;
+    out->send_failed = s_send_failed;
+    out->queue_drops = s_queue_drops;
+    out->dropped_not_started = s_dropped_not_started;
+    out->dropped_disabled = s_dropped_disabled;
+    out->dropped_queue_full = s_dropped_queue_full;
+    out->dropped_no_work_buffers = s_dropped_no_work_buffers;
+    out->gated = s_gated;
+    syslog_unlock_stats();
+    syslog_lock_queue();
+    out->queued = (uint32_t)s_queue_count;
+    syslog_unlock_queue();
+    syslog_client_get_hostname(out->hostname, sizeof(out->hostname));
+}
+
+void syslog_client_get_hostname(char *out, size_t cap)
+{
+    syslog_hostname(out, cap);
+}
+
 bool syslog_client_enabled(void)
 {
     syslog_lock_cfg();
@@ -519,19 +575,29 @@ static bool syslog_resolve(const char *host, int port, struct sockaddr_in *addr)
 static void syslog_task(void *arg)
 {
     (void)arg;
-    int sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sock < 0) {
-        ESP_LOGE(TAG, "socket() failed: %d", errno);
-        return;
-    }
-    struct timeval timeout = {0, SYSLOG_SEND_TIMEOUT_MS * 1000};
-    setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (void *)&timeout, sizeof(timeout));
+    int sock = -1;
+    uint64_t last_socket_fail_ms = 0;
     int backoff_idx = 0;
     int backoff_delays[] = {5000, 10000, 30000};
     /* No early exit on !s_started: s_started is set before the task is
      * created, and the task must not return (FreeRTOS "Task should not
      * return"). The loop runs until the task is destroyed at reboot. */
     while (true) {
+        if (sock < 0) {
+            sock = socket(AF_INET, SOCK_DGRAM, 0);
+            if (sock < 0) {
+                uint64_t now = esp_timer_get_time() / 1000;
+                if (now - last_socket_fail_ms >= 30000 || last_socket_fail_ms == 0) {
+                    last_socket_fail_ms = now;
+                    ESP_LOGE(TAG, "socket() failed: errno=%d (retrying)", errno);
+                    syslog_client_error("socket() failed: errno=%d (retrying)", errno);
+                }
+                vTaskDelay(1000 / portTICK_PERIOD_MS);
+                continue;
+            }
+            struct timeval timeout = {0, SYSLOG_SEND_TIMEOUT_MS * 1000};
+            setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (void *)&timeout, sizeof(timeout));
+        }
         syslog_lock_cfg();
         bool enabled = s_cfg.enabled;
         char host[64];
@@ -543,7 +609,27 @@ static void syslog_task(void *arg)
             vTaskDelay(SYSLOG_POLL_MS / portTICK_PERIOD_MS);
             continue;
         }
-        if (s_paused || mqtt_mon_is_paused() || !wifi_app_connected()) {
+        bool gated_paused = s_paused || mqtt_mon_is_paused();
+        bool gated_wifi = !wifi_app_connected();
+        if (gated_paused || gated_wifi) {
+            uint64_t now = esp_timer_get_time() / 1000;
+            syslog_lock_stats();
+            s_gated++;
+            bool should_log = now - s_last_gated_log_ms >= 10000 || s_last_gated_log_ms == 0;
+            if (should_log) s_last_gated_log_ms = now;
+            syslog_unlock_stats();
+            if (should_log) {
+                uint32_t gated_count;
+                syslog_lock_stats();
+                gated_count = s_gated;
+                syslog_unlock_stats();
+                ESP_LOGW(TAG, "syslog gated: paused=%d wifi_connected=%d enabled=%d host=%s port=%d gated=%lu",
+                         (int)gated_paused, (int)!gated_wifi, (int)enabled, host, port,
+                         (unsigned long)gated_count);
+                syslog_client_warn("syslog gated: paused=%d wifi_connected=%d enabled=%d host=%s port=%d gated=%lu",
+                                   (int)gated_paused, (int)!gated_wifi, (int)enabled, host, port,
+                                   (unsigned long)gated_count);
+            }
             vTaskDelay(SYSLOG_POLL_MS / portTICK_PERIOD_MS);
             continue;
         }
@@ -560,7 +646,11 @@ static void syslog_task(void *arg)
         syslog_unlock_queue();
         struct sockaddr_in addr;
         if (!syslog_resolve(host, port, &addr)) {
-            ESP_LOGW(TAG, "resolve %s:%d failed (errno=%d)", host, port, errno);
+            ESP_LOGW(TAG, "resolve %s:%d failed (errno=%d) resolve_failed=%lu backoff_idx=%d",
+                     host, port, errno, (unsigned long)s_resolve_failed, backoff_idx);
+            syslog_lock_stats();
+            s_resolve_failed++;
+            syslog_unlock_stats();
             /* Keep the entry: re-queue at tail and back off. */
             syslog_lock_queue();
             if (s_queue_count < SYSLOG_QUEUE_CAP) {
@@ -569,8 +659,13 @@ static void syslog_task(void *arg)
                 s_queue_count++;
             }
             syslog_unlock_queue();
+            int next_idx = backoff_idx < 2 ? backoff_idx + 1 : 2;
+            ESP_LOGW(TAG, "syslog resolve failure: re-queued entry, backoff %d -> %d (%d ms)",
+                     backoff_idx, next_idx, backoff_delays[backoff_idx < 2 ? backoff_idx : 2]);
+            syslog_client_warn("syslog resolve failure: re-queued entry, backoff %d -> %d (%d ms)",
+                               backoff_idx, next_idx, backoff_delays[backoff_idx < 2 ? backoff_idx : 2]);
             vTaskDelay(backoff_delays[backoff_idx < 2 ? backoff_idx : 2] / portTICK_PERIOD_MS);
-            if (backoff_idx < 2) backoff_idx++;
+            backoff_idx = next_idx;
             continue;
         }
         ssize_t n = sendto(sock, msg, strlen(msg), 0, (const struct sockaddr *)&addr, sizeof(addr));
@@ -580,15 +675,22 @@ static void syslog_task(void *arg)
             syslog_unlock_stats();
             backoff_idx = 0;
         } else {
-            ESP_LOGW(TAG, "sendto %s:%d failed: %d (%s)", host, port, errno, strerror(errno));
+            ESP_LOGW(TAG, "sendto %s:%d failed: %d (%s) send_failed=%lu dropped=%lu backoff_idx=%d",
+                     host, port, errno, strerror(errno), (unsigned long)s_send_failed, (unsigned long)s_dropped, backoff_idx);
             syslog_lock_stats();
+            s_send_failed++;
             s_dropped++;
             syslog_unlock_stats();
+            int next_idx = backoff_idx < 2 ? backoff_idx + 1 : 2;
+            ESP_LOGW(TAG, "syslog send failure: dropping entry, backoff %d -> %d (%d ms)",
+                     backoff_idx, next_idx, backoff_delays[backoff_idx < 2 ? backoff_idx : 2]);
+            syslog_client_warn("syslog send failure: dropping entry, backoff %d -> %d (%d ms)",
+                               backoff_idx, next_idx, backoff_delays[backoff_idx < 2 ? backoff_idx : 2]);
             vTaskDelay(backoff_delays[backoff_idx < 2 ? backoff_idx : 2] / portTICK_PERIOD_MS);
-            if (backoff_idx < 2) backoff_idx++;
+            backoff_idx = next_idx;
         }
     }
-    close(sock);
+    if (sock >= 0) close(sock);
     s_started = false;
 }
 #endif

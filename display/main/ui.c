@@ -271,6 +271,11 @@ void ui_set_ota_updating(bool show)
     s_ota_updating = show;
 }
 
+bool ui_ota_updating(void)
+{
+    return s_ota_updating;
+}
+
 void ui_set_ota_progress(int percent)
 {
     /* Flag only — clamp to the bar's 0..100 range, no LVGL access. */
@@ -417,10 +422,19 @@ void show_screen(screen_id_t id)
     refresh_ota_popup();
 }
 
-/* 400 ms LVGL timer: refresh clock, home/device, and Wi-Fi scan state. */
+/* 400 ms LVGL timer: refresh clock, home/device, and Wi-Fi scan state.
+ * 1.3.0-rc10: while the OTA popup is active, refresh ONLY the popup
+ * (flag-only progress) and skip clock/home/device refreshes, so the
+ * 800x480 home/device redraws do not compete with httpd_req_recv() on
+ * the weak link. The popup stays visible; touch/navigation already
+ * blocked by the overlay. */
 static void on_tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
+    if (s_ota_updating) {
+        refresh_ota_popup();
+        return;
+    }
     refresh_ota_popup();
     refresh_clock();
     if (g_ui.screen == SCR_HOME) refresh_home();

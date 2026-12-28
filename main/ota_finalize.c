@@ -55,12 +55,14 @@ static void ota_finalize_task(void *arg)
                 s_begin_result = ESP_ERR_INVALID_ARG;
                 ESP_LOGE(TAG, "begin: no pending partition");
             } else {
+                ESP_LOGI(TAG, "esp_ota_begin partition=%s addr=0x%x size=%u",
+                         begin_partition->label, (uint32_t)begin_partition->address, (uint32_t)begin_partition->size);
                 esp_err_t begin_err = esp_ota_begin(begin_partition,
                                                     OTA_WITH_SEQUENTIAL_WRITES,
                                                     &s_begin_handle);
                 if (begin_err != ESP_OK) {
-                    ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s)",
-                             (int)begin_err, esp_err_to_name(begin_err));
+                    ESP_LOGE(TAG, "esp_ota_begin failed: %d (%s) partition=%s",
+                             (int)begin_err, esp_err_to_name(begin_err), begin_partition->label);
                     s_begin_handle = 0;
                     s_begin_result = begin_err;
                 } else {
@@ -90,18 +92,24 @@ static void ota_finalize_task(void *arg)
             s_result = ESP_ERR_INVALID_ARG;
             ESP_LOGE(TAG, "finalize: no pending handle/partition");
         } else {
+            /* esp_ota_end() frees the handle via its cleanup path on both
+             * success and failure, so a failed end must NOT call
+             * esp_ota_abort() afterwards and a set_boot failure after a
+             * successful end needs no abort. */
             esp_err_t end_err = esp_ota_end(handle);
             if (end_err != ESP_OK) {
-                ESP_LOGE(TAG, "esp_ota_end failed: %d (%s)",
+                ESP_LOGE(TAG, "esp_ota_end failed: %d (%s) — handle freed by end() cleanup, do not abort",
                          (int)end_err, esp_err_to_name(end_err));
+                syslog_client_error("esp_ota_end failed: %d (%s)", (int)end_err, esp_err_to_name(end_err));
                 s_result = end_err;
             } else {
                 /* esp_ota_end only validates the image; explicitly switch
                  * boot partition. This also freezes caches via esp_mmu_map. */
                 esp_err_t boot_err = esp_ota_set_boot_partition(partition);
                 if (boot_err != ESP_OK) {
-                    ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %d (%s)",
+                    ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %d (%s) — end() already freed handle, no abort",
                              (int)boot_err, esp_err_to_name(boot_err));
+                    syslog_client_error("esp_ota_set_boot_partition failed: %d (%s)", (int)boot_err, esp_err_to_name(boot_err));
                     s_result = boot_err;
                 } else {
                     ESP_LOGI(TAG, "OTA finalize OK, boot partition set");

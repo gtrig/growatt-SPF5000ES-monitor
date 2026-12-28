@@ -9,6 +9,10 @@ void ui_start(void);
  * destroys the centred, non-dismissible OTA popup from this flag. The
  * flag stays set until reboot (fresh boot) or an OTA abort clears it. */
 void ui_set_ota_updating(bool show);
+/* Returns whether the OTA popup is active (the flag set by
+ * ui_set_ota_updating()); LVGL timers use this to skip home/device
+ * refreshes while an OTA upload is in progress. */
+bool ui_ota_updating(void);
 /* Sets the OTA upload progress (0..100) only. Called from the httpd task
  * after each successful esp_ota_write(), computed as received/expected
  * from Content-Length; the LVGL tick renders the popup's progress bar

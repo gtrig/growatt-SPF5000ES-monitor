@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 /* Syslog levels forwarded to Sloggo (RFC 5424, UDP only, no TLS/auth).
  * Default level is SYSLOG_LEVEL_INFO (ui_common.h SYSLOG_DEFAULT_LEVEL);
@@ -51,4 +52,25 @@ void syslog_client_error(const char *fmt, ...);
  * runtime flag both considered). */
 void syslog_client_get_config(syslog_config_t *out);
 void syslog_client_get_stats(uint32_t *sent, uint32_t *dropped, uint32_t *queued);
+/* Detailed counters, exposed via GET /syslog_status. `dropped` is kept
+ * backward compatible and includes every drop reason below. `gated` counts
+ * loop iterations skipped because delivery was paused or Wi-Fi was not
+ * connected. `hostname` is the RFC 5424 field-5 hostname, always
+ * "GRWDisplay" on the display. */
+typedef struct {
+    uint32_t sent;
+    uint32_t dropped;
+    uint32_t queued;
+    uint32_t resolve_failed;
+    uint32_t send_failed;
+    uint32_t queue_drops;
+    uint32_t dropped_not_started;
+    uint32_t dropped_disabled;
+    uint32_t dropped_queue_full;
+    uint32_t dropped_no_work_buffers;
+    uint32_t gated;
+    char hostname[32];
+} syslog_stats_t;
+void syslog_client_get_stats_ex(syslog_stats_t *out);
+void syslog_client_get_hostname(char *out, size_t cap);
 bool syslog_client_enabled(void);

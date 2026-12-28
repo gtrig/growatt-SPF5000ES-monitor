@@ -16,7 +16,9 @@
 
 #include "mqtt_mon.h"
 #include "settings.h"
+#include "wifi_app.h"
 #include "syslog_client.h"
+#include "boot_diag.h"
 #include "ota_finalize.h"
 #include "ui_common.h"
 #include "ui.h"
@@ -29,6 +31,7 @@
 #include "esp_system.h"
 #include "esp_http_server.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 
 static const char *TAG = "ota_http";
 static httpd_handle_t s_server = NULL;
@@ -37,14 +40,26 @@ static esp_err_t version_handler(httpd_req_t *req)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_app_desc_t *desc = esp_app_get_description();
-    char buf[256];
+    boot_diag_info_t diag;
+    boot_diag_get_info(&diag);
+    panic_record_t last_panic;
+    boot_diag_get_last_panic(&last_panic);
+    char buf[512];
     if (running && desc) {
         snprintf(buf, sizeof(buf),
-                 "{\"version\":\"%s\",\"ui\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu}",
+                 "{\"version\":\"%s\",\"ui\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu,"
+                 "\"boot_count\":%lu,\"rollback_count\":%lu,\"ota_state\":%d,\"health_ok\":%s,"
+                 "\"last_panic_count\":%lu,\"last_panic_reason\":\"%s\",\"last_panic_task\":\"%s\",\"last_panic_pc\":%lu}",
                  desc->version, DISPLAY_VERSION, running->label,
-                 (uint32_t)running->address, (uint32_t)running->size);
+                 (uint32_t)running->address, (uint32_t)running->size,
+                 diag.boot_count, diag.rollback_count, diag.ota_state,
+                 diag.health_ok ? "true" : "false",
+                 last_panic.panic_count,
+                 last_panic.reason[0] ? last_panic.reason : "(none)",
+                 last_panic.task[0] ? last_panic.task : "(none)", (uint32_t)last_panic.pc);
     } else {
-        snprintf(buf, sizeof(buf), "{\"version\":\"unknown\",\"partition\":\"unknown\"}");
+        snprintf(buf, sizeof(buf), "{\"version\":\"unknown\",\"partition\":\"unknown\",\"boot_count\":%lu,\"rollback_count\":%lu}",
+                  diag.boot_count, diag.rollback_count);
     }
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
@@ -67,16 +82,32 @@ static esp_err_t syslog_status_handler(httpd_req_t *req)
 {
     syslog_config_t cfg;
     syslog_client_get_config(&cfg);
-    uint32_t sent = 0, dropped = 0, queued = 0;
-    syslog_client_get_stats(&sent, &dropped, &queued);
-    char buf[512];
+    syslog_stats_t stats;
+    memset(&stats, 0, sizeof(stats));
+    syslog_client_get_stats_ex(&stats);
+    char buf[1024];
+    panic_record_t last_panic;
+    boot_diag_get_last_panic(&last_panic);
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"compile_enabled\":%s,\"host\":\"%s\",\"port\":%d,\"tag\":\"%s\",\"level\":%d,"
-        "\"sent\":%lu,\"dropped\":%lu,\"queued\":%lu}",
+        "\"hostname\":\"%s\","
+        "\"sent\":%lu,\"dropped\":%lu,\"queued\":%lu,"
+        "\"resolve_failed\":%lu,\"send_failed\":%lu,\"queue_drops\":%lu,"
+        "\"dropped_not_started\":%lu,\"dropped_disabled\":%lu,\"dropped_queue_full\":%lu,"
+        "\"dropped_no_work_buffers\":%lu,\"gated\":%lu,"
+        "\"last_panic_count\":%lu,\"last_panic_reason\":\"%s\",\"last_panic_task\":\"%s\",\"last_panic_pc\":%lu,\"last_panic_uptime_ms\":%llu}",
         cfg.enabled ? "true" : "false",
         SYSLOG_ENABLED ? "true" : "false",
         cfg.host, cfg.port, cfg.tag, cfg.level,
-        (uint32_t)sent, (uint32_t)dropped, (uint32_t)queued);
+        stats.hostname,
+        (uint32_t)stats.sent, (uint32_t)stats.dropped, (uint32_t)stats.queued,
+        (uint32_t)stats.resolve_failed, (uint32_t)stats.send_failed, (uint32_t)stats.queue_drops,
+        (uint32_t)stats.dropped_not_started, (uint32_t)stats.dropped_disabled, (uint32_t)stats.dropped_queue_full,
+        (uint32_t)stats.dropped_no_work_buffers, (uint32_t)stats.gated,
+        last_panic.panic_count,
+        last_panic.reason[0] ? last_panic.reason : "(none)",
+        last_panic.task[0] ? last_panic.task : "(none)", (uint32_t)last_panic.pc,
+        (unsigned long long)last_panic.uptime_ms);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, strlen(buf));
 }
@@ -195,6 +226,13 @@ static esp_err_t ota_handler(httpd_req_t *req)
              update_partition->label, update_partition->address, (uint32_t)update_partition->size);
     syslog_client_info("OTA upload to partition %s at 0x%x size %u",
                        update_partition->label, update_partition->address, (uint32_t)update_partition->size);
+    /* 1.3.0-rc10: snapshot Wi-Fi quality at upload start (RSSI from
+     * wifi_app_rssi(); 0 = unknown) so a slow OTA can be correlated with
+     * the link, not just flash writes. */
+    ESP_LOGI(TAG, "OTA start: wifi_connected=%d rssi=%d dBm ip=%s",
+             (int)wifi_app_connected(), wifi_app_rssi(), wifi_app_ip());
+    syslog_client_info("OTA start: wifi_connected=%d rssi=%d dBm ip=%s",
+                       (int)wifi_app_connected(), wifi_app_rssi(), wifi_app_ip());
     /* Stop MQTT polling / the MQTT client while flash is being written.
      * mqtt_mon_pause_polling() destroys the client and makes mqtt_mon_poll()
      * a no-op, so no MQTT activity can occur during
@@ -228,10 +266,13 @@ static esp_err_t ota_handler(httpd_req_t *req)
     }
     ESP_LOGI(TAG, "ota_finalize_begin_ota OK, handle=%d", (int)handle);
     syslog_client_info("ota_finalize_begin_ota OK, handle=%d", (int)handle);
-    static char buf[4096];
+    /* 1.3.0-rc10: 8 KiB receive buffer (was 4 KiB) so a slow link
+     * delivers more per httpd_req_recv() and esp_ota_write(). */
+    static char buf[8192];
     size_t received = 0;
     size_t expected = req->content_len;
     int timeouts = 0;
+    uint64_t ota_start_us = esp_timer_get_time(); /* 1.3.0-rc10 throughput timing */
     if (expected == 0) {
         esp_ota_abort(handle);
         ota_popup_abort();
@@ -275,7 +316,12 @@ static esp_err_t ota_handler(httpd_req_t *req)
             return httpd_resp_send(req, "OTA length mismatch", 19);
         }
         received += (size_t)ret;
-        ESP_LOGI(TAG, "OTA received %u/%u bytes", (uint32_t)received, (uint32_t)expected);
+        /* 1.3.0-rc10: throughput logging after each write so a slow OTA
+         * can be told apart from flash-write latency: bps over elapsed
+         * time since the first recv. */
+        uint64_t elapsed_ms = (esp_timer_get_time() - ota_start_us) / 1000;
+        uint32_t bps = elapsed_ms ? (uint32_t)((received * 1000u) / elapsed_ms) : 0;
+        ESP_LOGI(TAG, "OTA received %u/%u bytes elapsed=%llu ms bps=%u", (uint32_t)received, (uint32_t)expected, (unsigned long long)elapsed_ms, bps);
         if (esp_ota_write(handle, buf, ret) != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_write failed");
             esp_ota_abort(handle);
@@ -318,8 +364,12 @@ static esp_err_t ota_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_send(req, "OTA end failed", 13);
     }
-    ESP_LOGI(TAG, "OTA end OK, total %u bytes, restarting", (uint32_t)received);
-    syslog_client_info("OTA end OK, total %u bytes, restarting", (uint32_t)received);
+    uint64_t total_ms = (esp_timer_get_time() - ota_start_us) / 1000;
+    uint32_t avg_bps = total_ms ? (uint32_t)((received * 1000u) / total_ms) : 0;
+    ESP_LOGI(TAG, "OTA end OK, total %u bytes, duration %llu ms avg_bps=%u, restarting",
+             (uint32_t)received, (unsigned long long)total_ms, avg_bps);
+    syslog_client_info("OTA end OK, total %u bytes, duration %llu ms avg_bps=%u, restarting",
+                       (uint32_t)received, (unsigned long long)total_ms, avg_bps);
     /* Leave the OTA flag set: the popup stays up through the reboot
      * (fresh boot resets the flag and shows the normal home screen). */
     httpd_resp_set_type(req, "text/plain");
@@ -342,7 +392,11 @@ void ota_http_start(void)
     config.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the LAN */
     config.send_wait_timeout = 120;
-    config.task_priority = 3;
+    /* 1.3.0-rc10: raise the httpd task above net_task (priority 5) so
+     * httpd_req_recv() is not starved when LVGL/net/MQTT tasks preempt it.
+     * Still below the watchdog heartbeat (11) and ota_finalize (6);
+     * recv/send timeouts stay at 120 s (do not lower them). */
+    config.task_priority = 8;
     ESP_LOGI(TAG, "httpd_start: free_heap=%d free_internal=%d stack=%d prio=%d",
              (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
              (int)config.stack_size, (int)config.task_priority);

@@ -2,6 +2,7 @@
 
 #include "ui_flow.h"
 
+#include "ui.h"
 #include "ui_common.h"
 #include "ui_state.h"
 #include "model.h"
@@ -500,6 +501,9 @@ void build_overview(void)
 void on_flow(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
+    /* 1.3.0-rc10: suspend flow animation while the OTA popup is active,
+     * so 40 ms dot animation does not contend with httpd_req_recv(). */
+    if (ui_ota_updating()) return;
     if (g_ui.screen != SCR_DEVICE || g_ui.tab != TAB_OVERVIEW || !flow_state.flow) return;
     for (int i = 0; i < 4; i++) {
         if (!flow_state.dot[i] || lv_obj_has_flag(flow_state.dot[i], LV_OBJ_FLAG_HIDDEN)) continue;
