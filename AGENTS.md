@@ -107,11 +107,51 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `docs/configuration.md`, `docs/web-ui.md`, `display/README.md`,
   `docs/README.md`, and `CHANGELOG.md` in the same change.
 
+## Versioning
+
+- Version format is `major.minor.patch`, and **every component is a
+  single digit, 0–9**. Never use a two-digit component (e.g. `1.10`,
+  `1.2.10`, `2.10`).
+- Bump the lowest component that changes. When a component reaches 9,
+  reset it to 0 and bump the next-higher component: `x.y.9` → `x.(y+1).0`;
+  `x.9.y` → `(x+1).0.y`; `9.9.y` → `10.0.y` is not allowed — bump major
+  and reset minor/patch instead, keeping each component single-digit.
+  In practice: increment patch; when patch reaches 9, reset patch to 0
+  and increment minor; when minor reaches 9, reset minor to 0 and
+  increment major.
+- Both projects (inverter `ESPGROWATT_VERSION` and display
+  `DISPLAY_VERSION`) bump together, and all version strings in
+  `main/web_ui.c`, `display/ui/lcd_monitor_mockup.html`, and docs must
+  match in the same change.
+- The next version after the current `1.2.16` is `1.3.0` (patch
+  overflow: reset patch to 0, increment minor).
+
+### RC (under development)
+
+- While a feature is under development, do **not** bump the version —
+  use a Release Candidate suffix on the target version instead:
+  `x.y.z-rcN` (e.g. `1.3.0-rc1`, `1.3.0-rc2`). Increment only `rcN` per
+  iteration; never increment major/minor/patch while developing.
+- RC builds are uncommitted and undeployed: only the distribution
+  expert may build/flash/OTA, and only after verification may a feature
+  become final. Do not assign a final `x.y.z` version until the feature
+  has been built, verified on hardware, and deployed.
+- The final version (no `-rcN` suffix) replaces the RC version in the
+  same change that is verified and deployed; docs and `CHANGELOG.md`
+  are updated to the final version at that point, not to each RC.
+
 ## Current devices
 
 - `.231` and `.232` are production inverter devices on the home LAN
   (STA Wi-Fi). Both run the same firmware (currently `1.2.8`), have
   device PINs set, and are updated via OTA only.
+- **RC deployment rule (`.232`):** never push RC (`x.y.z-rcN`) builds
+  to `.232` — it has no easy physical access if a build breaks. Use
+  `.231` only for debugging RCs. Push to `.232` only after `.231` has
+  been verified stable (with `GET /version`, `GET /jk_bms`, and
+  `GET /status.json`) and the distribution expert is confident nothing
+  breaks. Final (non-RC) builds may go to `.232` only after `.231`
+  verification passes.
 - Recovery AP (only when STA fails or no STA config): `ESPGrowatt-Test` /
   `test1234` at `192.168.4.1`, channel 1. This is **not** the device PIN —
   `test1234` is the AP password and the default MQTT password, only.
@@ -172,7 +212,8 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 source /home/gtrig/esp/esp-idf/export.sh
 cd /home/gtrig/Projects/Personal/Arduino/ESPGrowatt
 idf.py build
-# Inverters: OTA (PIN required)
+# Inverters: OTA (PIN required). RC builds: .231 only — never .232.
+# Final builds: .231 first, verify, then .232.
 curl -X POST -H "X-ESPGrowatt-Pin: <pin>" --data-binary @build/ESPGrowatt.bin http://192.168.8.231/ota
 curl -X POST -H "X-ESPGrowatt-Pin: <pin>" --data-binary @build/ESPGrowatt.bin http://192.168.8.232/ota
 # Display: separate project, first install via ttyACM0, subsequent updates via OTA
