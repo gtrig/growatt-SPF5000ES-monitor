@@ -7,7 +7,12 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
-static const char *TAG = "modbus";
+/* No TAG / ESP_LOG in Modbus path (1.3.0-rc3): log mutex contention in the
+ * polling loop caused the panic. Diagnostics go via last_error/last_request_hex.
+ * 1.3.0-rc4 audit: modbus_wait_for_gap() / read_header_scan() / read_exact()
+ * contain no portENTER_CRITICAL and no ESP_LOG; each request waits at most
+ * MIN_COMMAND_GAP_MS (900 ms) + MODBUS_RESPONSE_TIMEOUT_MS (1000 ms).
+ * No app_state_lock / mqtt_lock is held during blocking UART I/O. */
 
 uint16_t modbus_crc16(const uint8_t *data, size_t len)
 {
@@ -128,16 +133,65 @@ void modbus_wait_for_gap(modbus_client_t *client)
     }
 }
 
+/* 1.3.0-rc6: bounded, non-blocking UART input flush. Replaces
+ * uart_flush_input() (xSemaphoreTake(rx_mux, portMAX_DELAY) + RX IRQ
+ * disable, which can block indefinitely and starve the tick interrupt /
+ * IWDT). Discards up to 64 bytes within a 100 ms deadline using
+ * uart_get_buffered_data_len() + uart_read_bytes(..., 0) + vTaskDelay,
+ * never portMAX_DELAY, never holding rx_mux beyond a single read. */
+static void modbus_flush_input_bounded(uart_port_t port)
+{
+    const modbus_deadline_t deadline = deadline_from_ms(100);
+    int discarded = 0;
+    while (!deadline_expired(deadline) && discarded < 64) {
+        size_t avail = 0;
+        if (uart_get_buffered_data_len(port, &avail) == ESP_OK && avail > 0) {
+            uint8_t b;
+            if (uart_read_bytes(port, &b, 1, 0) == 1) {
+                discarded++;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+}
+
+/* 1.3.0-rc6: read one byte non-blockingly. Polls
+ * uart_get_buffered_data_len() first, calls uart_read_bytes(..., 0)
+ * only when data is available, and yields vTaskDelay(1) between
+ * successive attempts. Returns 1 on success, -1 on deadline. No
+ * tight loop without a delay / deadline check. */
+static int modbus_read_one_byte(uart_port_t port, uint8_t *out, modbus_deadline_t deadline)
+{
+    while (!deadline_expired(deadline)) {
+        size_t avail = 0;
+        if (uart_get_buffered_data_len(port, &avail) == ESP_OK && avail > 0) {
+            if (uart_read_bytes(port, out, 1, 0) == 1) {
+                return 1;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    return -1;
+}
+
 /* Read exactly len bytes into buf, accumulating across partial reads.
- * Returns len on success, or the number of bytes read before timeout. */
+ * Returns len on success, or the number of bytes read before timeout.
+ * 1.3.0-rc6: built on modbus_read_one_byte() (buffered-len poll,
+ * uart_read_bytes(..., 0), vTaskDelay(1) between bytes, deadline
+ * checked after every attempt). */
 static int read_exact(uart_port_t port, uint8_t *buf, size_t len, modbus_deadline_t deadline)
 {
     size_t offset = 0;
     while (offset < len && !deadline_expired(deadline)) {
-        int n = uart_read_bytes(port, buf + offset, len - offset, 100 / portTICK_PERIOD_MS);
-        if (n > 0) {
-            offset += (size_t)n;
+        if (modbus_read_one_byte(port, buf + offset, deadline) != 1) {
+            break;
         }
+        offset++;
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
     return (int)offset;
 }
@@ -153,9 +207,14 @@ static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *
     int idx = 0;
     while (!deadline_expired(deadline)) {
         uint8_t b;
-        if (uart_read_bytes(port, &b, 1, 100 / portTICK_PERIOD_MS) != 1) {
-            continue;
+        /* 1.3.0-rc6: buffered-len poll + modbus_read_one_byte(), yields
+         * vTaskDelay(1) between bytes even when data arrives. A missing
+         * inverter times out after MODBUS_RESPONSE_TIMEOUT_MS and returns
+         * -1 instead of blocking in uart_read_bytes() (IWDT starvation). */
+        if (modbus_read_one_byte(port, &b, deadline) != 1) {
+            break;
         }
+        vTaskDelay(pdMS_TO_TICKS(1));
         append_raw(client, b);
         if (idx == 0) {
             if (b == slave_id) {
@@ -167,7 +226,7 @@ static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *
                 header[idx++] = b;
             } else {
                 idx = 0;
-                ESP_LOGI(TAG, "Discarding noise byte 0x%02x", b);
+                /* (1.3.0-rc3) removed ESP_LOG: log mutex contention in Modbus path. */
             }
         } else if (idx == 2) {
             if (header[1] == (function | 0x80)) {
@@ -179,7 +238,7 @@ static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *
                 return 3;
             } else if (header[1] == function && b == 0x00) {
                 /* TX echo: discard remaining 5 bytes of 8-byte echo frame */
-                ESP_LOGI(TAG, "Discarding TX echo header: %02x %02x %02x", header[0], header[1], b);
+                /* (1.3.0-rc3) removed ESP_LOG: log mutex contention in Modbus path. */
                 uint8_t discard[5];
                 if (read_exact(port, discard, 5, deadline) != 5) {
                     return -1;
@@ -187,7 +246,7 @@ static int read_header_scan(modbus_client_t *client, uart_port_t port, uint8_t *
                 idx = 0;
             } else {
                 /* Bad byte count / noise */
-                ESP_LOGI(TAG, "Discarding bad header byte 0x%02x (expected %u)", b, count * 2);
+                /* (1.3.0-rc3) removed ESP_LOG: log mutex contention in Modbus path. */
                 idx = 0;
             }
         }
@@ -229,13 +288,13 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
     request[request_len++] = (uint8_t)(crc >> 8);         /* high second */
 
     format_hex(request, request_len, client->last_request_hex, sizeof(client->last_request_hex));
-    ESP_LOGI(TAG, "TX: %s", client->last_request_hex);
+    /* (1.3.0-rc3) removed ESP_LOG: log mutex contention in Modbus path. */
 
     /* Enforce the global 900 ms gap before the first read and between
      * requests (including writes that precede this read). */
     modbus_wait_for_gap(client);
-    /* Flush stale bytes before sending */
-    uart_flush_input(client->port);
+    /* 1.3.0-rc6: bounded non-blocking flush (no portMAX_DELAY / rx_mux block) */
+    modbus_flush_input_bounded(client->port);
     reset_raw(client);
     int sent = uart_write_bytes(client->port, request, request_len);
     modbus_record_request(client);
@@ -258,7 +317,7 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
         return MB_ERR_TIMEOUT;
     }
     format_hex(header, 3, client->last_response_hex, sizeof(client->last_response_hex));
-    ESP_LOGI(TAG, "RX header: %s", client->last_response_hex);
+    /* (1.3.0-rc3) removed ESP_LOG: log mutex contention in Modbus path. */
 
     if (header[0] != client->slave_id) {
         snprintf(client->last_error, sizeof(client->last_error), "Bad slave id: 0x%02x", header[0]);
@@ -303,7 +362,7 @@ static modbus_result_t modbus_transaction(modbus_client_t *client, uint8_t funct
     memcpy(full_response + 3, data, byte_count);
     memcpy(full_response + 3 + byte_count, crc_bytes, 2);
     format_hex(full_response, 3 + byte_count + 2, client->last_response_hex, sizeof(client->last_response_hex));
-    ESP_LOGI(TAG, "RX: %s", client->last_response_hex);
+    /* (1.3.0-rc3) removed ESP_LOG: log mutex contention in Modbus path. */
 
     uint16_t received_crc = (uint16_t)crc_bytes[0] | ((uint16_t)crc_bytes[1] << 8);
     uint16_t computed_crc = modbus_crc16(full_response, 3 + byte_count);
@@ -339,7 +398,7 @@ static modbus_result_t check_write_enabled(modbus_client_t *client, const char *
             snprintf(client->last_error, sizeof(client->last_error),
                      "Write disabled: ENABLE_WRITE_TEST=0 (%s)", caller);
         }
-        ESP_LOGW(TAG, "Write blocked: ENABLE_WRITE_TEST=0 (%s)", caller);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
         return MB_ERR_INVALID_PARAMS;
     }
     return MB_OK;
@@ -363,9 +422,12 @@ static modbus_result_t read_write_response_scan(modbus_client_t *client, uart_po
 
     while (!deadline_expired(deadline)) {
         uint8_t b;
-        if (uart_read_bytes(port, &b, 1, 100 / portTICK_PERIOD_MS) != 1) {
-            continue;
+        /* 1.3.0-rc6: buffered-len poll + modbus_read_one_byte(), yields
+         * vTaskDelay(1) between bytes even when data arrives. */
+        if (modbus_read_one_byte(port, &b, deadline) != 1) {
+            break;
         }
+        vTaskDelay(pdMS_TO_TICKS(1));
         append_raw(client, b);
         if (idx == 0) {
             if (b == client->slave_id) {
@@ -377,7 +439,7 @@ static modbus_result_t read_write_response_scan(modbus_client_t *client, uart_po
                 header[idx++] = b;
             } else {
                 idx = 0;
-                ESP_LOGI(TAG, "Discarding noise byte 0x%02x (write response)", b);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
             }
         } else if (idx == 2) {
             if (header[1] == (0x06 | 0x80)) {
@@ -392,30 +454,26 @@ static modbus_result_t read_write_response_scan(modbus_client_t *client, uart_po
                 header[idx++] = b;
             } else {
                 idx = 0;
-                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected address high 0x%02x)",
-                          b, (unsigned)(address >> 8));
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
             }
         } else if (idx == 3) {
             if (b == (uint8_t)(address & 0xFF)) {
                 header[idx++] = b;
             } else {
                 idx = 0;
-                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected address low 0x%02x)",
-                          b, (unsigned)(address & 0xFF));
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
             }
         } else if (idx == 4) {
             if (b == (uint8_t)(value >> 8)) {
                 header[idx++] = b;
             } else {
                 idx = 0;
-                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected value high 0x%02x)",
-                          b, (unsigned)(value >> 8));
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
             }
         } else if (idx == 5) {
             if (b != (uint8_t)(value & 0xFF)) {
                 idx = 0;
-                ESP_LOGI(TAG, "Discarding bad write header byte 0x%02x (expected value low 0x%02x)",
-                          b, (unsigned)(value & 0xFF));
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
                 continue;
             }
             header[idx++] = b;
@@ -438,8 +496,7 @@ static modbus_result_t read_write_response_scan(modbus_client_t *client, uart_po
              * first such frame is the TX echo; discard it and scan for the
              * real response, as the read header scan discards echo. */
             if (!echo_seen) {
-                ESP_LOGI(TAG, "Discarding TX echo frame: %02x %02x %02x %02x %02x %02x",
-                         header[0], header[1], header[2], header[3], header[4], header[5]);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
                 echo_seen = true;
                 idx = 0;
                 continue;
@@ -478,12 +535,13 @@ modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t a
     request[7] = (uint8_t)(crc >> 8);
 
     format_hex(request, 8, client->last_request_hex, sizeof(client->last_request_hex));
-    ESP_LOGI(TAG, "TX: %s", client->last_request_hex);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
 
     /* Enforce the global 900 ms gap before a write and record this
      * request so the next read waits for it. */
     modbus_wait_for_gap(client);
-    uart_flush_input(client->port);
+    /* 1.3.0-rc6: bounded non-blocking flush (no portMAX_DELAY / rx_mux block) */
+    modbus_flush_input_bounded(client->port);
     reset_raw(client);
     int sent = uart_write_bytes(client->port, request, 8);
     modbus_record_request(client);
@@ -503,7 +561,7 @@ modbus_result_t modbus_write_single_register(modbus_client_t *client, uint16_t a
     }
 
     format_hex(response, 8, client->last_response_hex, sizeof(client->last_response_hex));
-    ESP_LOGI(TAG, "RX: %s", client->last_response_hex);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
     return MB_OK;
 }
 
@@ -521,12 +579,13 @@ int modbus_raw_capture_ex(modbus_client_t *client, uint8_t slave_id, uint8_t fun
     request[6] = (uint8_t)(crc & 0xFF);
     request[7] = (uint8_t)(crc >> 8);
     format_hex(request, 8, client->last_request_hex, sizeof(client->last_request_hex));
-    ESP_LOGI(TAG, "RAW TX: %s", client->last_request_hex);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
 
     /* Raw captures are also Modbus requests: enforce the global gap and
      * record this request so a subsequent poll/write waits for it. */
     modbus_wait_for_gap(client);
-    uart_flush_input(client->port);
+    /* 1.3.0-rc6: bounded non-blocking flush (no portMAX_DELAY / rx_mux block) */
+    modbus_flush_input_bounded(client->port);
     reset_raw(client);
     uart_write_bytes(client->port, request, 8);
     modbus_record_request(client);
@@ -534,12 +593,15 @@ int modbus_raw_capture_ex(modbus_client_t *client, uint8_t slave_id, uint8_t fun
     modbus_deadline_t deadline = deadline_from_ms(capture_ms);
     while (!deadline_expired(deadline)) {
         uint8_t b;
-        if (uart_read_bytes(client->port, &b, 1, 100 / portTICK_PERIOD_MS) == 1) {
-            append_raw(client, b);
-            ESP_LOGI(TAG, "RAW RX byte: 0x%02x", b);
+        /* 1.3.0-rc6: buffered-len poll + modbus_read_one_byte(), yields
+         * vTaskDelay(1) between bytes even when data arrives. */
+        if (modbus_read_one_byte(client->port, &b, deadline) != 1) {
+            break;
         }
+        vTaskDelay(pdMS_TO_TICKS(1));
+        append_raw(client, b);
     }
-    ESP_LOGI(TAG, "RAW capture done: %d bytes: %s", client->last_raw_count, client->last_raw_hex);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
     return client->last_raw_count;
 }
 
@@ -554,7 +616,7 @@ void modbus_set_baud(modbus_client_t *client, uint32_t baud)
         .source_clk = UART_SCLK_DEFAULT,
     };
     uart_param_config(client->port, &config);
-    ESP_LOGI(TAG, "UART baud set to %u", baud);
+                /* (1.3.0-rc3) removed ESP_LOG from Modbus path: log mutex contention. */
 }
 
 int modbus_raw_capture_baud_ex(modbus_client_t *client, uint32_t baud, uint8_t slave_id,

@@ -12,7 +12,10 @@ typedef struct {
     bool holding_ext_valid; /* holding 45-112 */
     uint32_t poll_count;
     uint32_t failure_count;
+    uint32_t poll_successes;
+    uint32_t poll_failures;
     uint64_t last_poll_ms;
+    uint64_t last_poll_duration_ms;
     uint64_t last_input_ms;
     uint64_t last_holding_ms;
     bool modbus_online;
