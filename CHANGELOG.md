@@ -2,6 +2,531 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.1 (final — promoted from verified 1.3.1-rc10; no commit, no deployment yet) — 2026-12-28
+
+- Final promotion only (no `-rcN` suffix, no major/minor/patch change
+  beyond removing the RC suffix). The cleaned `1.3.1-rc10` was verified
+  PASS via `ttyACM0` only on `.230` (360 s / 5-min stability): SHA256
+  `9220e095a2a080795d6abd03517bfdb9432f1494ce25e79d144c9328eeeabafa`,
+  1,698,176 bytes, 46% free, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`
+  verified in `display/sdkconfig`, `git describe: v1.1.14-16-g2948714-dirty`,
+  27 dirty files. The cleanup that produced this verified build pruned
+  diagnostic-only logging (`ui_home`, `main` `log_boot_step`, `boot_diag`
+  cache/entry logs, `mqtt_mon` `poll_diag`, `ota_http` handler timing,
+  `syslog` lock_work/sendto logs, `wifi_app` `log_wifi_state`, `ui_setup`
+  save logs) and fixed 3 stale docs (`CHANGELOG` rc10 pending→verified,
+  `docs/ota.md` rc8→rc10, `docs/web-ui.md` rc9→rc10).
+- Version bumped to `1.3.1` in both projects: `DISPLAY_VERSION` in
+  `display/main/ui_common.h`, `ESPGROWATT_VERSION` in `main/config.h`,
+  six `main/web_ui.c` header strings, `display/ui/lcd_monitor_mockup.html`,
+  `README.md`, `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`, `docs/ota.md`. `GET /version`
+  now returns `ui: "1.3.1"` in both projects.
+- Final build verification (display only, `cd display && idf.py build`,
+  no flash/OTA/commit yet): SHA256
+  `aadc766f89f5bef0302febf487351a71d93d7ef2c86247e36bf4d32f3e65fcd9`,
+  size `0x19e970`, 1,698,160 bytes, 46% free (0x161690 of 0x300000
+  partition). `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096` verified in
+  `display/sdkconfig` and `display/build/config/sdkconfig.h`. Next step:
+  Git expert commit, then `ttyACM0` flash to `.230` only, then verify
+  5-min ping stability, `GET /version` + `GET /syslog_status`, MQTT
+  `metrics received`, no ENOSPC storm, no panic, `free_internal` stable.
+  No `.231` / `.232` deployment.
+
+## 1.3.1-rc10 (verified 360 s PASS on `.230`; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the reproducible `free_internal` collapse / ENOSPC
+  on rc9 (3× `ttyACM0` flash, build SHA256
+  `1f470003b8d1b1f6fd05414ad9adf7921359ed210bc3a5a5d62bde230204bdb1`,
+  size `0x19fef0`, 1,703,664 bytes, 46% free, dirty 27 files). rc9 fixes
+  (`buffer.size` 8192→1024, `WIFI_PS_NONE`) reduced `wifi:m f null` from
+  60/31 to 1, but the collapse persisted: `MQTT starting ... free_internal=3167
+  largest_free_internal=6144`; `MQTT start: free_internal=903
+  largest_free_internal=6144` before `esp_mqtt_client_start()`; then
+  `esp_mqtt_client_start OK: free_internal=547 largest_free_internal=336`,
+  then immediately `ENOSPC: keeping socket for backoff, free_internal=15
+  largest_free_internal=0`. No `MQTT connected`, no `metrics received`,
+  `metrics_fresh=0` forever. Flash 3: `free_internal` cycles 43–155,
+  `largest_free_internal` 16–128, ENOSPC 22 in combined logs,
+  `sendto 10.0.0.2:5514 failed: 12`, all HTTP/ping polls failed
+  (No route to host), 100% ping loss over 5 min, `wifi:m f null` 1
+  occurrence each log. Watchdog feeding (15→30+), no panic/IWDT.
+- Root causes and fixes:
+  - Internal-heap fragmentation, not exhaustion: free internal is already
+    ~3.5 k at boot after the LVGL pool (64 KiB BSS), task stacks
+    (`ota_finalize` 16 KiB internal, `health_check` 4 KiB, watchdog 2 KiB,
+    `tcpip` 4 KiB, MQTT worker 6,144 B internal, `device_ping` ping 4 KiB)
+    and static BSS (`s_payload` 6144, `payload_buf` 6144, `ota_handler`
+    buf 8192). Upstream `esp_mqtt_client_start()` creates the worker task
+    via plain `xTaskCreate()` (no `MALLOC_CAP_SPIRAM` — see
+    `display/patches/mqtt_client_psram.patch`, not applied) and
+    `esp_mqtt_set_config()` allocates `in_buffer`/`out_buffer` via plain
+    `malloc()` (upstream `mqtt_client.c:435`, `mqtt_msg.c:625`).
+    `SPIRAM_MALLOC_ALWAYSINTERNAL=16384` made every `malloc()` ≤16 KiB
+    prefer internal DRAM for the life of the client (TLS/lwIP buffers too),
+    collapsing the free block within <1 s of MQTT start. ENOSPC is a
+    symptom of the collapsed TX queue, not a syslog leak: syslog queue/
+    work buffers are already PSRAM.
+  - Fix: `SPIRAM_MALLOC_ALWAYSINTERNAL` 16384 → 4096 in
+    `display/sdkconfig.defaults` (malloc() ≤4 KiB stays internal, >4 KiB
+    prefers PSRAM; Wi-Fi DMA buffers use `MALLOC_CAP_DMA|INTERNAL`
+    explicitly and are unaffected). Move static BSS to PSRAM
+    (`heap_caps_malloc`, `MALLOC_CAP_SPIRAM|8BIT`): `mqtt_mon.c` `s_payload`
+    (6144, allocated in `mqtt_mon_init()`), `model.c` `s_dev` (4×
+    `device_live_t`), `topic_buf`/`payload_buf` (160/6144) and
+    `model_process_queue` `msg` (allocated in `model_init()`),
+    `ota_http.c` `buf` (8192, allocated in `ota_http_start()`).
+    `main.c` `watchdog_heartbeat` (2 KiB) → PSRAM via `xTaskCreateWithCaps`
+    (no cache-freeze / `esp_ota_*` calls in the heartbeat loop).
+    `health_check` (4 KiB, must stay internal for
+    `esp_ota_mark_app_valid_cancel_rollback()`) and `ota_finalize` (16 KiB,
+    must stay internal for `esp_ota_end()`) unchanged; MQTT worker stack
+    (6,144 B internal) unchanged (upstream `xTaskCreate()` has no caps).
+  - Confirmed intact: rc9 MQTT `buffer.size` 1024 / `out_size` 512,
+    `WIFI_PS_NONE` after `esp_wifi_start()`, MQTT defer
+    `largest_free_internal() >= 6144`, 30 s network/reconnect timeouts,
+    keepalive 30 s, 30 s disconnect backoff + `s_auto_reconnect_pending`,
+    syslog 500 ms pacing / ENOSPC keep-socket / 30 s backoff,
+    `CONFIG_LWIP_MAX_SOCKETS=20`, `tcpip` stack 4096, LVGL adapter 16 KiB
+    PSRAM, `net_task` 16 KiB PSRAM, `device_ping` 16 KiB PSRAM.
+- Version bumped to `1.3.1-rc10` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION`
+  in `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to
+  `.230` only after user approval, then verify 5-min ping stability,
+  `GET /version` + `GET /syslog_status`, MQTT `metrics received`, no
+  ENOSPC storm, no panic, `free_internal` stable.
+- Final rc10 build verification: SHA256
+  `fdf45398595a1154568cdf534594636baef0c9cc794fabb48a7a773c4880b94f`,
+  size `0x1a02f0`, 1,704,688 bytes, 46% free. `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`
+  verified in `display/sdkconfig` / `display/build/config/sdkconfig.h`. The
+  first rc10 build (SHA256 `028f7649d3882b202895b256f398a9db5ba9e798044b290d874007f9f43bb89c`)
+  still had `16384` in the generated `sdkconfig`; `idf.py reconfigure`
+  did not regenerate it, so deleting `display/sdkconfig` and rebuilding
+  applied the 4096 threshold. Cleaned rc10 verification (diagnostic-only
+  logging pruned, 3 stale docs fixed): PASS, 360 s / 5-min stability on
+  `.230` via `ttyACM0` only, SHA256
+  `9220e095a2a080795d6abd03517bfdb9432f1494ce25e79d144c9328eeeabafa`,
+  1,698,176 bytes, 46% free, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`
+  verified. Promoted to final `1.3.1` — see the entry above.
+
+## 1.3.1-rc9 (build only — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the reproducible `free_internal` collapse /
+  `wifi:m f null` / 49 s MQTT disconnect cycle on rc8 (3× `ttyACM0`
+  flash, build SHA256 `2bbd85083cbdf40291fe214fb53b2f9f85333971c09884593454b8a973352331`,
+  size `0x19fee0`, 1,703,648 bytes, 46% free, dirty 27 files, boots
+  678/681/682). `Deferred mark valid: health_ok=1` exactly once at
+  ~17,085 ms all 3, `STA IP 192.168.8.230`, `locked=1`, `httpd_start
+  attempt 1/3 OK`, `MQTT connected` at ~17–18 s, `metrics_fresh 0 → 1`
+  initially; then ping/HTTP dead — 1/3 replies at ~1 s, then 0/20
+  (100% loss), `GET /version` / `GET /syslog_status` empty after ~16 s.
+  Watchdog `feed_count` reached 300 / 90+ with no panic/IWDT, so the
+  failure is not a watchdog defect. MQTT disconnected every ~49 s
+  (6 in 300 s), `auto_reconnect_pending=1`, `next_retry_ms` ~30 s later;
+  `metrics_fresh` `1 → 0` at 60 s stale (age=60014 ms) then permanently
+  0. `wifi:m f null`: 60 (flash 2), 31 (flash 3), clustered 44–48 s and
+  87–91 s. ENOSPC: 10 per 300 s capture, `free_internal` 3,535 → 83–139,
+  `largest_free_internal` 112–48, `syslog sendto 10.0.0.2:5514 failed: 12`.
+- Root causes and fixes:
+  - Internal-heap fragmentation, not exhaustion: free internal is already
+    ~3.5 k at boot after the LVGL pool (64 KiB BSS), task stacks
+    (`ota_finalize` 16 KiB internal, `health_check` 4 KiB, watchdog 2 KiB,
+    `tcpip` 4 KiB, MQTT worker 6,144 B internal, `device_ping` ping 4 KiB),
+    static BSS (`s_payload` 6144, `payload_buf` 6144, `ota_handler` buf
+    8192) and `SPIRAM_MALLOC_ALWAYSINTERNAL=16384`. rc8's
+    `config.buffer.size=8192` in `display/main/mqtt_mon.c` is allocated by
+    upstream `esp_mqtt_set_config()` via plain `malloc()` (upstream
+    `mqtt_client.c:435`) and held for the life of the client, exceeding
+    the post-health-check free block and leaving no contiguous internal
+    block for Wi-Fi TX allocations. Fix: `buffer.size` 8192 → 1024
+    (upstream default, `MQTT_BUFFER_SIZE_BYTE`), `buffer.out_size`
+    1024 → 512. Upstream `mqtt_message_receive()` handles PUBLISH
+    messages larger than the buffer by reading the header only, so 1024
+    is safe; outbound publish is <80 bytes. The display's own 6144-byte
+    `s_payload` accumulation is unaffected.
+  - Wi-Fi power-save: rc8 set `WIFI_PS_MIN_MODEM` after `esp_wifi_start()`,
+    but `wifi:m f null` clusters at 44–48 s and 87–91 s persisted —
+    null-data allocation failures in the power-save state machine
+    (upstream IDFGH-14817 / IDFGH-11615) when `largest_free_internal`
+    fell below ~112. Fix: set `WIFI_PS_NONE` after `esp_wifi_start()`
+    (the pre-start setting is reset by the driver). The display is
+    mains-powered, so PS saving is irrelevant; NONE removes the
+    null-data allocation path and the TX-queue buffering that caused
+    ENOSPC / ping/HTTP starvation. Keep `esp_wifi_set_max_tx_power(80)`
+    (20 dBm).
+  - MQTT 49 s cycle: keepalive ping at 15 s (half of 30 s) aborts after
+    30 s without PINGRESP when the Wi-Fi TX queue is saturated by the
+    above heap fragmentation. With the buffer fix and PS_NONE, the
+    30 s network/reconnect timeouts, keepalive 30 s, retransmit 5000 ms,
+    30 s disconnect backoff + `s_auto_reconnect_pending` (no destroy on
+    the 500 ms cadence) and the `largest_free_internal() >= 6144` defer
+    are confirmed intact. ENOSPC is a symptom of TX-queue saturation,
+    not a syslog leak: syslog queue (32×256 B) and work buffers are
+    PSRAM, 500 ms pacing and keep-socket on ENOSPC already applied.
+  - HTTP: handlers are lock-free (entry/exit logged in rc8); HTTP hang is
+    downstream of Wi-Fi TX-queue starvation, not a handler lock. No
+    handler change; `max_open_sockets=10`, `CONFIG_LWIP_MAX_SOCKETS=20`,
+    `tcpip` stack 4096 confirmed intact.
+- Confirmed intact: rc7 health-check internal-DRAM 4 KiB stack,
+  rc6 BSSID-lock persist / `s_connecting` guard / `settings_clear_wifi_lock()`,
+  MQTT defer + priority 4, `CONFIG_LWIP_MAX_SOCKETS=20`,
+  `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`, watchdog heartbeat
+  (pri 11, 1 s feed, 15 s IWDT, 2 KiB internal), `ota_finalize` 16 KiB
+  internal, `device_ping` 16 KiB PSRAM, LVGL adapter 16 KiB PSRAM.
+- Version bumped to `1.3.1-rc9` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION`
+  in `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to
+  `.230` only after user approval, then verify 5-min ping stability,
+  `GET /version` + `GET /syslog_status`, MQTT `metrics received`, no
+  ENOSPC storm, no panic, `free_internal` stable.
+
+## 1.3.1-rc8 (build only — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the long-uptime degradation on rc7.
+- Watchdog/memory audit: no watchdog defect. `watchdog_init()` (15 s,
+  idle cores 0/1, `trigger_panic=true`, heartbeat priority 11, stack
+  2048 internal, only heartbeat feeds `esp_task_wdt_reset()` every 1 s)
+  showed no panic/IWDT in the long capture. Memory is fragmentation,
+  not exhaustion: internal stacks health_check 4 KiB, `ota_finalize`
+  16 KiB, watchdog 2 KiB, `tcpip` 4 KiB, MQTT worker 6,144 B
+  (`largest_free_internal() >= 6144` guard), `device_ping` ping 4 KiB;
+  PSRAM LVGL adapter 16 KiB, `net_task` 16 KiB, `device_ping` 16 KiB,
+  `syslog` 6,144 B, `httpd` 32,768 B; `CONFIG_LWIP_MAX_SOCKETS=20`,
+  `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`.
+- Root causes and fixes:
+  - Wi-Fi: `esp_wifi_set_ps(WIFI_PS_NONE)` pre-start (rc7) still triggers
+    `wifi:m f null` (null-data allocation failure, upstream IDFGH-14817 /
+    IDFGH-11615) under internal-heap fragmentation / TX-queue pressure.
+    Fix: set `WIFI_PS_MIN_MODEM` after `esp_wifi_start()`, log effective
+    mode, heap diagnostics on `STA disconnected`.
+  - MQTT: `ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT (32774)` every ~25 s was
+    15 s network timeout + 10 s reconnect, killed by poll() restarting
+    the client after a 5 s backoff. Fix: network timeout 15 s -> 30 s,
+    reconnect timeout 10 s -> 30 s, keepalive 120 s -> 30 s (ping every
+    15 s), retransmit 1000 -> 5000 ms, disconnect backoff 5 s -> 30 s +
+    `s_auto_reconnect_pending` (poll waits for auto-reconnect).
+  - Syslog: ENOSPC (sendto errno 12, TX queue full) recurring every
+    ~30 s was aggravated by immediate queue draining and socket
+    close/recreate on ENOSPC. Fix: pace successful sends to one per
+    500 ms, keep the socket on ENOSPC, 30 s backoff, heap diagnostics
+    on ENOSPC (serial only).
+  - Watchdog heartbeat: remove syslog call from the diagnostic path
+    (sole watchdog feeder); add serial-only 30 s heap diagnostic.
+- Confirmed intact: rc7 health-check internal-DRAM 4 KiB stack, rc6
+  BSSID-lock persist / `s_connecting` guard / `settings_clear_wifi_lock()`,
+  MQTT defer + priority 4, `CONFIG_LWIP_MAX_SOCKETS=20`,
+  `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`.
+- Version bumped to `1.3.1-rc8` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION`
+  in `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to
+  `.230` only after user approval, then verify 5-min ping stability,
+  `GET /version` + `GET /syslog_status`, MQTT `metrics received`, no
+  ENOSPC storm, no panic.
+
+## 1.3.1-rc7 (build only — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the deterministic panic loop on rc6.
+- Root cause: rc6 moved `health_check` to a PSRAM stack (`xTaskCreateWithCaps`,
+  `display/main/boot_diag.c`). At 15 s the task calls
+  `boot_diag_mark_valid(true, ...)` → `esp_ota_mark_app_valid_cancel_rollback()`
+  (and, on failure, `esp_ota_mark_app_invalid_rollback_and_reboot()`), which
+  rewrite the OTA data partition via `esp_partition_erase_range` /
+  `esp_partition_write` → `esp_mmu_map()` → `esp_cache_freeze_caches_disable_interrupts()`.
+  That function asserts `s_task_stack_is_sane_when_cache_frozen()` — the
+  current task's SP must be in internal DRAM (`esp_ptr_in_dram(sp)`,
+  `esp_cache_utils.c:96`). The panic capture showed exactly this:
+  `assert failed: esp_cache_freeze_caches_disable_interrupts
+  esp_cache_utils.c:96 (s_task_stack_is_sane_when_cache_frozen())`,
+  `core= 0 addr=0x40383560 exception= 4`, `sp=0x3c18e900` — a PSRAM stack
+  (0x3c...), not a DRAM stack. 5 consecutive identical panics at ~16.5 s,
+  `boot_count` 601→626, `health_ok: false`, no `Deferred mark valid` log.
+  Same rule as `ota_finalize.c` (16 KiB internal-DRAM stack) and
+  `ota_http.c` (PSRAM httpd delegates `esp_ota_begin`/`esp_ota_end` /
+  `esp_ota_set_boot_partition` to the finalizer task).
+- Fix: revert health_check to `xTaskCreate` (internal-DRAM 4 KiB stack,
+  priority 8) — the rc5 configuration. The rc6 MQTT defer
+  (`largest_free_internal() >= 6144`) still protects MQTT start, so the
+  15 s internal allocation no longer starves the MQTT worker.
+- Confirmed intact: rc6 BSSID-lock persist / `s_connecting` guard /
+  `settings_clear_wifi_lock()`, MQTT defer + priority 4 + 15 s network
+  timeout, syslog ENOSPC 12||28 / socket close / 30 s backoff,
+  `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`.
+- Version bumped to `1.3.1-rc7` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION`
+  in `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to `.230`
+  only after user approval, then verify no panic at 16.5 s, `Deferred mark
+  valid`, `GET /version` + `GET /syslog_status`, ping stability ~5 min.
+
+## 1.3.1-rc6 (build only — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the intermittent ping/HTTP/MQTT failure on rc5.
+- Root causes and fixes:
+  - `wifi_app.c` / `settings.c`: rc5 BSSID lock was never persisted — `log_connected_ap_info()`
+    updated only RAM + the settings struct without `settings_save()`, so every
+    boot restored `locked=0` (both rc5 boots: `STA direct connect attempt 1 ...
+    locked=0`, lock only re-created after `GOT_IP`). Fix: `settings_save()`
+    after lock update; `settings_clear_wifi_lock()` bypasses the preserve-stored
+    fallback and commits `wifi_bssid=""` / `wifi_channel=0`. Added `s_connecting`
+    guard to prevent duplicate `do_connect()` calls (STA_START + direct connect,
+    delayed timer while associating) causing `ESP_ERR_WIFI_STATE` set_config
+    failures; cleared on `STA_CONNECTED` / `STA_DISCONNECTED` / `GOT_IP`.
+  - `mqtt_mon.c`: upstream MQTT worker needs a contiguous 6144-byte internal
+    block. rc5 logs showed `largest_free_internal=2816` (1024/704/576/272) while
+    `free_internal` was ~3,200, so `esp_mqtt_client_start()` failed ESP_FAIL and
+    backed off 5/10 s, succeeding only after a transient allocation freed
+    (health_check deletion). Fix: defer `mqtt_mon_poll()` until
+    `largest_free_internal() >= 6144` (log once, retry next 500 ms poll),
+    move `health_check` task to PSRAM, set worker priority 4 and network
+    timeout 15 s (default 10 s).
+  - `syslog_client.c`: ENOSPC detection compared `saved_errno` to the lwip
+    `ENOSPC` macro (28) while `sendto()` reports errno 12 — so `enospc=0` on
+    every failure and the 30 s fast path never fired. Fix: check 12 and 28,
+    close the socket on ENOSPC to get a fresh lwip TX queue.
+  - `sdkconfig.defaults`: raise `CONFIG_LWIP_MAX_SOCKETS` 16→20 and TCP/IP
+    task stack 3072→4096 for socket headroom under concurrent MQTT + httpd +
+    syslog + device_ping + SNTP.
+  - `ota_http.c`: no handler change (handlers already lock-free / cache-only;
+    httpd priority 8 / max_open_sockets 10 / 120 s timeouts retained).
+- Version bumped to `1.3.1-rc6` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION`
+  in `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to `.230`
+  only after user approval, then verify ping stability over ~5 min,
+  `GET /version` + `GET /syslog_status`, MQTT `metrics received`, no ENOSPC storm.
+
+## 1.3.1-rc5 (build only — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the Wi-Fi/HTTP instability on rc4.
+- Root causes and fixes:
+  - `wifi_app.c`: `reason=4` is `DISASSOC_DUE_TO_INACTIVITY` (marginal
+    RSSI -69..-78 dBm), not auth failure. Two APs share SSID
+    `NukeSolutions` on ch5 `98:03:8e:49:3b:66` (rssi ~-78) and ch10
+    `9a:25:4a:ec:e0:90` (rssi ~-69); fast-scan picks the strongest at
+    association then drops and roams, flapping the MAC/ARP and
+    starving HTTP (`GET /version`/`GET /syslog_status` timeout 28
+    alternating with refused 7, ping loss up to 100%, ARP
+    `REACHABLE / DELAY / INCOMPLETE`). Fix: lock the last good BSSID
+    (best RSSI seen on `GOT_IP`, persisted in NVS `wifi_bssid` /
+    `wifi_channel`), restore it on boot, use `WIFI_ALL_CHANNEL_SCAN`
+    + `failure_retry_cnt=3` + sort by signal + `threshold.rssi=-85`
+    (password present) on every connect, and set
+    `esp_wifi_set_max_tx_power(80)` (20 dBm) after `esp_wifi_start()`.
+    Lock is cleared after 3× `NO_AP_FOUND` / RSSI threshold (201/212)
+    or on `AUTH_FAIL` / `HANDSHAKE_TIMEOUT` (202/204), and on explicit
+    `wifi_app_connect()`. Reason 4 keeps the lock. The rc4
+    first-disconnect exemption / 2 s throttle / delayed-retry timer
+    is preserved.
+  - `ota_http.c`: `ota_http_start_if_needed()` (called from `GOT_IP`)
+    restarts the HTTP server only if no listener is running and no OTA
+    upload is in flight, recovering a lost listener without a reboot.
+  - `settings.c` / `ui_setup.c`: `settings_save()` preserves the stored
+    BSSID/channel when the snapshot is empty for the same SSID, and
+    `join_wifi()` clears the lock only on a different SSID.
+  - Verified in code (no hardware yet): `wifi_app.c` lock / reason
+    handling / `build_sta_config` audited, `ota_http.c` upload guard
+    audited, `settings.c` / `ui_setup.c` BSSID preservation audited,
+    `syslog_client.c` ENOSPC backoff (30 s) confirmed intact,
+    `mqtt_mon.c` backoff (5/10/30 s, 3 s Wi-Fi-stable defer) confirmed
+    intact. Serial evidence from rc4 shows `refresh_home` running,
+    no panic/IWDT, `httpd` started — HTTP hang is downstream of
+    Wi-Fi flapping, not a handler block.
+- Version bumped to `1.3.1-rc5` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION`
+  in `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to
+  `.230` only after user approval, then verify `STA connected` /
+  `STA IP` / `GET /version` + `GET /syslog_status` + ping stability
+  over ~5 min, MQTT/UI, no ENOSPC storm.
+
+## 1.3.1-rc4 (build only — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the Wi-Fi reconnect deadlock on rc3, plus SSID /
+  password saving hardening.
+- Root causes and fixes:
+  - `wifi_app.c`: `STA_START`'s `try_reconnect()` set `s_last_reconnect_ms`,
+    so a `STA_DISCONNECTED` within 2 s (auth/assoc failure, reason 4,
+    rssi -74, `NukeSolutions`) was throttled and never retried — no further
+    `STA_START` / `STA_DISCONNECTED` events, `wifi_connected=0`, MQTT /
+    syslog gated, ping 3/3 failed, HTTP refused. Fix: first disconnect
+    since the last successful connection (`STA_CONNECTED` / `GOT_IP`) is
+    exempt from the 2 s throttle; throttled disconnects arm a 2 s
+    delayed-retry `esp_timer` instead of deadlocking. `wifi_app_start()`
+    now calls `esp_wifi_connect()` directly after `esp_wifi_start()` (not
+    only on `STA_START`), and reconnect logs include reason/RSSI/SSID/BSSID
+    and throttle state. STA-only behaviour preserved (no AP fallback).
+  - `settings.c` / `ui_setup.c`: `settings_save()` unconditionally wrote
+    `wifi_ssid` / `wifi_pass`; `join_wifi()` overwrote the stored password
+    with an empty UI value on reselect. Fix: `settings_save()` preserves
+    a stored SSID/password when the snapshot is empty and logs the commit
+    result; `join_wifi()` preserves the stored password for the same SSID
+    when the UI did not supply one, with explicit NUL termination
+    (`strncpy(..., sizeof(...) - 1)` + `dst[sizeof(dst) - 1] = '\0'`).
+    The Wi-Fi setup page now restores both the stored SSID and password.
+  - `ota_http.c` / `boot_diag.c`: rc3 httpd fix verified intact
+    (`max_open_sockets=10`, `CONFIG_LWIP_MAX_SOCKETS=16`, retry +
+    `register_all_handlers()`, cache-only panic) — no regression.
+- Verified in code (no hardware yet): `wifi_app.c` throttle / delayed
+  timer audited, `settings.c` / `ui_setup.c` save paths audited,
+  `ota_http.c` / `boot_diag.c` cache / retry paths confirmed unchanged.
+- Version bumped to `1.3.1-rc4` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION` in
+  `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: flash via `ttyACM0` to `.230`
+  only after user approval, then verify `STA connected` / `STA IP`,
+  `GET /version`, and ping stability.
+
+## 1.3.1-rc3 (in progress — build only, pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for HTTP not listening after rc2 on `.230` (verification
+  FAILED: OTA upload completed ~45 s / 1,687,248 bytes, server returned
+  `200 OK, Content-Length: 13` then hung 0 bytes / 60 s timeout; after
+  reboot ping stable 3/3, 5/5, 3/3 (0% loss) but `GET /version` /
+  `GET /syslog_status` repeatedly `Connection refused` — curl exit 7,
+  4–23 ms; UI/MQTT alive, ENOSPC storm in the pre-check).
+- Root causes and fixes:
+  - `ota_http.c` / `sdkconfig.defaults`: rc2 raised `max_open_sockets`
+    7 → 10 without raising `CONFIG_LWIP_MAX_SOCKETS` (default 10).
+    `httpd_start()` rejects `max_open_sockets + 3 > CONFIG_LWIP_MAX_SOCKETS`
+    with `ESP_ERR_INVALID_ARG`, so every attempt failed and no listener
+    was ever started. Fixed: `CONFIG_LWIP_MAX_SOCKETS=16` (10 + 3 = 13 ≤ 16).
+  - `ota_http.c`: a single `httpd_register_uri_handler` failure returned
+    without stopping the server and left `s_server` non-NULL, so a retry
+    was a no-op. Fixed: `register_all_handlers()` registers all four
+    handlers or fails the whole start; on failure `httpd_stop()` and clear
+    `s_server`, and retry the whole start up to 3 times (1 s delay). The
+    partial-start guard now stops/clears any stale server before starting.
+    `httpd_start` logging includes `largest_free_internal`.
+  - `wifi_app.c`: the first `STA_START` / disconnect within 2 s of boot
+    was throttled because `s_last_reconnect_ms` was initialised to 0.
+    Fixed: `UINT64_MAX` sentinel exempts the first attempt from the 2 s
+    throttle; subsequent reconnects remain throttled.
+  - `ota_http.c`: `httpd_resp_send()` literal lengths now use `strlen()`
+    (fixing truncated `"OTA OK, rebooting"`, 13 → 17, and other replies),
+    and the success path delays 100 ms before `esp_restart()` to flush
+    the response.
+- Verified in code (no hardware yet): `httpd_start` / URI registration
+  handling audited in `ota_http.c`, Wi-Fi throttle audited in `wifi_app.c`,
+  `syslog_client` / `boot_diag` / `device_ping` / `ota_finalize` handlers
+  audited for blocking (no NVS I/O or blocking mutex on the HTTP path
+  after rc2; priority 8 httpd preempts `net_task` 5, LVGL adapter 6,
+  `ota_finalize` 6, `device_ping` 6, below `watchdog_heartbeat` 11).
+- Version bumped to `1.3.1-rc3` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION` in
+  `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: deploy via OTA to `.230`
+  only after user approval, then verify `GET /version`,
+  `GET /syslog_status`, and ping stability.
+
+## 1.3.1-rc2 (verification FAILED on `.230` — superseded by 1.3.1-rc3) — 2026-12-28
+
+- RC increment only (no major/minor/patch bump until verified on `.230`).
+  Display only fix for the remaining httpd handler hang on rc1
+  (build `bc9941713e7a46f1547a97bd044ad208afb3acf4844782f7453d61a7c50ddfa8`,
+  269-line serial diagnostic: 223 UI refreshes, 17 MQTT metrics, ping 3/3
+  2.87/12.92/31.55 ms, but `GET /version` TCP accepted / 0 bytes in 12 s,
+  `syslog_status` timeout, `sendto 10.0.0.2:5514 failed: errno 12` ENOSPC
+  at `backoff_idx=2` / 30 s, no panic/IWDT/Guru, no `STA disconnected`).
+- Root causes and fixes:
+  - `syslog_client.c`: `syslog_client_log_v()` took `s_work_mutex` with
+    `portMAX_DELAY` — a low-priority task (syslog_task 2, net_task 5)
+    holding it while formatting starved httpd (8) indefinitely. Fixed
+    with a bounded 100 ms timeout; on timeout the message is dropped
+    (`dropped_no_work_buffers`) instead of blocking the caller.
+  - `syslog_client_get_stats_ex()` / `syslog_client_get_stats()` took
+    `s_queue_mux` in the handler path. Fixed with a lock-free snapshot:
+    brief `s_stats_mux` copy + volatile `s_queue_count` read (no
+    `s_queue_mux` lock). `syslog_client_get_config()` is a brief
+    non-blocking `s_cfg_mux` copy. `esp_read_mac()` cached once in
+    `syslog_proc_id()`; no `gethostbyname` / DNS on the hot path.
+  - `boot_diag.c`: `boot_diag_get_last_panic()` had a lazy NVS fallback
+    if the cache was not loaded. Fixed: handler serves only the boot
+    cache (zeroed record if never loaded); `boot_diag_init()` is the
+    only NVS load. `boot_diag_get_info()` is volatile-only.
+  - `syslog_task`: ENOSPC (errno 12) now jumps straight to the 30 s
+    backoff and drops the entry (was 5 s → 10 s → 30 s); `SO_SNDTIMEO`
+    stays 100 ms; the worker releases `s_queue_mux` before `sendto()`.
+  - `ota_http.c`: `max_open_sockets` 7 → 10, stack 32768 (PSRAM),
+    priority 8, `recv_wait_timeout` / `send_wait_timeout` stay 120 s.
+    `version_handler` / `syslog_status_handler` are lock-free, no NVS
+    I/O, no blocking mutex, no LVGL access (`ui_set_ota_*` are flag-only).
+  - `wifi_app.c`: verified `esp_wifi_connect()` from the event handler
+    is async/non-blocking; 2 s `try_reconnect()` throttle kept, STA-only,
+    no AP fallback, disconnect only reconnects if not already connected.
+  - `main.c`: priority audit confirmed httpd 8 preempts `net_task` 5,
+    LVGL adapter 6, `ota_finalize` 6, `device_ping` 6; `watchdog_heartbeat`
+    11, one-shot `health_check` 8 (15 s mark only).
+- Version bumped to `1.3.1-rc2` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION` in
+  `main/config.h`, six `main/web_ui.c` header strings,
+  `display/ui/lcd_monitor_mockup.html`, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/*.md`, `docs/README.md`. No commit, no
+  deployment (build only, per PM). Next step: deploy via OTA to `.230`
+  only after user approval, then verify `GET /version`,
+  `GET /syslog_status`, and ping stability.
+
+## 1.3.1-rc1 (in progress — pending `.230` verification; no commit, no deployment) — 2026-12-28
+
+- Display only fix for intermittent HTTP / Wi-Fi / syslog failures on `.230`
+  (ping worked, `GET /version` / `GET /syslog_status` timed out, occasionally
+  200 then offline for minutes). RC increment only: no major/minor/patch
+  bump until verified on `.230`.
+- Root causes and fixes:
+  - `boot_diag.c`: cache last-panic snapshot once at boot (no NVS open per
+    HTTP request); treat `count==0` records as stale/invalid and clear them
+    on boot; `boot_diag_panic_ram_persist()` erases legacy
+    `last_panic_task`/`uptime`/`heap`/`largest`/ota/wifi/mqtt/paused fields
+    on a real panic. This fixes the stale `health_check` / `pc=1077425500`
+    (0x4038355c) / `count=0` / `uptime=0` record masquerading as a panic.
+    Health marking remains time-based (15 s) — `health_ok:true` does not
+    prove HTTP is running.
+  - `ota_http.c`: retry `httpd_start()` up to 3 times with a 1 s delay.
+  - `wifi_app.c`: throttle STA reconnects to one attempt per 2 s
+    (STA-only, no AP fallback, no SNTP change); log throttled/reconnect
+    attempts.
+  - `syslog_client.c`: format under a work mutex (interrupts enabled);
+    queue lock only for insertion. `syslog_task` keeps 5 s → 10 s → 30 s
+    backoff on send/resolve failure and gates on `wifi_app_connected()` /
+    `mqtt_mon_is_paused()`.
+  - `settings.c`: `settings_take_lock()` waits at most 2 s.
+  - Verified priorities: httpd 8 (above `net_task` 5, LVGL adapter 6,
+    below `watchdog_heartbeat` 11), `ota_finalize` 6, `device_ping` 6,
+    `syslog_task` 2, `health_check` 8 (single 15 s mark, no lock).
+- Version bumped to `1.3.1-rc1` in both projects (RC increment only):
+  `DISPLAY_VERSION` in `display/main/ui_common.h`, `ESPGROWATT_VERSION` in
+  `main/config.h`, six `main/web_ui.c` header strings, `display/ui/lcd_monitor_mockup.html`,
+  `README.md`, `display/README.md`, `display/ui/README.md`, `docs/*.md`,
+  `docs/README.md`. No commit, no deployment (build only, per PM). Next
+  step: deploy via OTA to `.230` only after user approval, then verify
+  `GET /version`, `GET /syslog_status`, and ping stability.
+
 ## 1.3.0 — 2026-12-28
 
 - Final release (no `-rcN` suffix): `1.3.0-rc10` verified stable on

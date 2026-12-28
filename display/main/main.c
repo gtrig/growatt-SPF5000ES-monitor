@@ -36,7 +36,9 @@ static const char *TAG = "display";
  * LCD). Idle tasks on both cores are also subscribed
  * (idle_core_mask=0x3) so a stuck task that starves the idle tasks still
  * trips the watchdog; trigger_panic=true aborts/panics on timeout
- * instead of only logging. */
+ * instead of only logging.
+ * 1.3.1-rc10: heartbeat stack moved to PSRAM via xTaskCreateWithCaps()
+ * (no cache-freeze / esp_ota_* calls in the heartbeat loop). */
 #define WATCHDOG_TIMEOUT_MS 15000
 #define WATCHDOG_HEARTBEAT_MS 1000
 #define WATCHDOG_HEARTBEAT_STACK 2048
@@ -69,14 +71,15 @@ static void watchdog_heartbeat_task(void *arg)
     ESP_LOGI(TAG, "watchdog_heartbeat subscribed (timeout %d ms)",
              (int)WATCHDOG_TIMEOUT_MS);
     syslog_client_info("watchdog_heartbeat subscribed (timeout %d ms)", (int)WATCHDOG_TIMEOUT_MS);
+    /* 1.3.1-rc8: heartbeat must never block on syslog (work mutex, 100 ms
+     * bounded, but still a delay in the sole watchdog feeder). Diagnostic
+     * goes to ESP_LOG only. No locks, no syslog, no blocking calls. */
     while (true) {
         /* Feed the watchdog for this task only. No I/O, no locks, no
          * blocking calls: this is the sole heartbeat source. */
         if (s_wdt_trigger_count > 0) {
             ESP_LOGW(TAG, "watchdog ISR deferred diagnostic: trigger_count=%u last_trigger_ms=%llu",
                      s_wdt_trigger_count, (unsigned long long)s_wdt_trigger_ms);
-            syslog_client_warn("watchdog ISR deferred diagnostic: trigger_count=%u last_trigger_ms=%llu",
-                               s_wdt_trigger_count, (unsigned long long)s_wdt_trigger_ms);
             s_wdt_trigger_count = 0;
         }
         esp_task_wdt_reset();
@@ -108,12 +111,19 @@ static void watchdog_init(void)
               (int)WATCHDOG_TIMEOUT_MS);
     syslog_client_info("task watchdog initialized: timeout %d ms, idle cores 0/1, panic on timeout",
                        (int)WATCHDOG_TIMEOUT_MS);
-    BaseType_t ret = xTaskCreate(watchdog_heartbeat_task, "watchdog_heartbeat",
-                                 WATCHDOG_HEARTBEAT_STACK, NULL,
-                                 WATCHDOG_HEARTBEAT_PRIORITY, NULL);
+    /* 1.3.1-rc10: PSRAM stack (no cache-freeze / esp_ota_* calls in
+     * the heartbeat loop — it only feeds esp_task_wdt_reset()). Moving
+     * the 2 KiB stack out of internal DRAM frees one contiguous internal
+     * block for the MQTT worker / Wi-Fi allocations. */
+    BaseType_t ret = xTaskCreateWithCaps(watchdog_heartbeat_task, "watchdog_heartbeat",
+                                          WATCHDOG_HEARTBEAT_STACK, NULL,
+                                          WATCHDOG_HEARTBEAT_PRIORITY, NULL,
+                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "watchdog_heartbeat creation failed: %d", (int)ret);
         syslog_client_error("watchdog_heartbeat creation failed: %d", (int)ret);
+    } else {
+        ESP_LOGI(TAG, "watchdog_heartbeat task created (priority %d stack %d PSRAM)", WATCHDOG_HEARTBEAT_PRIORITY, WATCHDOG_HEARTBEAT_STACK);
     }
 }
 
@@ -133,6 +143,8 @@ static void net_task(void *arg)
 /* Bootstraps settings, model, LCD/LVGL, Wi-Fi, and the net task. */
 void app_main(void)
 {
+    ESP_LOGI(TAG, "app_main: version=%s", DISPLAY_VERSION);
+
     esp_err_t nvs = nvs_flash_init();
     if (nvs == ESP_ERR_NVS_NO_FREE_PAGES || nvs == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -189,6 +201,12 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(esp_lv_adapter_start());
 
+    /* 1.3.1-rc2: priority audit — httpd 8 preempts net_task 5 and the LVGL
+     * adapter (default 6), and ota_finalize / device_ping (both 6) are
+     * also below httpd. Only watchdog_heartbeat (11) and the one-shot
+     * health_check (8) are at/above httpd; health_check delays 15 s and
+     * marks valid once, so it does not starve HTTP. No long-running task
+     * (mqtt_mon_poll / model_process_queue / ui_flow) can preempt httpd. */
     if (esp_lv_adapter_lock(-1) == ESP_OK) {
         ui_start();
         esp_lv_adapter_unlock();

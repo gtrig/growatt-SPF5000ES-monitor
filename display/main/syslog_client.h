@@ -56,7 +56,10 @@ void syslog_client_get_stats(uint32_t *sent, uint32_t *dropped, uint32_t *queued
  * backward compatible and includes every drop reason below. `gated` counts
  * loop iterations skipped because delivery was paused or Wi-Fi was not
  * connected. `hostname` is the RFC 5424 field-5 hostname, always
- * "GRWDisplay" on the display. */
+ * "GRWDisplay" on the display. 1.3.1-rc2: get_stats_ex() is a lock-free
+ * snapshot — it copies stats under a brief portENTER_CRITICAL and reads
+ * `queued` volatile without taking s_queue_mux, so it never blocks the
+ * httpd task. */
 typedef struct {
     uint32_t sent;
     uint32_t dropped;

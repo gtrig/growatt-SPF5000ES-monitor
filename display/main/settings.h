@@ -31,6 +31,12 @@ typedef struct {
 typedef struct {
     char wifi_ssid[33];
     char wifi_pass[65];
+    /* 1.3.1-rc5: last good AP BSSID ("xx:xx:..." hex string, empty = no
+     * lock) and its channel (0 = no lock). Persisted in NVS "lcdmon"
+     * (wifi_bssid / wifi_channel) so a reboot can restore the lock; the
+     * runtime lock itself lives in wifi_app.c and is updated on GOT_IP. */
+    char wifi_bssid[18];
+    int wifi_channel;
     char mqtt_host[64];
     int mqtt_port;
     char mqtt_user[32];
@@ -69,6 +75,12 @@ void settings_give_lock(void);
 display_settings_t *settings_get(void);
 /* Writes all settings to NVS and commits. */
 void settings_save(void);
+/* 1.3.1-rc6: clear the persisted Wi-Fi BSSID/channel lock and commit it
+ * immediately. Unlike clear_last_good()/settings_save()'s preserve-stored
+ * fallback, this must write wifi_bssid="" / wifi_channel=0 so the next
+ * boot does not restore a stale lock. Safe to call from non-LVGL tasks
+ * (takes the lock, releases before NVS I/O). */
+void settings_clear_wifi_lock(void);
 /* Counts enabled devices with a Growatt prefix. */
 int settings_enabled_count(void);
 /* Returns the normalized home_count (1, 2, or 4; anything else -> default). */

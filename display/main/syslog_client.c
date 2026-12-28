@@ -17,6 +17,7 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -34,6 +35,12 @@ static const char *TAG = "syslog";
 #define SYSLOG_TASK_PRIORITY 2
 #define SYSLOG_POLL_MS 100
 #define SYSLOG_SEND_TIMEOUT_MS 100
+/* 1.3.1-rc8: rate-limit successful sends to one per 500 ms. The previous
+ * loop drained the 32-entry queue immediately after each sendto(),
+ * bursting the lwip TX queue and starving Wi-Fi (ENOSPC every ~30 s
+ * on rc7, httpd/MQTT degradation). A 500 ms floor lets the Wi-Fi driver
+ * drain between packets without blocking other tasks. */
+#define SYSLOG_SEND_INTERVAL_MS 500
 
 static syslog_config_t s_cfg;
 static bool s_paused;
@@ -41,6 +48,13 @@ static volatile bool s_started;
 static portMUX_TYPE s_cfg_mux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE s_queue_mux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE s_stats_mux = portMUX_INITIALIZER_UNLOCKED;
+/* 1.3.1-rc1: s_work_* formatting mutex. portENTER_CRITICAL (s_queue_mux)
+ * disables interrupts for the whole vsnprintf/scrub/escape phase, which
+ * can starve Wi-Fi/httpd interrupt handling when called from the LVGL,
+ * net, or httpd task. A semaphore mutex keeps interrupts enabled while
+ * serialising access to the shared work buffers; the queue lock is then
+ * taken only for the short insertion copy. */
+static SemaphoreHandle_t s_work_mutex;
 static char (*s_queue)[SYSLOG_QUEUE_LEN];
 static int s_queue_head = 0;
 static int s_queue_tail = 0;
@@ -56,6 +70,7 @@ static uint32_t s_dropped_queue_full = 0;
 static uint32_t s_dropped_no_work_buffers = 0;
 static uint32_t s_gated = 0;
 static uint64_t s_last_gated_log_ms = 0;
+
 static uint32_t s_msg_id = 0; /* Monotonic Msg ID (v1.2.5); incremented under s_queue_mux. */
 
 /* Scratch buffers for syslog_client_log_v(), allocated once in
@@ -108,6 +123,23 @@ static void syslog_lock_queue(void) { portENTER_CRITICAL(&s_queue_mux); }
 static void syslog_unlock_queue(void) { portEXIT_CRITICAL(&s_queue_mux); }
 static void syslog_lock_stats(void) { portENTER_CRITICAL(&s_stats_mux); }
 static void syslog_unlock_stats(void) { portEXIT_CRITICAL(&s_stats_mux); }
+/* 1.3.1-rc2: bounded work-mutex wait. portMAX_DELAY let a low-priority
+ * task (syslog_task 2, net_task 5) block the httpd task (8) indefinitely
+ * while formatting, starving HTTP. A 100 ms timeout drops the message
+ * instead of starving the caller; formatting still keeps interrupts
+ * enabled and preemptible. */
+#define SYSLOG_WORK_MUTEX_TIMEOUT_MS 100
+static bool syslog_lock_work(void)
+{
+    if (!s_work_mutex) return true;
+    BaseType_t ok = xSemaphoreTake(s_work_mutex, pdMS_TO_TICKS(SYSLOG_WORK_MUTEX_TIMEOUT_MS));
+    if (ok != pdPASS) {
+        ESP_LOGW(TAG, "syslog_lock_work: timeout (%d ms)", SYSLOG_WORK_MUTEX_TIMEOUT_MS);
+        return false;
+    }
+    return true;
+}
+static void syslog_unlock_work(void) { if (s_work_mutex) xSemaphoreGive(s_work_mutex); }
 
 static void syslog_scrub(char *msg)
 {
@@ -278,6 +310,11 @@ static bool syslog_alloc_work_buffers(void)
 
 void syslog_client_init(void)
 {
+    /* 1.3.1-rc1: create the work mutex before any enqueue uses s_work_*. */
+    if (!s_work_mutex) {
+        s_work_mutex = xSemaphoreCreateMutex();
+        if (!s_work_mutex) ESP_LOGE(TAG, "syslog work mutex creation failed");
+    }
     syslog_read_config();
     s_queue = heap_caps_malloc(SYSLOG_QUEUE_CAP * sizeof(*s_queue), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_queue) {
@@ -354,18 +391,21 @@ static const char *syslog_level_name(int level)
     }
 }
 
-/* Stable Proc ID (v1.2.5): last two MAC bytes as 4 hex digits, e.g. "d34e".
- * Enqueue runs in caller tasks, so xTaskGetID() is not a stable device
- * identifier; fall back to "0000" if the MAC cannot be read. Never "-". */
+/* 1.3.1-rc2: cache the MAC once at first use. esp_read_mac() on every
+ * syslog_client_log_v() call held the work mutex on the hot path; the
+ * cached value is stable for the life of the device. */
+static uint8_t s_cached_mac[6] = {0};
+static bool s_cached_mac_read = false;
+
 static void syslog_proc_id(char *out, size_t cap)
 {
-    uint8_t mac[6] = {0};
-    if (esp_read_mac(mac, ESP_MAC_BASE) == ESP_OK) {
-        snprintf(out, cap, "%02x%02x", mac[4], mac[5]);
-        return;
+    if (!s_cached_mac_read) {
+        if (esp_read_mac(s_cached_mac, ESP_MAC_BASE) != ESP_OK) {
+            memset(s_cached_mac, 0, sizeof(s_cached_mac));
+        }
+        s_cached_mac_read = true;
     }
-    strncpy(out, "0000", cap - 1);
-    out[cap - 1] = '\0';
+    snprintf(out, cap, "%02x%02x", s_cached_mac[4], s_cached_mac[5]);
 }
 
 /* Escape a Structured Data value per RFC 5424: \ -> \\, " -> \", ] -> \] .
@@ -419,6 +459,38 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         return;
     }
     if (level < cfg_level) return;
+    /* 1.3.1-rc2: bounded work-mutex wait (100 ms). A low-priority caller
+     * holding the work mutex no longer blocks the httpd task indefinitely;
+     * on timeout the message is dropped instead of starving HTTP. */
+    if (!syslog_lock_work()) {
+        syslog_lock_stats();
+        s_dropped_no_work_buffers++;
+        s_dropped++;
+        syslog_unlock_stats();
+        return;
+    }
+    vsnprintf(s_work_msg, SYSLOG_QUEUE_LEN - 160, fmt, args);
+    syslog_scrub(s_work_msg);
+    int port = SYSLOG_DEFAULT_PORT;
+    syslog_format_timestamp(s_work_ts, SYSLOG_WORK_TS_SIZE);
+    syslog_hostname(s_work_hostname, SYSLOG_WORK_HOSTNAME_SIZE);
+    syslog_lock_cfg();
+    strncpy(s_work_tag, s_cfg.tag[0] ? s_cfg.tag : SYSLOG_DEFAULT_TAG, SYSLOG_WORK_TAG_SIZE - 1);
+    s_work_tag[SYSLOG_WORK_TAG_SIZE - 1] = '\0';
+    strncpy(s_work_host, s_cfg.host[0] ? s_cfg.host : SYSLOG_DEFAULT_HOST, SYSLOG_WORK_HOST_SIZE - 1);
+    s_work_host[SYSLOG_WORK_HOST_SIZE - 1] = '\0';
+    port = (s_cfg.port > 0 && s_cfg.port <= 65535) ? s_cfg.port : SYSLOG_DEFAULT_PORT;
+    syslog_unlock_cfg();
+    /* v1.2.5: real Proc ID, monotonic Msg ID, and Structured Data. */
+    syslog_escape_sd(s_work_tag, s_work_tag_esc, SYSLOG_WORK_TAG_ESC_SIZE);
+    syslog_escape_sd(s_work_host, s_work_host_esc, SYSLOG_WORK_HOST_ESC_SIZE);
+    snprintf(s_work_sd, SYSLOG_WORK_SD_SIZE,
+                 "[syslog@32473 level=\"%s\" tag=\"%s\" host=\"%s\" port=\"%d\"]",
+                 syslog_level_name(level), s_work_tag_esc, s_work_host_esc, port);
+    syslog_proc_id(s_work_proc_id, SYSLOG_WORK_PROC_ID_SIZE);
+    s_msg_id++; /* Increment under s_work_mutex (serialises formatting). */
+    snprintf(s_work_msg_id, SYSLOG_WORK_MSG_ID_SIZE, "MSG-%06lu", s_msg_id);
+    /* Insertion: short queue critical section only. */
     syslog_lock_queue();
     if (s_queue_count == SYSLOG_QUEUE_CAP) {
         /* Drop-oldest: advance head, free one slot, count as dropped. */
@@ -431,30 +503,6 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         syslog_unlock_stats();
     }
     if (s_queue_count < SYSLOG_QUEUE_CAP) {
-        /* Build the RFC 5424 record at enqueue time, directly into the
-         * 256-byte queue entry (SYSLOG_QUEUE_LEN) — no record[2048] and
-         * no other stack buffers. Truncation is handled explicitly. */
-        vsnprintf(s_work_msg, SYSLOG_QUEUE_LEN - 160, fmt, args);
-        syslog_scrub(s_work_msg);
-        int port = SYSLOG_DEFAULT_PORT;
-        syslog_format_timestamp(s_work_ts, SYSLOG_WORK_TS_SIZE);
-        syslog_hostname(s_work_hostname, SYSLOG_WORK_HOSTNAME_SIZE);
-        syslog_lock_cfg();
-        strncpy(s_work_tag, s_cfg.tag[0] ? s_cfg.tag : SYSLOG_DEFAULT_TAG, SYSLOG_WORK_TAG_SIZE - 1);
-        s_work_tag[SYSLOG_WORK_TAG_SIZE - 1] = '\0';
-        strncpy(s_work_host, s_cfg.host[0] ? s_cfg.host : SYSLOG_DEFAULT_HOST, SYSLOG_WORK_HOST_SIZE - 1);
-        s_work_host[SYSLOG_WORK_HOST_SIZE - 1] = '\0';
-        port = (s_cfg.port > 0 && s_cfg.port <= 65535) ? s_cfg.port : SYSLOG_DEFAULT_PORT;
-        syslog_unlock_cfg();
-        /* v1.2.5: real Proc ID, monotonic Msg ID, and Structured Data. */
-        syslog_escape_sd(s_work_tag, s_work_tag_esc, SYSLOG_WORK_TAG_ESC_SIZE);
-        syslog_escape_sd(s_work_host, s_work_host_esc, SYSLOG_WORK_HOST_ESC_SIZE);
-        snprintf(s_work_sd, SYSLOG_WORK_SD_SIZE,
-                 "[syslog@32473 level=\"%s\" tag=\"%s\" host=\"%s\" port=\"%d\"]",
-                 syslog_level_name(level), s_work_tag_esc, s_work_host_esc, port);
-        syslog_proc_id(s_work_proc_id, SYSLOG_WORK_PROC_ID_SIZE);
-        s_msg_id++; /* Increment under s_queue_mux (already held). */
-        snprintf(s_work_msg_id, SYSLOG_WORK_MSG_ID_SIZE, "MSG-%06lu", s_msg_id);
         int written = snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN,
                  "<%d>1 %s %s %s %s %s %s %s", syslog_priority_for_level(level),
                  s_work_ts, s_work_hostname, s_work_tag, s_work_proc_id,
@@ -476,6 +524,7 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
         syslog_unlock_stats();
     }
     syslog_unlock_queue();
+    syslog_unlock_work();
 }
 
 void syslog_client_log(int level, const char *fmt, ...)
@@ -502,6 +551,10 @@ void syslog_client_error(const char *fmt, ...)
     va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_ERROR, fmt, args); va_end(args);
 }
 
+/* 1.3.1-rc2: non-blocking snapshot. s_cfg_mux is a portENTER_CRITICAL
+ * (interrupt guard only, not a task lock), so this never blocks the httpd
+ * task; it copies s_cfg under a brief critical section. No NVS I/O,
+ * no DNS, no gethostbyname, no esp_read_mac on this hot path. */
 void syslog_client_get_config(syslog_config_t *out)
 {
     if (!out) return;
@@ -509,17 +562,20 @@ void syslog_client_get_config(syslog_config_t *out)
     *out = s_cfg;
     syslog_unlock_cfg();
 }
+/* 1.3.1-rc2: lock-free snapshots for httpd handlers. portENTER_CRITICAL
+ * guards only interrupts, not task exclusion, so taking s_queue_mux here
+ * could race syslog_task's queue update. The handlers must not take the
+ * queue lock or block on a task lock: stats are copied under the brief
+ * s_stats_mux (non-blocking) and s_queue_count is read volatile (32-bit
+ * atomic on Xtensa) without a lock. Hostname is a fixed constant. */
 void syslog_client_get_stats(uint32_t *sent, uint32_t *dropped, uint32_t *queued)
 {
     syslog_lock_stats();
     uint32_t s = s_sent, d = s_dropped;
     syslog_unlock_stats();
-    syslog_lock_queue();
-    int q = s_queue_count;
-    syslog_unlock_queue();
     if (sent) *sent = s;
     if (dropped) *dropped = d;
-    if (queued) *queued = (uint32_t)q;
+    if (queued) *queued = (uint32_t)s_queue_count;
 }
 
 void syslog_client_get_stats_ex(syslog_stats_t *out)
@@ -537,9 +593,7 @@ void syslog_client_get_stats_ex(syslog_stats_t *out)
     out->dropped_no_work_buffers = s_dropped_no_work_buffers;
     out->gated = s_gated;
     syslog_unlock_stats();
-    syslog_lock_queue();
     out->queued = (uint32_t)s_queue_count;
-    syslog_unlock_queue();
     syslog_client_get_hostname(out->hostname, sizeof(out->hostname));
 }
 
@@ -674,19 +728,49 @@ static void syslog_task(void *arg)
             s_sent++;
             syslog_unlock_stats();
             backoff_idx = 0;
+            /* 1.3.1-rc8: pace successful sends (see SYSLOG_SEND_INTERVAL_MS).
+             * Without this, the task immediately pops the next queued
+             * message and saturates the Wi-Fi TX queue. */
+            vTaskDelay(SYSLOG_SEND_INTERVAL_MS / portTICK_PERIOD_MS);
         } else {
-            ESP_LOGW(TAG, "sendto %s:%d failed: %d (%s) send_failed=%lu dropped=%lu backoff_idx=%d",
-                     host, port, errno, strerror(errno), (unsigned long)s_send_failed, (unsigned long)s_dropped, backoff_idx);
+            /* 1.3.1-rc2/1.3.1-rc6: ENOSPC (TX queue full) must jump straight
+             * to the 30 s backoff and drop the entry — retrying at 100 ms
+             * polls keeps the Wi-Fi TX queue saturated and starves httpd.
+             * SO_SNDTIMEO already bounds sendto to 100 ms; this backoff is
+             * the only rate limiter, and it does not block other tasks.
+             * 1.3.1-rc6 (rc5 bug): rc5 compared saved_errno to ENOSPC, but
+             * the lwip <errno.h> ENOSPC macro is 28 while sendto() reports
+             * errno 12 (observed: "sendto 10.0.0.2:5514 failed: 12 ... enospc=0"
+             * on every rc5 failure, so the 30 s fast path never fired).
+             * Check both POSIX 12 and lwip 28. */
+            int saved_errno = errno;
+            bool enospc = (saved_errno == 12 || saved_errno == 28);
+            ESP_LOGW(TAG, "sendto %s:%d failed: %d (%s) send_failed=%lu dropped=%lu backoff_idx=%d enospc=%d",
+                     host, port, saved_errno, strerror(saved_errno), (unsigned long)s_send_failed, (unsigned long)s_dropped, backoff_idx, (int)enospc);
             syslog_lock_stats();
             s_send_failed++;
             s_dropped++;
+            if (enospc) s_send_failed++;
             syslog_unlock_stats();
-            int next_idx = backoff_idx < 2 ? backoff_idx + 1 : 2;
-            ESP_LOGW(TAG, "syslog send failure: dropping entry, backoff %d -> %d (%d ms)",
-                     backoff_idx, next_idx, backoff_delays[backoff_idx < 2 ? backoff_idx : 2]);
-            syslog_client_warn("syslog send failure: dropping entry, backoff %d -> %d (%d ms)",
-                               backoff_idx, next_idx, backoff_delays[backoff_idx < 2 ? backoff_idx : 2]);
-            vTaskDelay(backoff_delays[backoff_idx < 2 ? backoff_idx : 2] / portTICK_PERIOD_MS);
+            int next_idx = enospc ? 2 : (backoff_idx < 2 ? backoff_idx + 1 : 2);
+            ESP_LOGW(TAG, "syslog send failure: dropping entry, backoff %d -> %d (%d ms) enospc=%d",
+                     backoff_idx, next_idx, backoff_delays[next_idx], (int)enospc);
+            syslog_client_warn("syslog send failure: dropping entry, backoff %d -> %d (%d ms) enospc=%d",
+                               backoff_idx, next_idx, backoff_delays[next_idx], (int)enospc);
+            /* 1.3.1-rc8: do NOT close the socket on ENOSPC (rc6 did). Closing
+             * and recreating the socket on every 30 s failure fragments
+             * the lwip heap and re-saturates the TX queue; the 30 s backoff
+             * plus the 500 ms send pacing already rate-limit. Keep the
+             * socket and drop the entry. Serial-only heap diagnostic: a
+             * drop in largest_free_internal (<6144) starves the Wi-Fi
+             * null-data allocation and the MQTT worker. */
+            if (enospc) {
+                ESP_LOGW(TAG, "ENOSPC: keeping socket for backoff, free_internal=%d largest_free_internal=%d free_heap=%d",
+                         (int)esp_get_free_internal_heap_size(),
+                         (int)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                         (int)esp_get_free_heap_size());
+            }
+            vTaskDelay(backoff_delays[next_idx] / portTICK_PERIOD_MS);
             backoff_idx = next_idx;
         }
     }

@@ -130,9 +130,19 @@ bool settings_valid_ip(const char *ip)
     return false;
 }
 
+/* 1.3.1-rc1: bound the settings mutex wait to 2 s. POST /syslog_config
+ * (httpd task) previously blocked indefinitely on portMAX_DELAY if the
+ * LVGL task held the lock, starving HTTP. Callers that time out log and
+ * proceed unlocked (the lock is only held for short strncpy snapshots);
+ * a timeout does not corrupt settings because settings_save() snapshots
+ * under the same timeout. */
+#define SETTINGS_LOCK_TIMEOUT_MS 2000
 void settings_take_lock(void)
 {
-    if (s_cfg_mutex) xSemaphoreTake(s_cfg_mutex, portMAX_DELAY);
+    if (s_cfg_mutex && xSemaphoreTake(s_cfg_mutex, pdMS_TO_TICKS(SETTINGS_LOCK_TIMEOUT_MS)) != pdPASS) {
+        ESP_LOGW("settings", "settings_take_lock timed out after %d ms", (int)SETTINGS_LOCK_TIMEOUT_MS);
+        syslog_client_warn("settings_take_lock timed out after %d ms", (int)SETTINGS_LOCK_TIMEOUT_MS);
+    }
 }
 
 void settings_give_lock(void)
@@ -189,6 +199,11 @@ void settings_init(void)
     if (nvs_open("lcdmon", NVS_READONLY, &h) != ESP_OK) return;
     load_str(h, "wifi_ssid", s_cfg.wifi_ssid, sizeof(s_cfg.wifi_ssid));
     load_str(h, "wifi_pass", s_cfg.wifi_pass, sizeof(s_cfg.wifi_pass));
+    /* 1.3.1-rc5: restore the last good BSSID/channel lock (if stored). */
+    load_str(h, "wifi_bssid", s_cfg.wifi_bssid, sizeof(s_cfg.wifi_bssid));
+    int32_t stored_channel = 0;
+    if (nvs_get_i32(h, "wifi_channel", &stored_channel) == ESP_OK && stored_channel > 0)
+        s_cfg.wifi_channel = (int)stored_channel;
     load_str(h, "mqtt_host", s_cfg.mqtt_host, sizeof(s_cfg.mqtt_host));
     load_str(h, "mqtt_user", s_cfg.mqtt_user, sizeof(s_cfg.mqtt_user));
     load_str(h, "mqtt_pass", s_cfg.mqtt_pass, sizeof(s_cfg.mqtt_pass));
@@ -265,6 +280,10 @@ display_settings_t *settings_get(void)
     return &s_cfg;
 }
 
+/* 1.3.1-rc6: set by settings_clear_wifi_lock() to bypass the preserve-stored
+ * BSSID fallback in the next settings_save(). Cleared after the save. */
+static bool s_wifi_lock_clear_pending = false;
+
 /* Writes all settings to NVS and commits. Takes the settings mutex,
  * snapshots s_cfg, then releases before NVS I/O, so LVGL mutations are
  * not clobbered while a save is in flight. Callers must not hold the
@@ -278,9 +297,59 @@ void settings_save(void)
     if (home_count != 1 && home_count != 2 && home_count != 4) home_count = HOME_COUNT_DEFAULT;
     settings_give_lock();
     nvs_handle_t h = 0;
-    if (nvs_open("lcdmon", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_open("lcdmon", NVS_READWRITE, &h) != ESP_OK) {
+        ESP_LOGW("settings", "settings_save: nvs_open failed");
+        syslog_client_warn("settings_save: nvs_open failed");
+        return;
+    }
+    /* 1.3.1-rc4: guard against empty wifi_ssid/wifi_pass overwriting a
+     * stored value (e.g. join_wifi on reselect with an unentered
+     * password, or an unrelated save after a UI state reset). Preserve
+     * the previously stored credential when the snapshot is empty. */
+    char stored_ssid[33] = {0};
+    char stored_pass[65] = {0};
+    if (!snapshot.wifi_ssid[0]) {
+        load_str(h, "wifi_ssid", stored_ssid, sizeof(stored_ssid));
+        if (stored_ssid[0]) {
+            strncpy(snapshot.wifi_ssid, stored_ssid, sizeof(snapshot.wifi_ssid) - 1);
+            snapshot.wifi_ssid[sizeof(snapshot.wifi_ssid) - 1] = '\0';
+            ESP_LOGI("settings", "settings_save: preserving stored wifi_ssid '%s' (snapshot empty)", snapshot.wifi_ssid);
+            syslog_client_info("settings_save: preserving stored wifi_ssid '%s' (snapshot empty)", snapshot.wifi_ssid);
+        }
+    }
+    if (!snapshot.wifi_pass[0]) {
+        load_str(h, "wifi_pass", stored_pass, sizeof(stored_pass));
+        if (stored_pass[0]) {
+            strncpy(snapshot.wifi_pass, stored_pass, sizeof(snapshot.wifi_pass) - 1);
+            snapshot.wifi_pass[sizeof(snapshot.wifi_pass) - 1] = '\0';
+            ESP_LOGI("settings", "settings_save: preserving stored wifi_pass (len=%d, snapshot empty)", (int)strlen(snapshot.wifi_pass));
+            syslog_client_info("settings_save: preserving stored wifi_pass (len=%d, snapshot empty)", (int)strlen(snapshot.wifi_pass));
+        }
+    }
+    /* 1.3.1-rc5: preserve the last good BSSID/channel lock when the
+     * snapshot has no BSSID (e.g. an unrelated save after a UI reset),
+     * but only if the SSID is the same as the stored one — a new SSID
+     * must clear the stale lock. */
+    if (!s_wifi_lock_clear_pending && !snapshot.wifi_bssid[0] && snapshot.wifi_ssid[0] && stored_ssid[0]
+        && strcmp(snapshot.wifi_ssid, stored_ssid) == 0) {
+        char stored_bssid[18] = {0};
+        load_str(h, "wifi_bssid", stored_bssid, sizeof(stored_bssid));
+        if (stored_bssid[0]) {
+            strncpy(snapshot.wifi_bssid, stored_bssid, sizeof(snapshot.wifi_bssid) - 1);
+            snapshot.wifi_bssid[sizeof(snapshot.wifi_bssid) - 1] = '\0';
+            int32_t stored_chan = 0;
+            if (nvs_get_i32(h, "wifi_channel", &stored_chan) == ESP_OK && stored_chan > 0)
+                snapshot.wifi_channel = (int)stored_chan;
+            ESP_LOGI("settings", "settings_save: preserving stored wifi_bssid '%s' channel=%d (snapshot empty)",
+                     snapshot.wifi_bssid, snapshot.wifi_channel);
+            syslog_client_info("settings_save: preserving stored wifi_bssid '%s' channel=%d (snapshot empty)",
+                               snapshot.wifi_bssid, snapshot.wifi_channel);
+        }
+    }
     nvs_set_str(h, "wifi_ssid", snapshot.wifi_ssid);
     nvs_set_str(h, "wifi_pass", snapshot.wifi_pass);
+    nvs_set_str(h, "wifi_bssid", snapshot.wifi_bssid);
+    nvs_set_i32(h, "wifi_channel", snapshot.wifi_channel > 0 ? snapshot.wifi_channel : 0);
     nvs_set_str(h, "mqtt_host", snapshot.mqtt_host);
     nvs_set_str(h, "mqtt_user", snapshot.mqtt_user);
     nvs_set_str(h, "mqtt_pass", snapshot.mqtt_pass);
@@ -307,8 +376,35 @@ void settings_save(void)
         snprintf(key, sizeof(key), "d%d_en", i);
         nvs_set_u8(h, key, snapshot.devices[i].enabled ? 1 : 0);
     }
-    nvs_commit(h);
+    esp_err_t commit_err = nvs_commit(h);
     nvs_close(h);
+    if (commit_err != ESP_OK) {
+        ESP_LOGW("settings", "settings_save: nvs_commit failed err=%d (%s) wifi_ssid=%s",
+                 (int)commit_err, esp_err_to_name(commit_err), snapshot.wifi_ssid);
+        syslog_client_warn("settings_save: nvs_commit failed err=%d (%s) wifi_ssid=%s",
+                           (int)commit_err, esp_err_to_name(commit_err), snapshot.wifi_ssid);
+    } else {
+        ESP_LOGI("settings", "settings_save: committed wifi_ssid=%s wifi_pass_len=%d",
+                 snapshot.wifi_ssid, (int)strlen(snapshot.wifi_pass));
+        syslog_client_info("settings_save: committed wifi_ssid=%s wifi_pass_len=%d",
+                           snapshot.wifi_ssid, (int)strlen(snapshot.wifi_pass));
+    }
+    s_wifi_lock_clear_pending = false;
+}
+
+/* 1.3.1-rc6: clear the persisted Wi-Fi BSSID/channel lock and commit it
+ * immediately. Unlike clear_last_good()/settings_save()'s preserve-stored
+ * fallback, this must write wifi_bssid="" / wifi_channel=0 so the next
+ * boot does not restore a stale lock. Safe to call from non-LVGL tasks
+ * (takes the lock, releases before NVS I/O). */
+void settings_clear_wifi_lock(void)
+{
+    settings_take_lock();
+    s_cfg.wifi_bssid[0] = '\0';
+    s_cfg.wifi_channel = 0;
+    settings_give_lock();
+    s_wifi_lock_clear_pending = true;
+    settings_save();
 }
 
 /* Counts enabled devices with a Growatt prefix. */

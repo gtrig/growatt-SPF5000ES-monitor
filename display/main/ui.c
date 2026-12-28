@@ -461,7 +461,9 @@ void ui_start(void)
     display_settings_t *cfg = settings_get();
     g_ui.first_boot = !cfg->wifi_ssid[0] || !cfg->mqtt_host[0];
     strncpy(g_ui.wifi_ssid, cfg->wifi_ssid, sizeof(g_ui.wifi_ssid) - 1);
+    g_ui.wifi_ssid[sizeof(g_ui.wifi_ssid) - 1] = '\0';
     strncpy(g_ui.wifi_pass, cfg->wifi_pass, sizeof(g_ui.wifi_pass) - 1);
+    g_ui.wifi_pass[sizeof(g_ui.wifi_pass) - 1] = '\0';
     show_screen(g_ui.first_boot ? SCR_WELCOME : SCR_HOME);
     lv_timer_create(on_tick, 400, NULL);
     lv_timer_create(on_flow, 40, NULL);

@@ -15,6 +15,11 @@ typedef struct {
 void wifi_app_start(void);
 /* Returns whether Wi-Fi STA is connected. */
 bool wifi_app_connected(void);
+/* Returns the last good BSSID (hex "xx:xx:..." string) as a lock target,
+ * or NULL if no lock is active. */
+const char *wifi_app_last_bssid(void);
+/* Returns whether a BSSID lock is active. */
+bool wifi_app_locked(void);
 /* Returns the STA IP address string. */
 const char *wifi_app_ip(void);
 /* Returns the last Wi-Fi error string. */

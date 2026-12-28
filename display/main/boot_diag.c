@@ -1,10 +1,13 @@
-/* Boot diagnostics and deferred OTA health marking (display, 1.3.0-rc9).
+/* Boot diagnostics and deferred OTA health marking (display, 1.3.0-rc9,
+ * stale-panic cache fix 1.3.1-rc1).
  * Time-based health check: mark valid 15 s after startup (LVGL + net_task
  * + Wi-Fi). A panic before 15 s rolls back. The health task never returns
  * (vTaskDelete(NULL) after marking, as in rc9 inverter) — returning
  * aborted the task in rc8. Fallback: if health task cannot be created,
  * mark immediately with warning. Panic capture via
- * __wrap_esp_panic_handler() in panic_capture.c.
+ * __wrap_esp_panic_handler() in panic_capture.c. 1.3.1-rc1 caches the
+ * last-panic snapshot at boot (no NVS open per HTTP request) and clears
+ * stale legacy records (count==0) instead of reporting them as panics.
  */
 #include "boot_diag.h"
 #include "settings.h"
@@ -43,6 +46,15 @@ static volatile uint64_t s_last_mark_valid_ms = 0;
 #define PANIC_RAM_MAGIC 0xA5A5A5A5u
 static volatile panic_ram_record_t s_panic_ram RTC_NOINIT_ATTR;
 
+/* 1.3.1-rc1: cached last-panic snapshot loaded once in boot_diag_init().
+ * GET /version and GET /syslog_status used to open NVS on every request
+ * (panic_load_record), competing with settings_save()/boot_diag persist
+ * and delaying httpd handlers on a weak link. The cache is populated at
+ * boot (and after a real panic persist) and served from RAM thereafter. */
+static panic_record_t s_last_panic_cache;
+static bool s_last_panic_cache_loaded = false;
+
+
 void boot_diag_panic_ram_capture(const void *info)
 {
     const panic_info_t *pi = (const panic_info_t *)info;
@@ -60,6 +72,10 @@ void boot_diag_panic_ram_capture(const void *info)
     s_panic_ram.sp = pi->frame ? ((XtExcFrame *)pi->frame)->a1 : 0;
     s_panic_ram.exception = (int)pi->exception;
 }
+
+/* Forward declaration: boot_diag_panic_ram_persist() refreshes the cache
+ * via panic_load_record(), which is defined below. */
+static void panic_load_record(panic_record_t *rec);
 
 bool boot_diag_panic_ram_get(panic_ram_record_t *out)
 {
@@ -94,6 +110,19 @@ esp_err_t boot_diag_panic_ram_persist(void)
     nvs_set_i32(h, "last_panic_exc", ram.exception);
     if (ram.reason[0]) nvs_set_str(h, "last_panic_reason", ram.reason);
     if (ram.description[0]) nvs_set_str(h, "last_panic_desc", ram.description);
+    /* 1.3.1-rc1: the RAM capture has no task name (panic_info_t has no
+     * task field) and no uptime/heap snapshot. Clear the legacy fields
+     * that a previous firmware set, so a real panic does not inherit a
+     * stale "health_check" task, pc=0x4038355c, or uptime=0 from an old
+     * record. Erasing is safe: these keys are only read by panic_load_record. */
+    const char *stale_keys[] = {
+        "last_panic_task", "last_panic_uptime", "last_panic_heap",
+        "last_panic_largest", "last_panic_ota", "last_panic_wifi",
+        "last_panic_mqtt", "last_panic_paused", "last_panic_poll_enabled"
+    };
+    for (size_t i = 0; i < sizeof(stale_keys) / sizeof(stale_keys[0]); i++) {
+        nvs_erase_key(h, stale_keys[i]);
+    }
     esp_err_t commit_err = nvs_commit(h);
     nvs_close(h);
     if (commit_err != ESP_OK) {
@@ -102,6 +131,9 @@ esp_err_t boot_diag_panic_ram_persist(void)
     }
     ESP_LOGI(TAG, "panic_ram_persist: persisted RAM panic (generation=%u, count=%u, reason=%s, pc=0x%08x)",
               ram.generation, prev_count + 1, ram.reason[0] ? ram.reason : "(none)", ram.pc);
+    /* Refresh the cached snapshot so GET handlers see the new record. */
+    panic_load_record(&s_last_panic_cache);
+    s_last_panic_cache_loaded = true;
     return ESP_OK;
 }
 
@@ -145,9 +177,48 @@ static void panic_load_record(panic_record_t *rec)
     rec->largest_free = largest; rec->core = core; rec->exception = exc;
     rec->ota_active = ota != 0; rec->wifi_active = wifi != 0; rec->mqtt_active = mqtt != 0;
     rec->polling_paused = paused != 0; rec->polling_enabled = enabled != 0;
-    rec->valid = rec->panic_count > 0 || rec->reason[0] != '\0';
+    /* 1.3.1-rc1: a real persisted panic increments last_panic_count.
+     * A record with count == 0 (even if task/pc/reason were left by a
+     * legacy firmware) is stale and must not masquerade as a panic. */
+    rec->valid = rec->panic_count > 0;
 }
-void boot_diag_get_last_panic(panic_record_t *out) { panic_load_record(out); }
+
+static void clear_stale_legacy_panic_record(void)
+{
+    nvs_handle_t h = 0;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
+    const char *stale_keys[] = {
+        "last_panic_count", "last_panic_generation", "last_panic_pc",
+        "last_panic_sp", "last_panic_uptime", "last_panic_heap",
+        "last_panic_largest", "last_panic_core", "last_panic_exc",
+        "last_panic_ota", "last_panic_wifi", "last_panic_mqtt",
+        "last_panic_paused", "last_panic_poll_enabled",
+        "last_panic_reason", "last_panic_desc", "last_panic_task"
+    };
+    for (size_t i = 0; i < sizeof(stale_keys) / sizeof(stale_keys[0]); i++) {
+        nvs_erase_key(h, stale_keys[i]);
+    }
+    nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGW(TAG, "Cleared stale legacy last_panic record (count==0) — not a real panic");
+    syslog_client_warn("Cleared stale legacy last_panic record (count==0) — not a real panic");
+}
+
+/* 1.3.1-rc2: lock-free, no NVS I/O in the handler path. The cache is
+ * populated once in boot_diag_init() (and refreshed only in
+ * boot_diag_panic_ram_persist()). If the cache was never loaded, return
+ * a zeroed record instead of opening NVS from an HTTP handler — the
+ * previous lazy-load fallback was the only NVS open left in
+ * version_handler / syslog_status_handler. */
+void boot_diag_get_last_panic(panic_record_t *out)
+{
+    if (!out) return;
+    if (s_last_panic_cache_loaded) {
+        *out = s_last_panic_cache;
+    } else {
+        memset(out, 0, sizeof(*out));
+    }
+}
 
 /* 1.3.0-rc6: panic NVS write moved out of panic context into boot_diag_panic_ram_persist() above. */
 static const char *ota_state_name(int state)
@@ -216,6 +287,17 @@ void boot_diag_init(void)
     }
     panic_record_t last_panic;
     panic_load_record(&last_panic);
+    /* 1.3.1-rc1: if the loaded record has non-zero task/pc but
+     * panic_count==0, it is a stale legacy record (e.g. the observed
+     * health_check / 0x4038355c / count 0 / uptime 0). Clear it now so
+     * it never masquerades as a panic in /version or /syslog_status,
+     * and populate the cache with the clean record. */
+    if (!last_panic.valid && (last_panic.task[0] || last_panic.pc != 0)) {
+        clear_stale_legacy_panic_record();
+        panic_load_record(&last_panic);
+    }
+    s_last_panic_cache = last_panic;
+    s_last_panic_cache_loaded = true;
     if (last_panic.valid) {
         ESP_LOGE(TAG, "Last panic: reason=%s desc=%s task=%s core=%d pc=0x%08x sp=0x%08x exc=%d uptime=%llu heap=%u largest=%u ota=%d wifi=%d mqtt=%d polling_paused=%d poll_enabled=%d count=%u",
                  last_panic.reason[0] ? last_panic.reason : "(none)",
@@ -290,7 +372,22 @@ static void health_check_task(void *arg)
 
 void boot_diag_start_health_check(void)
 {
-    BaseType_t ret = xTaskCreate(health_check_task, "health_check", HEALTH_CHECK_STACK, NULL, HEALTH_CHECK_PRIORITY, NULL);
+    /* 1.3.1-rc7: internal-DRAM stack (revert rc6 PSRAM move). The rc6
+     * PSRAM move caused a deterministic panic at ~16.5 s: after the
+     * 15 s delay, health_check calls esp_ota_mark_app_valid_cancel_rollback()
+     * (and, on health failure, esp_ota_mark_app_invalid_rollback_and_reboot()),
+     * which rewrite the OTA data partition via esp_partition_erase_range /
+     * esp_partition_write -> esp_mmu_map() -> esp_cache_freeze_caches_disable_interrupts().
+     * That function asserts s_task_stack_is_sane_when_cache_frozen() — the
+     * current task's SP must be in internal DRAM (esp_ptr_in_dram(sp));
+     * a PSRAM SP (0x3c...) fails and panics (assert at esp_cache_utils.c:96).
+     * Same rule as ota_finalize.c / ota_http.c: only internal-DRAM tasks may
+     * perform cache-freeze / esp_ota_* flash operations. The MQTT worker
+     * defer in mqtt_mon_poll() (largest_free_internal >= 6144) still frees
+     * the MQTT start from depending on health_check's stack, so the
+     * internal 4 KiB stack is safe to keep alive for 15 s. */
+    BaseType_t ret = xTaskCreate(health_check_task, "health_check", HEALTH_CHECK_STACK, NULL,
+                                 HEALTH_CHECK_PRIORITY, NULL);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "Health check task creation failed: %d — falling back to immediate mark", (int)ret);
         syslog_client_error("Health check task creation failed: %d — falling back to immediate mark", (int)ret);
@@ -301,6 +398,8 @@ void boot_diag_start_health_check(void)
     }
 }
 
+/* 1.3.1-rc2: lock-free, no NVS I/O. Reads only volatile counters / cached
+ * strings populated at boot; last_boot_ms uses esp_timer only. */
 void boot_diag_get_info(boot_diag_info_t *out)
 {
     if (!out) return;

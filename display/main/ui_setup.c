@@ -164,6 +164,7 @@ void choose_ssid(lv_event_t *e)
     const wifi_scan_item_t *item = wifi_app_scan_item(index);
     if (!item) return;
     strncpy(g_ui.wifi_ssid, item->ssid, sizeof(g_ui.wifi_ssid) - 1);
+    g_ui.wifi_ssid[sizeof(g_ui.wifi_ssid) - 1] = '\0';
     if (item->open) g_ui.wifi_pass[0] = '\0';
     g_ui.field = FIELD_WIFI_PASS;
     if (!item->open) show_screen(SCR_ENTRY);
@@ -181,8 +182,33 @@ void join_wifi(lv_event_t *e)
     }
     display_settings_t *cfg = settings_get();
     settings_take_lock();
+    /* 1.3.1-rc4: on reselect of a stored SSID, do not overwrite the stored
+     * password with an unentered (empty) g_ui.wifi_pass — that was the
+     * "reselecting the network then it connects" symptom: the first
+     * Join overwrote cfg->wifi_pass with empty and the next boot used
+     * an empty password. Preserve the stored password when the UI did
+     * not supply one for the same SSID. */
+    bool preserved_stored_pass = false;
+    if (!g_ui.wifi_pass[0] && cfg->wifi_pass[0]
+        && cfg->wifi_ssid[0] && strcmp(cfg->wifi_ssid, g_ui.wifi_ssid) == 0) {
+        preserved_stored_pass = true;
+    }
+    /* 1.3.1-rc5: clear the last-good BSSID/channel lock only when the
+     * SSID is changing — the old lock belongs to the old network.
+     * On a reselect of the same SSID, keep the stored lock (wifi_app
+     * re-discovers it on the next GOT_IP and settings_save preserves
+     * it). */
+    bool same_ssid = cfg->wifi_ssid[0] && strcmp(cfg->wifi_ssid, g_ui.wifi_ssid) == 0;
+    if (!same_ssid) {
+        cfg->wifi_bssid[0] = '\0';
+        cfg->wifi_channel = 0;
+    }
     strncpy(cfg->wifi_ssid, g_ui.wifi_ssid, sizeof(cfg->wifi_ssid) - 1);
-    strncpy(cfg->wifi_pass, g_ui.wifi_pass, sizeof(cfg->wifi_pass) - 1);
+    cfg->wifi_ssid[sizeof(cfg->wifi_ssid) - 1] = '\0';
+    if (!preserved_stored_pass) {
+        strncpy(cfg->wifi_pass, g_ui.wifi_pass, sizeof(cfg->wifi_pass) - 1);
+        cfg->wifi_pass[sizeof(cfg->wifi_pass) - 1] = '\0';
+    }
     settings_give_lock();
     settings_save();
     wifi_app_connect(cfg->wifi_ssid, cfg->wifi_pass);
@@ -588,7 +614,17 @@ void build_setup(void)
     }
 
     if (g_ui.setup == SETUP_WIFI) {
-        if (!g_ui.wifi_ssid[0] && cfg->wifi_ssid[0]) strncpy(g_ui.wifi_ssid, cfg->wifi_ssid, sizeof(g_ui.wifi_ssid) - 1);
+        if (!g_ui.wifi_ssid[0] && cfg->wifi_ssid[0]) {
+            strncpy(g_ui.wifi_ssid, cfg->wifi_ssid, sizeof(g_ui.wifi_ssid) - 1);
+            g_ui.wifi_ssid[sizeof(g_ui.wifi_ssid) - 1] = '\0';
+        }
+        /* 1.3.1-rc4: restore the stored password too, so reselecting a
+         * stored network without re-entering the password does not
+         * leave g_ui.wifi_pass empty (join_wifi then preserves it). */
+        if (!g_ui.wifi_pass[0] && cfg->wifi_pass[0]) {
+            strncpy(g_ui.wifi_pass, cfg->wifi_pass, sizeof(g_ui.wifi_pass) - 1);
+            g_ui.wifi_pass[sizeof(g_ui.wifi_pass) - 1] = '\0';
+        }
         setup_state.list = lv_obj_create(body);
         lv_obj_set_width(setup_state.list, LV_PCT(100));
         lv_obj_set_flex_grow(setup_state.list, 1);

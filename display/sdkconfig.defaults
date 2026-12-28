@@ -21,6 +21,17 @@ CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MEMTEST=n
+# 1.3.1-rc10: SPIRAM_MALLOC_ALWAYSINTERNAL 16384 -> 4096. The 16 KiB
+# threshold made every plain malloc() <=16 KiB prefer internal DRAM:
+# upstream esp_mqtt_set_config() in_buffer (1024, rc9), esp_tls/lwIP
+# buffers and esp_mqtt client/outbox allocations fragmented the ~3.5 k
+# free-internal at boot, collapsing free_internal 3167->547 within
+# <1 s of esp_mqtt_client_start() (largest_free_internal 6144->336).
+# 4096 keeps small allocations internal (DMA-safe) but moves >4 KiB
+# allocations to PSRAM, where the fallback (DEFAULT) still applies if
+# PSRAM fails. Wi-Fi DMA buffers use MALLOC_CAP_DMA|INTERNAL explicitly
+# and are unaffected. See display/README.md 1.3.1-rc10.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
 CONFIG_FREERTOS_HZ=1000
@@ -42,6 +53,19 @@ CONFIG_LV_USE_FLOAT=y
 CONFIG_LV_USE_KEYBOARD=y
 CONFIG_LV_USE_TEXTAREA=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# 1.3.1-rc3: raise LWIP_MAX_SOCKETS to 16. httpd_start() rejects
+# max_open_sockets + 3 > CONFIG_LWIP_MAX_SOCKETS (httpd_main.c HTTPD_MAX_SOCKETS
+# check) with ESP_ERR_INVALID_ARG. rc2 set max_open_sockets=10 (10 + 3 = 13)
+# under the default LWIP_MAX_SOCKETS=10, so httpd_start failed on every attempt
+# and GET /version /syslog_status /ota were unreachable (Connection refused).
+# 13 <= 16 gives headroom for Wi-Fi / MQTT / syslog / device_ping sockets.
+# 1.3.1-rc6: raise to 20 (13 <= 20) for socket headroom under concurrent
+# MQTT + httpd + syslog + device_ping + SNTP on the marginal Wi-Fi link
+# (rc5: ENOSPC / intermittent HTTP/MQTT under the 16 cap).
+CONFIG_LWIP_MAX_SOCKETS=20
+# 1.3.1-rc6: TCP/IP task stack 3072 -> 4096 (default) for larger socket
+# queues / retransmit handling on the marginal Wi-Fi link.
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
 # Syslog (v1.2.0): SYSLOG_ENABLED is defined in display/main/ui_common.h
 # (no Kconfig option); UDP RFC 5424 to 10.0.0.2:5514 (default host
 # changed in v1.2.2 from logs.arctosweblabs.gr).

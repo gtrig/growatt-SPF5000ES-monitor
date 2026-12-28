@@ -2,7 +2,7 @@
 
 ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
-readings on the LAN, MQTT, and the JK-BMS over BLE. Current version: `1.3.0`
+readings on the LAN, MQTT, and the JK-BMS over BLE. Current version: `1.3.1`
 (`ESPGROWATT_VERSION` in `main/config.h`).
 
 ## What it does

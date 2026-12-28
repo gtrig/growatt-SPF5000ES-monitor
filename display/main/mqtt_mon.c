@@ -26,7 +26,13 @@ static bool s_paused;
 static char s_error[80];
 static char s_client_id[32];
 static char s_topic[160];
-static char s_payload[6144];
+/* 1.3.1-rc10: s_payload (6144 B) moved from .bss (internal) to PSRAM.
+ * The MQTT DATA accumulation buffer is accessed only from the MQTT
+ * worker task (on_mqtt/finish_message); allocating it once in
+ * mqtt_mon_init() frees 6 KiB of internal heap that otherwise fragments
+ * the free block before esp_mqtt_client_start(). */
+static char *s_payload = NULL;
+#define MQTT_MON_PAYLOAD_SIZE 6144
 static int s_topic_len;
 static int s_payload_len;
 /* v1.1.10: backoff for repeated esp_mqtt_client_init()/start() failures.
@@ -46,12 +52,31 @@ static int s_payload_len;
  * (largest_free_internal) alongside free_internal/free_heap, so captures
  * show whether the largest contiguous internal block, not total free,
  * is the constraint for the 6,144-byte worker task. */
-#define MQTT_DISCONNECT_BACKOFF_MS 5000u
+/* 1.3.1-rc8: disconnect backoff 5 s -> 30 s, matching the new
+ * network.reconnect_timeout_ms (30 s). Poll() must let the upstream
+ * auto-reconnect run for 30 s before releasing/recreating the client
+ * (the previous 5 s restart killed auto-reconnect and produced the
+ * ~25 s disconnect cycle). See on_mqtt() / mqtt_mon_poll(). */
+#define MQTT_DISCONNECT_BACKOFF_MS 30000u
+/* 1.3.1-rc8: true while the upstream client is auto-reconnecting after
+ * a disconnect. Poll() must not destroy it on the 500 ms cadence; it
+ * only restarts after the 30 s backoff expires. Cleared on CONNECTED
+ * or on a successful start_client(). */
+static bool s_auto_reconnect_pending;
 #define WIFI_STABLE_MS 3000u
 static uint64_t s_next_retry_ms;
 static int s_start_failures;
 static uint64_t s_wifi_connected_at_ms;
 static bool s_wifi_connected_seen;
+/* 1.3.1-rc6: upstream MQTT worker needs a contiguous 6,144-byte internal
+ * block (MQTT_TASK_STACK). rc5 logs showed largest_free_internal=2816
+ * (and 1024/704/576/272) while free_internal was ~3,200 — start attempts
+ * failed ESP_FAIL and backed off 5/10 s, then succeeded only after some
+ * transient allocation freed (e.g. health_check deletion) raised the
+ * largest free block to 6144/7168. Defer start until largest_free_internal
+ * >= 6144, retrying on the next 500 ms poll, instead of burning backoff. */
+#define MQTT_WORKER_STACK_MIN 6144
+
 static uint32_t s_publish_attempts = 0;
 static uint32_t s_publish_success = 0;
 static uint32_t s_publish_failed = 0;
@@ -158,6 +183,7 @@ static void reset_start_backoff(void)
     s_next_retry_ms = 0;
     s_wifi_connected_at_ms = 0;
     s_wifi_connected_seen = false;
+    s_auto_reconnect_pending = false;
 }
 
 /* Stops and destroys the MQTT client, clearing connection state. */
@@ -201,7 +227,7 @@ static void subscribe_all(esp_mqtt_client_handle_t client)
 /* Enqueues a complete MQTT message (topic+payload) without parsing it. */
 static void finish_message(void)
 {
-    if (s_topic_len <= 0) return;
+    if (s_topic_len <= 0 || !s_payload) return;
     s_topic[s_topic_len] = '\0';
     s_payload[s_payload_len] = '\0';
     /* Enqueue only — parse in the worker task so the callback never
@@ -223,6 +249,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             break;
         case MQTT_EVENT_CONNECTED:
             s_connected = true;
+            s_auto_reconnect_pending = false;
             s_last_connect_ms = now_ms_u64();
             s_error[0] = '\0';
             ESP_LOGI(TAG, "MQTT connected event=%d (session_present=%d client_id=%s)",
@@ -243,13 +270,19 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
              * init/start failures) and do not call reset_start_backoff();
              * poll() respects s_next_retry_ms the same way it does for
              * start failures, and a successful start clears it. */
+            /* 1.3.1-rc8: do not destroy the client on disconnect. The
+             * upstream auto-reconnect (30 s) runs while
+             * s_auto_reconnect_pending is set; poll() only restarts
+             * after the 30 s backoff. Keep s_started=false so a
+             * backoff-expired start_client() can restart it. */
             s_connected = false;
             s_started = false;
+            s_auto_reconnect_pending = true;
             s_next_retry_ms = now_ms_u64() + MQTT_DISCONNECT_BACKOFF_MS;
             s_disconnects++;
             s_last_disconnect_ms = now_ms_u64();
             ESP_LOGW(TAG, "MQTT disconnected event=%d disconnects=%lu last_disconnect_ms=%llu (will retry start in %" PRIu64 " ms)",
-                     (int)id, (unsigned long)s_disconnects, (unsigned long long)s_last_disconnect_ms,
+                      (int)id, (unsigned long)s_disconnects, (unsigned long long)s_last_disconnect_ms,
                       (uint64_t)MQTT_DISCONNECT_BACKOFF_MS);
             syslog_client_warn("MQTT disconnected (will retry start)");
             strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
@@ -278,6 +311,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             break;
         }
         case MQTT_EVENT_DATA: {
+            if (!s_payload) break;
             if (event->current_data_offset == 0) {
                 s_topic_len = event->topic_len;
                 if (s_topic_len >= (int)sizeof(s_topic)) s_topic_len = sizeof(s_topic) - 1;
@@ -285,8 +319,8 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
                 s_payload_len = 0;
             }
             int copy = event->data_len;
-            if (s_payload_len + copy >= (int)sizeof(s_payload)) {
-                copy = (int)sizeof(s_payload) - 1 - s_payload_len;
+            if (s_payload_len + copy >= MQTT_MON_PAYLOAD_SIZE) {
+                copy = MQTT_MON_PAYLOAD_SIZE - 1 - s_payload_len;
             }
             if (copy > 0) {
                 memcpy(s_payload + s_payload_len, event->data, copy);
@@ -328,8 +362,43 @@ static void start_client(void)
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     config.credentials.client_id = s_client_id;
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
-    config.buffer.size = 8192;
-    config.buffer.out_size = 1024;
+    /* 1.3.1-rc6: explicit worker task priority (4, below net_task 5 /
+     * httpd 8) and network timeout. 1.3.1-rc8: raise network.timeout_ms
+     * 15 s -> 30 s and reconnect_timeout_ms 10 s -> 30 s so a slow/marginal
+     * Wi-Fi TLS handshake does not abort with esp_tls_last_esp_err=32774
+     * (ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT) after ~15 s, and the upstream
+     * auto-reconnect (which was previously killed by poll() restarting
+     * the client after a 5 s backoff) is given 30 s to recover instead
+     * of producing the ~25 s disconnect cycle (15 s timeout + 10 s
+     * reconnect). Session keepalive 120 s -> 30 s (client pings at half
+     * the interval, i.e. every 15 s) so the broker does not idle-disconnect
+     * the client on a marginal link — metrics_fresh went stale after ~60 s.
+     * message_retransmit_timeout 1000 -> 5000 ms reduces resend churn.
+     * Stack size is the upstream 6,144-byte default, guarded by the poll
+     * heap defer. */
+    config.task.priority = 4;
+    config.task.stack_size = MQTT_WORKER_STACK_MIN;
+    config.network.timeout_ms = 30000;
+    config.network.reconnect_timeout_ms = 30000;
+    config.session.keepalive = 30;
+    config.session.disable_keepalive = false;
+    config.session.message_retransmit_timeout = 5000;
+    /* 1.3.1-rc9: buffer.size 8192 -> 1024 (upstream default, MQTT_BUFFER_SIZE_BYTE).
+     * The 8192-byte in_buffer is allocated by plain malloc() in upstream
+     * esp_mqtt_set_config() (mqtt_client.c:435). With SPIRAM_MALLOC_ALWAYSINTERNAL
+     * (16384) that allocation comes from internal DRAM and is held for the
+     * lifetime of the client. rc8 showed free_internal collapsing
+     * 3535 -> 83-139 (largest_free_internal 48-112) within 44-91 s, i.e. after
+     * MQTT connect, so the 8192 in_buffer plus the 6144 worker stack plus
+     * TLS/lwIP buffers left no contiguous internal block for Wi-Fi TX
+     * allocations -> `wifi:m f null`, ENOSPC, ping/HTTP dead, and the
+     * ~49 s MQTT disconnect cycle (keepalive ping at 15 s, abort after
+     * 30 s without PINGRESP). 1024 is safe: upstream mqtt_message_receive()
+     * handles PUBLISH messages larger than the buffer by reading the header
+     * only and continuing, and outbound publish is <80 bytes. The display's
+     * own 6144-byte s_payload accumulation is unaffected. */
+    config.buffer.size = 1024;
+    config.buffer.out_size = 512;
     ESP_LOGI(TAG, "MQTT starting client_id=%s broker=%s:%d tls=%d user=%s free_internal=%d largest_free_internal=%d free_heap=%d",
              s_client_id, cfg->mqtt_host,
              cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883,
@@ -359,12 +428,20 @@ static void start_client(void)
     }
     reset_start_backoff();
     s_started = true;
+    s_auto_reconnect_pending = false;
     strncpy(s_error, "Connecting to broker", sizeof(s_error) - 1);
 }
 
 /* Initialises MQTT monitor state. */
 void mqtt_mon_init(void)
 {
+    if (!s_payload) {
+        s_payload = heap_caps_malloc(MQTT_MON_PAYLOAD_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_payload) {
+            ESP_LOGE(TAG, "mqtt_mon_init: PSRAM payload allocation failed");
+            syslog_client_error("mqtt_mon_init: PSRAM payload allocation failed");
+        }
+    }
     s_error[0] = '\0';
     reset_start_backoff();
 }
@@ -440,7 +517,11 @@ void mqtt_mon_poll(void)
         return;
     }
     if (!s_started) {
-        /* Skip 500 ms retries while a start failure or a disconnect is
+        /* 1.3.1-rc8: while auto-reconnect is pending, do not destroy the
+         * client on the 500 ms cadence. Wait for the 30 s backoff
+         * (s_next_retry_ms) to let upstream reconnect; only then restart.
+         * The previous 5 s restart killed auto-reconnect and caused the
+         * ~25 s disconnect cycle. Skip 500 ms retries while a start failure or a disconnect is
          * backing off. The next attempt is logged once, in start_client(),
          * when the backoff expires; polling during the backoff is a no-op.
          * Likewise defer until Wi-Fi has been stable for WIFI_STABLE_MS. */
@@ -449,6 +530,13 @@ void mqtt_mon_poll(void)
         }
         if (now - s_wifi_connected_at_ms < WIFI_STABLE_MS) {
             strncpy(s_error, "Waiting for Wi-Fi to stabilise", sizeof(s_error) - 1);
+            return;
+        }
+        /* 1.3.1-rc6: defer while the largest contiguous internal block is
+         * too small for the upstream worker stack. Poll again in 500 ms;
+         * do not consume the 5/10/30 s start-failure backoff. */
+        if (largest_free_internal() < MQTT_WORKER_STACK_MIN) {
+            strncpy(s_error, "Waiting for internal heap", sizeof(s_error) - 1);
             return;
         }
         start_client();

@@ -2,7 +2,7 @@
 
 Approved 800×480 layout for the Waveshare ESP32-S3-Touch-LCD-7 wall panel.
 The live firmware is the ESP-IDF project in `display/`. The mockup header
-shows `v1.3.0` (1.3.0-rc9 health-check task fix was firmware-side only —
+shows `v1.3.1` (1.3.1 final promotion of the verified 1.3.1-rc10 was header-only — no mockup layout change; 1.3.1-rc10 internal-heap fragmentation fix was firmware-side only — no mockup layout change; 1.3.1-rc9 free_internal / `wifi:m f null` / MQTT disconnect fix was firmware-side only — no mockup layout change; 1.3.1-rc4 Wi-Fi reconnect deadlock / SSID+password save fix was firmware-side only — no mockup layout change; 1.3.1-rc3 httpd_start LWIP_MAX_SOCKETS / register-retry fix was firmware-side only — no mockup layout change; 1.3.1-rc2 httpd handler hang fix was firmware-side only — no mockup layout change; 1.3.1-rc1 display fix was firmware-side only — no mockup layout change; 1.3.0-rc9 health-check task fix was firmware-side only —
 no mockup change) and, on the home screen, one 16×16 circular dot per enabled
 device (config order) in the header — filled green for `LIVE`, amber for
 `STALE`, red for `FAULT` / `OFFLINE`, with a 2 px border on dots whose

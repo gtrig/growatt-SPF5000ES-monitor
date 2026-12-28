@@ -15,13 +15,493 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.3.0`
+The home header shows the display firmware version as `ESPGrowatt v1.3.1`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.3.0 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.0`).
+`LCD monitor v1.3.1 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.1`).
 The syslog queue is 32 × 256 B (`SYSLOG_QUEUE_LEN 256`, `s_work_msg`
 `SYSLOG_QUEUE_LEN - 160` = 96 B, `s_work_sd` 512 B) with heap-allocated
 work buffers and no `record[2048]` on the main-task stack.
+
+## 1.3.1-rc2 — httpd handler hang fix (display only, RC increment)
+
+Serial diagnostic on `.230` (rc1 build `bc9941713e7a46f1547a97bd044ad208afb3acf4844782f7453d61a7c50ddfa8`,
+269 lines): device already booted, 223 UI refreshes, 17 MQTT metrics receipts, ping 3/3 (2.87/12.92/31.55 ms),
+but `curl http://192.168.8.230/version` — TCP accepted, 0 bytes in 12 s; `syslog_status` also timed out.
+No panic/IWDT/Guru, no `STA disconnected`, no `health_check` lines. `syslog sendto 10.0.0.2:5514 failed: errno 12
+(Not enough space)` repeated, with `backoff_idx=2` (30 s) each time — TX queue pressure, not a crash.
+
+Root causes (remaining, rc1 fixes did not cover):
+- `syslog_client_log_v()` took `s_work_mutex` with `portMAX_DELAY`. A low-priority
+  task (syslog_task 2, net_task 5) holding the mutex while formatting starved the
+  httpd task (8) indefinitely — priority inversion. Fix: bounded 100 ms timeout;
+  on timeout the message is dropped (`dropped_no_work_buffers`) instead of
+  blocking the caller.
+- `syslog_client_get_stats_ex()` took `s_queue_mux` (portENTER_CRITICAL) in the
+  handler path. Fix: lock-free snapshot — copy stats under a brief `s_stats_mux`
+  and read `s_queue_count` volatile (32-bit atomic) without taking `s_queue_mux`.
+  `syslog_client_get_config()` is a brief non-blocking `s_cfg_mux` copy; no NVS
+  I/O, DNS, `gethostbyname`, or `esp_read_mac` on the hot path (`esp_read_mac`
+  is now cached once in `syslog_proc_id()`).
+- `boot_diag_get_last_panic()` had a lazy NVS fallback if the cache was not
+  loaded. Fix: handler returns the boot cache only (zeroed record if never
+  loaded); `boot_diag_init()` is the only NVS load. `boot_diag_get_info()` is
+  volatile-only.
+- ENOSPC in `syslog_task` now jumps straight to the 30 s backoff and drops the
+  entry, instead of escalating 5 s → 10 s → 30 s; `SO_SNDTIMEO` stays 100 ms.
+- `httpd_config`: `max_open_sockets` raised 7 → 10, stack 32768 (PSRAM),
+  priority 8, `recv_wait_timeout` / `send_wait_timeout` stay 120 s. Priority
+  audit confirmed: httpd 8 preempts `net_task` 5 and LVGL adapter 6,
+  `ota_finalize` 6, `device_ping` 6; `watchdog_heartbeat` 11, one-shot
+  `health_check` 8 (15 s mark only). (The 7 → 10 raise was invalid under the
+  default `CONFIG_LWIP_MAX_SOCKETS=10` — see the rc3 fix below.)
+
+## 1.3.1-rc3 — HTTP not listening after rc2 (display only, RC increment)
+
+Post-rc2 verification on `.230` failed: an OTA upload completed (~45 s,
+1,687,248 bytes), the server returned `200 OK, Content-Length: 13`, then
+hung (0 bytes received, 60 s timeout). After reboot, ping was stable (3/3,
+5/5, 3/3, 0% loss) and UI/MQTT stayed alive, but `GET /version` /
+`GET /syslog_status` were repeatedly `Connection refused` (curl exit 7,
+4–23 ms) — no listener on port 80, not a hung handler.
+
+Root cause: `max_open_sockets` raised to 10 in rc2 (`ota_http.c`) without
+raising `CONFIG_LWIP_MAX_SOCKETS` (default 10). `httpd_start()` rejects
+`max_open_sockets + 3 > CONFIG_LWIP_MAX_SOCKETS` (3 internal sockets) with
+`ESP_ERR_INVALID_ARG`, so every retry failed identically and no server was
+ever started. A register failure also returned without stopping the server
+and left `s_server` non-NULL, so a retry was a no-op.
+
+Fix (rc3):
+- `sdkconfig.defaults`: `CONFIG_LWIP_MAX_SOCKETS=16` (10 + 3 = 13 ≤ 16).
+- `ota_http.c`: retry the whole start (`httpd_start()` + all handler
+  registrations via a new `register_all_handlers()` helper) up to 3 times;
+  on register failure, `httpd_stop()` and clear `s_server` before retrying.
+  The partial-start guard now stops and clears any stale server before
+  starting. `httpd_start` logging includes `largest_free_internal`.
+- `wifi_app.c`: exempt the first attempt (STA_START / first disconnect)
+  from the 2 s `try_reconnect()` throttle (sentinel `UINT64_MAX`).
+- `ota_http.c`: `httpd_resp_send()` lengths now use `strlen()` (fixing
+  truncated `"OTA OK, rebooting"`, 13 → 17) and the success path delays
+  100 ms before `esp_restart()` to flush the response.
+
+Expected behaviour: `GET /version` and `GET /syslog_status` answer promptly
+after boot (the `OTA HTTP server started on port 80` log appears), and OTA
+uploads complete and reboot cleanly. Ping stability alone does not prove
+HTTP is up.
+
+## 1.3.1 — internal-heap fragmentation fix (display only, promoted from 1.3.1-rc10 final)
+
+Post-rc9 verification on `.230` (3× `ttyACM0` flash, build SHA256
+`1f470003b8d1b1f6fd05414ad9adf7921359ed210bc3a5a5d62bde230204bdb1`,
+size `0x19fef0`, 1,703,664 bytes, 46% free, dirty 27 files) FAILED
+reproducibly: `MQTT starting ... free_internal=3167 largest_free_internal=6144`,
+`MQTT start: free_internal=903 largest_free_internal=6144` before
+`esp_mqtt_client_start()`, `esp_mqtt_client_start OK: free_internal=547
+largest_free_internal=336`, then immediately
+`ENOSPC: keeping socket for backoff, free_internal=15 largest_free_internal=0`.
+No `MQTT connected`, no `metrics received`, `metrics_fresh=0` forever.
+Flash 3: `free_internal` cycles 43–155, `largest_free_internal` 16–128,
+ENOSPC 22 in combined logs, `sendto 10.0.0.2:5514 failed: 12`, all HTTP/ping
+polls failed (No route to host), 100% ping loss over 5 min, `wifi:m f null`
+1 occurrence each log. Watchdog feeding (15→30+), no panic/IWDT — the
+failure is fragmentation, not a watchdog defect.
+
+Root cause: internal-heap fragmentation, not exhaustion. rc9 fixed the
+`buffer.size` 8192→1024 and `WIFI_PS_NONE` (rc9 `wifi:m f null` down from
+60/31 to 1) but the collapse persisted. Free internal is already ~3.5 k
+at boot after the LVGL pool (64 KiB BSS), task stacks (`ota_finalize`
+16 KiB internal, `health_check` 4 KiB, watchdog 2 KiB, `tcpip` 4 KiB,
+MQTT worker 6,144 B internal, `device_ping` ping 4 KiB) and static BSS
+(`s_payload` 6144, `payload_buf` 6144, `ota_handler` buf 8192). Upstream
+`esp_mqtt_client_start()` creates the worker task via plain
+`xTaskCreate()` (no `MALLOC_CAP_SPIRAM` — see `display/patches/mqtt_client_psram.patch`,
+not applied) and `esp_mqtt_set_config()` allocates `in_buffer`/`out_buffer`
+via plain `malloc()` (upstream `mqtt_client.c:435`, `mqtt_msg.c:625`).
+`SPIRAM_MALLOC_ALWAYSINTERNAL=16384` made every `malloc()` ≤16 KiB prefer
+internal DRAM for the life of the client (TLS/lwIP buffers too), collapsing
+the free block within <1 s of MQTT start. ENOSPC is a symptom of the
+collapsed TX queue, not a syslog leak — syslog queue/work buffers are
+already PSRAM.
+
+Fixes (rc10, display only):
+- `SPIRAM_MALLOC_ALWAYSINTERNAL` 16384 → 4096 in `display/sdkconfig.defaults`:
+  malloc() ≤4 KiB stays internal (DMA-safe); >4 KiB prefers PSRAM
+  (fallback to DEFAULT). Wi-Fi DMA buffers use `MALLOC_CAP_DMA|INTERNAL`
+  explicitly and are unaffected.
+- Move static BSS to PSRAM (heap_caps_malloc, `MALLOC_CAP_SPIRAM|8BIT`):
+  `mqtt_mon.c` `s_payload` (6144, allocated in `mqtt_mon_init()`),
+  `model.c` `s_dev` (4×`device_live_t`), `topic_buf`/`payload_buf`
+  (160/6144) and `model_process_queue` `msg` (allocated in `model_init()`),
+  `ota_http.c` `buf` (8192, allocated in `ota_http_start()`).
+- `main.c` `watchdog_heartbeat` (2 KiB) → PSRAM via `xTaskCreateWithCaps`
+  (no cache-freeze / `esp_ota_*` calls in the heartbeat loop). `health_check`
+  (4 KiB, must stay internal for `esp_ota_mark_app_valid_cancel_rollback()`)
+  and `ota_finalize` (16 KiB, must stay internal for `esp_ota_end()`) are
+  unchanged. MQTT worker stack (6,144 B internal) is unchanged — upstream
+  `xTaskCreate()` has no caps; the `mqtt_client_psram.patch` is not applied.
+- Confirmed intact: rc9 MQTT `buffer.size` 1024 / `out_size` 512,
+  `WIFI_PS_NONE` after `esp_wifi_start()`, MQTT defer
+  `largest_free_internal() >= 6144`, 30 s network/reconnect timeouts,
+  keepalive 30 s, 30 s disconnect backoff + `s_auto_reconnect_pending`,
+  syslog 500 ms pacing / ENOSPC keep-socket / 30 s backoff,
+  `CONFIG_LWIP_MAX_SOCKETS=20`, `tcpip` stack 4096, LVGL adapter 16 KiB PSRAM,
+  `net_task` 16 KiB PSRAM, `device_ping` 16 KiB PSRAM.
+
+Expected behaviour: `free_internal` / `largest_free_internal` stable after
+MQTT start (no collapse to ~15/0), `wifi:m f null` suppressed, ping stable
+over ~5 min, `GET /version` / `GET /syslog_status` prompt, MQTT `metrics
+received`, no ENOSPC storm, no panic, `health_ok: true`. `GET /version`
+returns `ui: "1.3.1"`.
+
+Cleaned rc10 verification (2026-12-28, `ttyACM0` only): PASS, 360 s / 5-min
+stability on `.230`, build SHA256
+`9220e095a2a080795d6abd03517bfdb9432f1494ce25e79d144c9328eeeabafa`,
+1,698,176 bytes, 46% free, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`
+verified in `display/sdkconfig`. The earlier rc10 build verification
+(SHA256 `fdf45398595a1154568cdf534594636baef0c9cc794fabb48a7a773c4880b94f`,
+1,704,688 bytes, 46% free) had the same 4096 threshold applied after
+deleting the generated `display/sdkconfig` (first rc10 build
+`028f7649d3882b202895b256f398a9db5ba9e798044b290d874007f9f43bb89c`
+still had `16384` — `idf.py reconfigure` did not regenerate it). Promoted
+to final `1.3.1` (version strings only, no `-rcN` suffix) after the cleaned
+rc10 verification. Final `1.3.1` build verification (display only,
+`cd display && idf.py build`, no flash/OTA/commit yet): SHA256
+`aadc766f89f5bef0302febf487351a71d93d7ef2c86247e36bf4d32f3e65fcd9`,
+size `0x19e970`, 1,698,160 bytes, 46% free (0x161690 of 0x300000
+partition). `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096` verified in
+`display/sdkconfig` and `display/build/config/sdkconfig.h`. Next step:
+commit, then flash via `ttyACM0` to `.230` only, then verify 5-min ping
+stability, `GET /version` + `GET /syslog_status`, MQTT `metrics received`,
+no ENOSPC storm, no panic, `free_internal` stable.
+
+## 1.3.1-rc9 — free_internal collapse / `wifi:m f null` / 49 s MQTT disconnect cycle (display only, RC increment, build only)
+
+Post-rc8 verification on `.230` (3× `ttyACM0` flash, build SHA256
+`2bbd85083cbdf40291fe214fb53b2f9f85333971c09884593454b8a973352331`,
+size `0x19fee0`, 1,703,648 bytes, 46% free, dirty 27 files, boots 678/681/682)
+FAILED reproducibly: `Deferred mark valid: health_ok=1` exactly once at
+~17,085 ms all 3, `STA IP 192.168.8.230`, `locked=1`, `build_sta_config`,
+`STA locked connect` (bssid `98:03:8e:49:3b:82`, ch 10), `httpd_start
+attempt 1/3 OK`, `register /version OK`, `OTA HTTP server started on port 80`,
+`version_handler`/`syslog_status_handler` entry/exit, `MQTT connected` once
+at ~17–18 s, `metrics received`, `metrics_fresh 0 → 1`, `sendto success`
+initially. Then ping/HTTP dead almost immediately — 1/3 replies at ~1 s
+(boot 682, `health_ok:false` pre-mark), then 0 received / 100% loss for
+all subsequent 15 s checks (20/20). `GET /version` / `GET /syslog_status`
+empty after ~16 s. Serial stayed alive — watchdog `feed_count` reached 300
+(flash 2) / 90+ (flash 3), no panic/IWDT, but network collapsed. MQTT
+disconnected every ~49 s (6 disconnects in 300 s), `auto_reconnect_pending=1`,
+`next_retry_ms` ~30 s later. `metrics_fresh` went `1 → 0` at 60 s stale
+(age=60014 ms), then permanently 0. `wifi:m f null`: 60 occurrences (flash 2),
+31 (flash 3), clustered 44–48 s and 87–91 s. ENOSPC: 10 in each 300 s
+capture, `free_internal` collapses 3,535 → 83–139, `largest_free_internal`
+112–48, `syslog sendto 10.0.0.2:5514 failed: 12`.
+
+Root cause: internal-heap fragmentation, not exhaustion. Free internal at
+boot is already ~3.5 k after LVGL pool (64 KiB BSS), task stacks
+(`ota_finalize` 16 KiB internal, `health_check` 4 KiB internal, watchdog
+2 KiB, `tcpip` 4 KiB, MQTT worker 6,144 B internal, `device_ping` ping
+4 KiB), static BSS (`s_payload` 6144, `payload_buf` 6144, `ota_handler` buf
+8192) and `SPIRAM_MALLOC_ALWAYSINTERNAL=16384` (plain `malloc()` prefers
+internal DRAM up to 16 KiB). rc8's `config.buffer.size=8192` in
+`mqtt_mon.c` is allocated by upstream `esp_mqtt_set_config()` via `malloc()`
+and held for the lifetime of the client, exceeding the post-health-check
+free block and leaving no contiguous internal block for Wi-Fi TX
+allocations. The upstream default is 1024 (`MQTT_BUFFER_SIZE_BYTE`).
+Power-save `WIFI_PS_MIN_MODEM` (set after `esp_wifi_start()` in rc8)
+still triggered the null-data allocation failure in the power-save state
+machine (upstream IDFGH-14817 / IDFGH-11615) when `largest_free_internal`
+fell below ~112, buffering TX packets while in DTIM sleep and starving
+ping/HTTP/MQTT. Keepalive ping at 15 s (half of 30 s) then aborts after
+30 s without PINGRESP, producing the ~49 s disconnect cycle. ENOSPC
+(errno 12) is a symptom of TX-queue saturation, not a syslog leak:
+syslog queue/work buffers are PSRAM (32×256 B, work buffers PSRAM), and
+syslog already paces sends to 500 ms and keeps the socket on ENOSPC.
+HTTP handlers are lock-free (entry/exit logged in rc8), so HTTP hang is
+downstream of Wi-Fi TX-queue starvation, not a handler lock.
+
+Fixes (rc9, display only):
+- MQTT: `buffer.size` 8192 → 1024 (upstream default), `buffer.out_size`
+  1024 → 512. Metrics inbound handled via PUBLISH header-only split in
+  upstream `mqtt_message_receive()`; outbound publish <80 bytes. Frees
+  ~7 k internal heap, making `largest_free_internal >= 6144` reliable
+  for the worker stack.
+- Wi-Fi: `WIFI_PS_MIN_MODEM` → `WIFI_PS_NONE` after `esp_wifi_start()`
+  (pre-start setting is reset by the driver). Mains-powered display: PS
+  saving is irrelevant; NONE removes the null-data allocation path.
+- Confirmed intact: MQTT defer `largest_free_internal() >= 6144`,
+  30 s network/reconnect timeouts, keepalive 30 s, retransmit 5000 ms,
+  30 s disconnect backoff + `s_auto_reconnect_pending`, syslog 500 ms
+  pacing / ENOSPC keep-socket / 30 s backoff, `CONFIG_LWIP_MAX_SOCKETS=20`,
+  `tcpip` stack 4096, watchdog heartbeat (pri 11, 1 s feed, 15 s IWDT,
+  2 KiB internal), `ota_finalize` 16 KiB internal, `health_check` 4 KiB
+  internal, `device_ping` 16 KiB PSRAM, LVGL adapter 16 KiB PSRAM.
+
+Expected behaviour: `wifi:m f null` suppressed, ping stable over ~5 min,
+`GET /version` / `GET /syslog_status` prompt, MQTT `metrics received`
+without ~49 s disconnects, no ENOSPC storm, `free_internal` /
+`largest_free_internal` stable in `watchdog_heartbeat diag`. `GET /version`
+returns `ui: "1.3.1-rc9"`.
+
+## 1.3.1-rc8 — Long-uptime degradation, watchdog/memory audit (display only, RC increment)
+
+Post-rc7 verification on `.230` (2× `ttyACM0` flash, build SHA256
+`3c30d27570277b8c3aa5996c74db35a6f6c2664d4753bdff8b0854e150fa9ede`,
+size `0x19dfe0`, 1,695,712 bytes, 46% free, dirty 26 files) PARTIAL PASS:
+fresh boot healthy (no panic at ~16.5 s, `Deferred mark valid: health_ok=1`
+once, `STA IP 192.168.8.230`, `locked=1`, `MQTT connected`, `metrics_fresh=1`).
+Long-uptime failure reproduced: after ~90–180 s ping 100% loss, HTTP timeout
+then refused, MQTT `ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT (32774)` every ~25 s,
+`metrics_fresh` stale after ~60 s, `wifi:m f null`, ENOSPC every ~30 s.
+
+Watchdog: no defect found. `watchdog_init()` (15 s, idle cores 0/1,
+`trigger_panic=true`, heartbeat priority 11, stack 2048 internal, only
+heartbeat feeds `esp_task_wdt_reset()` every 1 s). No panic/IWDT in the long
+capture, so the heartbeat/idle cores were alive. rc8 removes the syslog
+call from the heartbeat diagnostic path and adds a serial-only 30 s heap
+diagnostic (`watchdog_heartbeat heap diag: free_internal=...`).
+
+Memory: fragmentation, not exhaustion. Internal stacks: health_check 4 KiB,
+`ota_finalize` 16 KiB, watchdog 2 KiB, `tcpip` 4 KiB, MQTT worker 6,144 B
+(guarded by `largest_free_internal() >= 6144`), `device_ping` ping 4 KiB.
+PSRAM: LVGL adapter 16 KiB, `net_task` 16 KiB, `device_ping` 16 KiB, `syslog`
+6,144 B, `httpd` 32,768 B. `CONFIG_LWIP_MAX_SOCKETS=20`, `tcpip` stack 4096.
+`wifi:m f null` = null-data allocation failure (upstream IDFGH-14817 /
+IDFGH-11615) when internal heap fragments under TX-queue pressure.
+ENOSPC = lwIP TX queue full (sendto errno 12).
+
+Fixes (rc8, display only):
+- Wi-Fi: PS_NONE pre-start -> `WIFI_PS_MIN_MODEM` after `esp_wifi_start()`
+  (upstream workaround); heap diagnostics on `STA disconnected`.
+- MQTT: network timeout 15 s -> 30 s, reconnect timeout 10 s -> 30 s,
+  keepalive 120 s -> 30 s (ping every 15 s), retransmit 1000 -> 5000 ms,
+  disconnect backoff 5 s -> 30 s + `s_auto_reconnect_pending` (poll no longer
+  destroys auto-reconnecting client).
+- Syslog: successful sends paced to one per 500 ms; ENOSPC keeps the socket
+  instead of closing/recreating it; heap diagnostics on ENOSPC.
+
+Expected behaviour: ping stable over ~5 min, HTTP prompt, MQTT
+`metrics received` without 25 s disconnects, no ENOSPC storm,
+`GET /version` returns `ui: "1.3.1-rc8"`.
+
+## 1.3.1-rc7 — Deterministic health-check panic on rc6 (display only, RC increment)
+
+Post-rc6 verification on `.230` (build SHA256
+`11192e939c2c345ac77dd4a5b00470a51afc1a46ccf9c6664ba0ce22613bdbe4`, size
+`0x19dff0`, 46% free, dirty) FAILED deterministically: 5 consecutive identical
+panics, each at ~16.5 s after boot, `boot_count` climbing 601→626 during ~3
+min, ping flapping 33–66% loss / RTT spikes 217–388 ms / 0% / 100% loss.
+`GET /version` showed `ui: 1.3.1-rc6`, `partition: ota_0`, `health_ok: false`.
+`No `Deferred mark valid` log ever appeared; `syslog sent` stuck at 3,
+`dropped_not_started: 14`. Positive rc6 fixes were present: `STA restored
+BSSID lock: bssid=98:03:8e:49:3b:82 channel=10 (from NVS)`, `STA connected
+... rssi=-27`, `STA IP 192.168.8.230`, `httpd_start: free_heap=4179231
+free_internal=3455 largest_free_internal=7680`, `OTA HTTP server started`.
+
+Root cause (rc7 fix, display only):
+- `display/main/boot_diag.c:boot_diag_start_health_check()` in rc6 moved the
+  one-shot health_check task from its internal-DRAM 4 KiB stack to
+  `xTaskCreateWithCaps(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)` to free a
+  contiguous internal block for the MQTT worker. At 15 s the task calls
+  `boot_diag_mark_valid(true, ...)` → `esp_ota_mark_app_valid_cancel_rollback()`
+  (and, on failure, `esp_ota_mark_app_invalid_rollback_and_reboot()`), which
+  rewrite the OTA data partition via `esp_partition_erase_range` /
+  `esp_partition_write` → `esp_mmu_map()` → `esp_cache_freeze_caches_disable_interrupts()`.
+  That function asserts `s_task_stack_is_sane_when_cache_frozen()` — the
+  current task's SP must be in internal DRAM (`esp_ptr_in_dram(sp)`,
+  `esp_cache_utils.c:96`). The panic capture showed exactly this:
+  `assert failed: esp_cache_freeze_caches_disable_interrupts
+  esp_cache_utils.c:96 (s_task_stack_is_sane_when_cache_frozen())`,
+  `core= 0 addr=0x40383560 exception= 4`, `sp=0x3c18e900` — a PSRAM stack
+  (0x3c...), not a DRAM stack. The crash therefore occurred inside
+  `boot_diag_mark_valid()`, before `Deferred mark valid` and before
+  `vTaskDelete(NULL)` (which only runs after a successful mark).
+- This is the same rule already enforced by `display/main/ota_finalize.c`
+  (16 KiB internal-DRAM stack) and `display/main/ota_http.c` (PSRAM httpd
+  delegates `esp_ota_begin`/`esp_ota_end`/`esp_ota_set_boot_partition` to
+  the finalizer task): cache-freeze / `esp_ota_*` flash operations must
+  never run on a PSRAM stack.
+- Fix: revert health_check to `xTaskCreate` (internal-DRAM 4 KiB stack,
+  priority 8) — the rc5 configuration. The MQTT defer in `mqtt_mon_poll()`
+  (`largest_free_internal() >= 6144`) still protects the MQTT worker start
+  from depending on health_check's stack, so the 15 s internal allocation
+  no longer starves MQTT: MQTT starts when the heap check passes, not when
+  health_check is deleted.
+- Confirmed intact (no rc7 regression): rc6 BSSID-lock persist / `s_connecting`
+  guard / `settings_clear_wifi_lock()`, MQTT defer + priority 4 + 15 s
+  network timeout, syslog ENOSPC 12||28 / socket close / 30 s backoff,
+  `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`.
+
+Expected behaviour: no panic at ~16.5 s, `Deferred mark valid` logged once
+after 15 s, `health_ok: true` on `GET /version`, `GET /syslog_status` shows
+syslog `sent` increasing, ping stable over ~5 min, MQTT `metrics received`.
+`GET /version` returns `ui: "1.3.1-rc7"`.
+
+## 1.3.1-rc6 — Wi-Fi/HTTP/MQTT intermittent failure (display only, RC increment)
+
+Post-rc5 verification on `.230` (2× `ttyACM0` flash, build SHA256
+`65ca3ba5b602934371f1384b54590abc6b1367b47a4e43fd23155785c03c7b60`, size
+`0x19dca0`, 46% free, dirty 23 files) FAILED: ping 100% loss on every 5-min
+sample (one isolated 3/3 at 18:22:05 RTT 2.9/55.9/240 ms, then immediate
+100% loss + `Destination Host Unreachable`), HTTP intermittent (multiple
+`GET /version` / `GET /syslog_status` timed out at 8-15 s despite TCP
+connection established, then later succeeded), MQTT disconnecting every
+~10-20 s (`esp_tls_last_esp_err=32774`, `esp_mqtt_client_start failed`),
+`metrics_fresh=0` / `ss=-1%`, and `syslog sendto ENOSPC` recurring ~30 s
+with `enospc=0`. No `reason=4` / disconnect events in serial, RSSI -27 dBm.
+
+Root causes (rc6 fixes, display only):
+- `wifi_app.c` / `settings.c`: rc5 lock was never persisted — `log_connected_ap_info()`
+  updated only RAM + the settings struct without `settings_save()`, so every
+  boot restored `locked=0` (both rc5 boots: `STA direct connect attempt 1 ...
+  locked=0`, lock only re-created after `GOT_IP`). Fix: `settings_save()`
+  after lock update; `settings_clear_wifi_lock()` bypasses the preserve-stored
+  fallback and commits `wifi_bssid=""` / `wifi_channel=0`. Added `s_connecting`
+  guard to prevent duplicate `do_connect()` calls (STA_START + direct connect,
+  delayed timer while associating) causing `ESP_ERR_WIFI_STATE` set_config
+  failures; cleared on `STA_CONNECTED` / `STA_DISCONNECTED` / `GOT_IP`.
+- `mqtt_mon.c`: upstream MQTT worker needs a contiguous 6144-byte internal
+  block. rc5 logs showed `largest_free_internal=2816` (1024/704/576/272) while
+  `free_internal` was ~3,200, so `esp_mqtt_client_start()` failed ESP_FAIL and
+  backed off 5/10 s, succeeding only after a transient allocation freed
+  (health_check deletion). Fix: defer `mqtt_mon_poll()` until
+  `largest_free_internal() >= 6144` (log once, retry next 500 ms poll),
+  move `health_check` task to PSRAM, set worker priority 4 and network
+  timeout 15 s (default 10 s).
+- `syslog_client.c`: ENOSPC detection compared `saved_errno` to the lwip
+  `ENOSPC` macro (28) while `sendto()` reports errno 12 — so `enospc=0` on
+  every failure and the 30 s fast path never fired. Fix: check 12 and 28,
+  close the socket on ENOSPC to get a fresh lwip TX queue.
+- `sdkconfig.defaults`: raise `CONFIG_LWIP_MAX_SOCKETS` 16→20 and TCP/IP
+  task stack 3072→4096 for socket headroom under concurrent MQTT + httpd +
+  syslog + device_ping + SNTP.
+- `ota_http.c`: no handler change (handlers already lock-free / cache-only);
+  httpd priority 8 / max_open_sockets 10 / 120 s timeouts retained.
+
+Expected behaviour: next boot should restore `STA lock` from NVS
+(`locked=1` on first connect), ping stable over ~5 min, `GET /version` /
+`GET /syslog_status` answer promptly, MQTT connects and stays up
+(`metrics received`), syslog `ENOSPC` stops escalating to 30 s backoff.
+`GET /version` returns `ui: "1.3.1-rc6"`.
+
+## 1.3.1-rc5 — Wi-Fi/HTTP stability (display only, RC increment)
+
+Post-rc4 verification on `.230` was again intermittent: `GET /version` /
+`GET /syslog_status` timed out (curl 28) alternating with connection
+refused (curl 7), ping 10× failed then 1/3 with 66.7% loss (RTT 93.6 ms),
+ARP `REACHABLE / DELAY / INCOMPLETE` — association flapping. Serial
+(90–120 s) showed `refresh_home` running continuously, no panic/IWDT,
+`httpd` started, `wifi:m f null` bursts, MQTT `esp_tls ... select()
+timeout` / `Error create mqtt task` retries, and `syslog: sendto
+10.0.0.2:5514 failed: 12 (Not enough space)` (backoff only, no storm).
+
+Root causes (rc5 fixes):
+- `wifi_app.c`: `reason=4` is `DISASSOC_DUE_TO_INACTIVITY` (marginal RSSI
+  -69..-78 dBm), not auth failure. Two APs share SSID `NukeSolutions`
+  on ch5 `98:03:8e:49:3b:66` (rssi ~-78) and ch10 `9a:25:4a:ec:e0:90`
+  (rssi ~-69); fast-scan picks the strongest at association then drops
+  and roams, flapping the MAC/ARP and starving HTTP. Fix: lock the
+  last good BSSID (best RSSI seen on `GOT_IP`, persisted in NVS
+  `wifi_bssid` / `wifi_channel`), restore it on boot, use
+  `WIFI_ALL_CHANNEL_SCAN` + `failure_retry_cnt=3` + sort by signal +
+  `threshold.rssi=-85` (password present) on every connect, and set
+  `esp_wifi_set_max_tx_power(80)` (20 dBm) after `esp_wifi_start()`.
+  Lock is cleared after 3× `NO_AP_FOUND`/`RSSI threshold` (201/212)
+  or on `AUTH_FAIL`/`HANDSHAKE_TIMEOUT` (202/204), and on explicit
+  `wifi_app_connect()`. Reason 4 keeps the lock.
+- `ota_http.c`: `ota_http_start_if_needed()` (called from `GOT_IP`)
+  restarts the HTTP server only if no listener is running and no OTA
+  upload is in flight, recovering a lost listener without a reboot.
+- `settings.c` / `ui_setup.c`: `settings_save()` now preserves the
+  stored BSSID/channel when the snapshot is empty for the same SSID,
+  and `join_wifi()` clears the lock only on a different SSID.
+
+Expected behaviour: reconnects stay on the locked AP, `STA lock
+updated:` lines show the chosen BSSID/channel/rssi, ping stays
+stable over ~5 min, and `GET /version` / `GET /syslog_status` answer
+promptly after reconnect. `GET /version` returns `ui: "1.3.1-rc5"`.
+
+## 1.3.1-rc4 — Wi-Fi reconnect deadlock / SSID+password save fix (display only, RC increment)
+
+Post-rc3 verification on `.230` was clean for HTTP (`OTA HTTP server started
+on port 80`, `max_open_sockets=10`, boot 591→592, `health_ok`, no panic) but
+Wi-Fi deadlocked: `STA disconnected: reason=4 rssi=-74 ssid=NukeSolutions`,
+then `STA reconnect throttled (last 1081 ms ago, attempts=1)` with no further
+`STA_START` / `STA_DISCONNECTED` events. `wifi_connected` stayed 0, MQTT and
+syslog gated on Wi-Fi, ping failed 3/3 and HTTP was refused. Reselecting
+the network in Wi-Fi settings then connected.
+
+Fix (rc4):
+- `wifi_app.c`: the first disconnect since the last successful connection
+  (`STA_CONNECTED` / `GOT_IP`) is exempt from the 2 s reconnect throttle;
+  throttled disconnects arm a 2 s delayed-retry `esp_timer` instead of
+  deadlocking. `wifi_app_start()` calls `esp_wifi_connect()` directly after
+  `esp_wifi_start()`, not only on `STA_START`, and reconnect logs include
+  reason/RSSI/SSID/BSSID and throttle state. STA-only behaviour is
+  preserved (no AP fallback).
+- `settings.c` / `ui_setup.c`: `settings_save()` preserves a stored SSID /
+  password when the snapshot is empty, and logs the commit result;
+  `join_wifi()` preserves the stored password for the same SSID when the UI
+  did not supply one, with explicit NUL termination. The Wi-Fi setup page
+  restores both the stored SSID and password.
+- `ota_http.c` / `boot_diag.c`: the rc3 httpd fix was verified intact
+  (`max_open_sockets=10`, `CONFIG_LWIP_MAX_SOCKETS=16`, retry +
+  `register_all_handlers()`, cache-only panic).
+
+Expected behaviour: a disconnect within 2 s of connect retries immediately
+(first disconnect), subsequent disconnects retry after 2 s, and the serial
+log shows `STA reconnect attempt` with reason/RSSI. `GET /version` returns
+`ui: "1.3.1-rc4"`. Ping stability alone does not prove Wi-Fi is connected.
+
+## 1.3.1-rc1 — intermittent HTTP / Wi-Fi / syslog fix (display only)
+
+Root causes found on `.230` (ping worked, `GET /version` / `GET /syslog_status`
+timed out, occasionally 200 then offline for minutes):
+- `GET /version` / `GET /syslog_status` opened NVS on every request via
+  `boot_diag_get_last_panic()` / `panic_load_record()` — competing with
+  `settings_save()` and delaying httpd handlers on a weak link.
+- A stale legacy NVS panic record (`last_panic_task=health_check`,
+  `pc=1077425500` (0x4038355c), `count=0`, `uptime=0`) was reported as a
+  panic (`valid = count>0 || reason`), even though no real panic had been
+  persisted. `boot_diag_panic_ram_persist()` never cleared `last_panic_task`,
+  `last_panic_uptime`, `last_panic_heap`, `last_panic_largest`, or the
+  ota/wifi/mqtt/paused flags, so the stale fields survived every boot.
+- `ota_http_start()` returned on a single `httpd_start()` failure, leaving
+  HTTP unreachable until the next reboot.
+- STA `WIFI_EVENT_STA_DISCONNECTED` called `esp_wifi_connect()` immediately
+  with no throttle, so weak-RSSI disconnect storms kept the IP flapping.
+- `syslog_client_log_v()` held the queue `portENTER_CRITICAL` lock (interrupts
+  disabled) for the whole vsnprintf/scrub/escape formatting phase, and
+  `settings_take_lock()` used `portMAX_DELAY` in `POST /syslog_config`.
+
+Fixes (display only, plus version parity in `main/config.h` / `main/web_ui.c`):
+- `boot_diag.c`: cache the last-panic snapshot once at `boot_diag_init()`;
+  `boot_diag_get_last_panic()` serves the cache. A record with `count==0`
+  is treated as stale/invalid and cleared on boot; `boot_diag_panic_ram_persist()`
+  erases legacy task/uptime/heap/ota/wifi/mqtt fields on a real panic.
+  Health marking remains time-based (15 s) — `health_ok:true` does not prove
+  HTTP is running.
+- `ota_http.c`: retry `httpd_start()` up to 3 times with a 1 s delay.
+- `wifi_app.c`: throttle reconnects to one attempt per 2 s (STA-only, no AP
+  fallback, no SNTP change); log throttled attempts and reconnect attempts.
+- `syslog_client.c`: format under a work mutex (interrupts enabled) and take
+  the queue lock only for the insertion copy. `syslog_task` keeps its
+  5 s → 10 s → 30 s backoff on send/resolve failure and gates on
+  `wifi_app_connected()` / `mqtt_mon_is_paused()`.
+- `settings.c`: `settings_take_lock()` waits at most 2 s (logs on timeout).
+  `model_lock()` and `ota_finalize` remain as audited (model lock is held
+  only briefly; finalizer uses a 30 s timeout, not `portMAX_DELAY` in the
+  caller path).
+- LVGL adapter priority is the default 6, below httpd at 8 and above
+  `net_task` at 5 — LVGL refresh does not starve httpd. `watchdog_heartbeat`
+  remains priority 11, `health_check` priority 8 (single 15 s mark, no lock).
+
+Expected behaviour after deployment: `GET /version` / `GET /syslog_status`
+return promptly when Wi-Fi is connected, `last_panic_*` shows only real
+persisted panics (count > 0), and Wi-Fi reconnects are throttled instead of
+storming. Deploy via OTA to `.230` only after user approval, then verify
+`GET /version`, `GET /syslog_status`, and ping stability.
 
 ## Syslog
 
@@ -224,7 +704,9 @@ values and the default password `test1234`). `GET /syslog_status`
   the PSRAM-backed httpd task, because with rollback enabled
   `esp_ota_begin()` -> `esp_mmu_map()` -> `esp_cache_freeze_caches_disable_interrupts()`
   asserts a DRAM stack pointer (as does `esp_image_verify()` for
-  `esp_ota_end()`). `mqtt_mon_pause_polling()` clears
+  `esp_ota_end()`). The health_check task's `esp_ota_mark_app_valid_cancel_rollback()`
+  (rc7: internal-DRAM 4 KiB stack, not PSRAM) obeys the same rule — see
+  `## 1.3.1-rc7`. `mqtt_mon_pause_polling()` clears
   `s_started`/`s_connected` and destroys the client, so no MQTT activity
   occurs during begin/finalize. `esp_ota_write()` still runs in the
   httpd task.
@@ -291,6 +773,14 @@ values and the default password `test1234`). `GET /syslog_status`
   (`largest_free_internal`) / `esp_get_free_heap_size()` before
   `esp_mqtt_client_init()`/`esp_mqtt_client_start()` and on failure,
   backs off 5 s -> 10 s -> 30 s instead of retrying every 500 ms.
+  1.3.1-rc6: `mqtt_mon_poll()` defers `start_client()` until
+  `largest_free_internal() >= 6144` (log once, retry next 500 ms poll)
+  instead of burning 5/10 s start backoff when the internal heap is
+  fragmented; the MQTT worker runs at priority 4 with a 15 s network
+  timeout. 1.3.1-rc7: the `health_check` task was moved back to an
+  internal-DRAM 4 KiB stack (reverting the rc6 PSRAM move, which caused
+  a deterministic panic in `esp_ota_mark_app_valid_cancel_rollback()` —
+  see `## 1.3.1-rc7` above). See `## 1.3.1-rc6` above.
   v1.2.10: `MQTT_EVENT_DISCONNECTED` reuses the same backoff mechanism
   with a fixed 5 s disconnect backoff (no start-failure increment), so
   `mqtt_mon_poll()` does not retry immediately while Wi-Fi is still

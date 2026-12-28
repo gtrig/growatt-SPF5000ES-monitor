@@ -21,13 +21,13 @@ first, then keep this summary in sync.
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.3.0` (`main/config.h`).
+- Inverter firmware: `ESPGROWATT_VERSION` `1.3.1` (`main/config.h`).
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display).
   See [ota.md](ota.md). Syslog queue: 32 × 256 B (`SYSLOG_QUEUE_LEN 256`),
   heap-allocated work buffers, no `record[2048]` on the main-task stack.
-- Display firmware: `DISPLAY_VERSION` `1.3.0`
+- Display firmware: `DISPLAY_VERSION` `1.3.1`
   (`display/main/ui_common.h`), first install from `display/` to
   `ttyACM0`, subsequent updates via OTA (`POST /ota`, `GET /version`).
   The home header shows one circular dot per enabled device (coloured by

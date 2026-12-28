@@ -23,7 +23,10 @@ static const char *TAG = "model";
 static uint32_t s_last_metrics_syslog_ms = 0;
 #define METRICS_SYSLOG_THROTTLE_MS 10000u
 
-static device_live_t s_dev[DISPLAY_MAX_DEVICES];
+/* 1.3.1-rc10: s_dev moved from .bss (internal) to PSRAM heap allocation
+ * in model_init() — 4 × device_live_t (~600 B each) frees ~2.4 KiB
+ * internal heap used by LVGL/net_task readers. */
+static device_live_t *s_dev = NULL;
 static SemaphoreHandle_t s_lock;
 
 static const char *STATUS_TEXT[] = {
@@ -192,6 +195,11 @@ static model_msg_t *s_queue = NULL;
 static SemaphoreHandle_t s_queue_lock;
 static int s_queue_head;
 static int s_queue_count;
+/* 1.3.1-rc10: PSRAM scratch buffers for model_apply_topic() and
+ * model_process_queue() (see model_init()). */
+static char *s_topic_buf = NULL;
+static char *s_payload_buf = NULL;
+static model_msg_t *s_msg = NULL;
 
 /* Initialises the model mutexes, the PSRAM message queue, and resets all devices.
  * If a mutex creation fails, bail crash-safely: model_lock()/model_unlock()
@@ -205,7 +213,7 @@ void model_init(void)
     if (!s_lock || !s_queue_lock) {
         ESP_LOGE(TAG, "model_init: semaphore creation failed (s_lock=%p, s_queue_lock=%p)",
                   (void *)s_lock, (void *)s_queue_lock);
-        memset(s_dev, 0, sizeof(s_dev));
+        if (s_dev) memset(s_dev, 0, sizeof(device_live_t) * DISPLAY_MAX_DEVICES);
         for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
         return;
     }
@@ -216,14 +224,38 @@ void model_init(void)
                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_queue) {
         ESP_LOGE(TAG, "model_init: queue allocation failed");
-        memset(s_dev, 0, sizeof(s_dev));
+        if (s_dev) memset(s_dev, 0, sizeof(device_live_t) * DISPLAY_MAX_DEVICES);
         for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
         return;
     }
     memset(s_queue, 0, sizeof(model_msg_t) * MODEL_QUEUE_DEPTH);
     s_queue_head = 0;
     s_queue_count = 0;
-    memset(s_dev, 0, sizeof(s_dev));
+    /* 1.3.1-rc10: move s_dev (4 × device_live_t) and the model_apply_topic /
+     * model_process_queue scratch buffers from .bss (internal) to PSRAM.
+     * model_apply_topic() and model_process_queue() run on the PSRAM
+     * net_task, so PSRAM allocations are safe and free ~12 KiB internal. */
+    if (!s_dev) {
+        s_dev = heap_caps_malloc(sizeof(device_live_t) * DISPLAY_MAX_DEVICES,
+                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_dev) {
+            ESP_LOGE(TAG, "model_init: PSRAM s_dev allocation failed");
+            return;
+        }
+    }
+    if (!s_topic_buf) {
+        s_topic_buf = heap_caps_malloc(160, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_topic_buf) ESP_LOGE(TAG, "model_init: PSRAM topic_buf allocation failed");
+    }
+    if (!s_payload_buf) {
+        s_payload_buf = heap_caps_malloc(6144, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_payload_buf) ESP_LOGE(TAG, "model_init: PSRAM payload_buf allocation failed");
+    }
+    if (!s_msg) {
+        s_msg = heap_caps_malloc(sizeof(model_msg_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_msg) ESP_LOGE(TAG, "model_init: PSRAM model_msg allocation failed");
+    }
+    memset(s_dev, 0, sizeof(device_live_t) * DISPLAY_MAX_DEVICES);
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) model_reset_device(i);
 }
 
@@ -236,14 +268,14 @@ void model_unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 /* Returns the device_live_t pointer for index, or NULL if the index is invalid. */
 device_live_t *model_device(int index)
 {
-    if (index < 0 || index >= DISPLAY_MAX_DEVICES) return NULL;
+    if (!s_dev || index < 0 || index >= DISPLAY_MAX_DEVICES) return NULL;
     return &s_dev[index];
 }
 
 /* Clears one device to its default state (status -1, no data). */
 void model_reset_device(int index)
 {
-    if (index < 0 || index >= DISPLAY_MAX_DEVICES) return;
+    if (!s_dev || index < 0 || index >= DISPLAY_MAX_DEVICES) return;
     memset(&s_dev[index], 0, sizeof(s_dev[index]));
     s_dev[index].status_code = -1;
     s_dev[index].output_config = -1;
@@ -296,16 +328,17 @@ static bool model_dequeue(model_msg_t *out)
 /* Routes a dequeued message to its device: snapshot under lock, parse outside, publish via brief lock. */
 static void model_apply_topic(const char *topic, int topic_len, const char *payload, int payload_len)
 {
-    /* Build a NUL-terminated copy for the string helpers below. Static
-     * buffers (not stack): the worker task's 4 KB stack cannot hold both
-     * the queue entry and a 6 KB payload buffer at once. */
-    static char topic_buf[160];
-    static char payload_buf[6144];
-    if (topic_len >= (int)sizeof(topic_buf) || payload_len >= (int)sizeof(payload_buf)) return;
-    memcpy(topic_buf, topic, (size_t)topic_len);
-    topic_buf[topic_len] = '\0';
-    memcpy(payload_buf, payload, (size_t)payload_len);
-    payload_buf[payload_len] = '\0';
+    /* 1.3.1-rc10: PSRAM scratch buffers (allocated in model_init()) —
+     * not .bss (internal) and not stack. The worker task's 4 KB stack
+     * cannot hold both the queue entry and a 6 KB payload buffer at once. */
+    if (!s_topic_buf || !s_payload_buf || !s_dev) return;
+    if (topic_len >= 160 || payload_len >= 6144) return;
+    memcpy(s_topic_buf, topic, (size_t)topic_len);
+    s_topic_buf[topic_len] = '\0';
+    memcpy(s_payload_buf, payload, (size_t)payload_len);
+    s_payload_buf[payload_len] = '\0';
+    const char *topic_buf = s_topic_buf;
+    const char *payload_buf = s_payload_buf;
 
     display_settings_t *cfg = settings_get();
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
@@ -350,9 +383,10 @@ static void model_apply_topic(const char *topic, int topic_len, const char *payl
 /* Drains the message queue, applying each message in order. */
 void model_process_queue(void)
 {
-    static model_msg_t msg;
-    while (model_dequeue(&msg)) {
-        model_apply_topic(msg.topic, msg.topic_len, msg.payload, msg.payload_len);
+    /* 1.3.1-rc10: PSRAM scratch (allocated in model_init()), not .bss. */
+    if (!s_msg) return;
+    while (model_dequeue(s_msg)) {
+        model_apply_topic(s_msg->topic, s_msg->topic_len, s_msg->payload, s_msg->payload_len);
     }
 }
 
