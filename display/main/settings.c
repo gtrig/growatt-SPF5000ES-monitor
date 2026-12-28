@@ -15,6 +15,91 @@
 static display_settings_t s_cfg;
 static SemaphoreHandle_t s_cfg_mutex;
 
+/* Boot diagnostics: separate keys in lcdmon, never overwritten by
+ * settings_save(). Best-effort: failures are logged, boot continues. */
+static uint32_t read_u32_key(const char *key, uint32_t fallback)
+{
+    nvs_handle_t handle = 0;
+    if (nvs_open("lcdmon", NVS_READONLY, &handle) != ESP_OK) return fallback;
+    uint32_t v = fallback;
+    if (nvs_get_u32(handle, key, &v) != ESP_OK) v = fallback;
+    nvs_close(handle);
+    return v;
+}
+static void write_u32_key(const char *key, uint32_t value)
+{
+    nvs_handle_t handle = 0;
+    if (nvs_open("lcdmon", NVS_READWRITE, &handle) != ESP_OK) return;
+    nvs_set_u32(handle, key, value);
+    nvs_commit(handle);
+    nvs_close(handle);
+}
+void boot_diag_persist_boot_count(uint32_t boot_count) { write_u32_key("boot_count", boot_count); }
+uint32_t boot_diag_load_boot_count(void) { return read_u32_key("boot_count", 0); }
+void boot_diag_persist_rollback_count(uint32_t rollback_count) { write_u32_key("rollback_count", rollback_count); }
+uint32_t boot_diag_load_rollback_count(void) { return read_u32_key("rollback_count", 0); }
+void boot_diag_persist_last_running(const char *partition, bool mark_valid_done)
+{
+    if (!partition) return;
+    nvs_handle_t handle = 0;
+    if (nvs_open("lcdmon", NVS_READWRITE, &handle) != ESP_OK) return;
+    nvs_set_str(handle, "last_running", partition);
+    nvs_set_u8(handle, "last_mark_valid", mark_valid_done ? 1 : 0);
+    nvs_commit(handle);
+    nvs_close(handle);
+}
+void boot_diag_load_last_running(char *out, size_t out_size, bool *mark_valid_done)
+{
+    if (mark_valid_done) *mark_valid_done = false;
+    if (!out || out_size == 0) return;
+    nvs_handle_t handle = 0;
+    if (nvs_open("lcdmon", NVS_READONLY, &handle) != ESP_OK) { out[0] = '\0'; return; }
+    size_t len = 0;
+    nvs_get_str(handle, "last_running", NULL, &len);
+    if (len > 0 && nvs_get_str(handle, "last_running", out, &len) == ESP_OK) {
+        out[len > out_size - 1 ? out_size - 1 : len] = '\0';
+    } else {
+        out[0] = '\0';
+    }
+    uint8_t mv = 0;
+    if (nvs_get_u8(handle, "last_mark_valid", &mv) == ESP_OK && mark_valid_done) *mark_valid_done = (mv != 0);
+    nvs_close(handle);
+}
+void boot_diag_persist_health(bool health_ok, const char *reason, uint64_t last_mark_valid_ms)
+{
+    nvs_handle_t handle = 0;
+    if (nvs_open("lcdmon", NVS_READWRITE, &handle) != ESP_OK) return;
+    nvs_set_u8(handle, "health_ok", health_ok ? 1 : 0);
+    if (reason) nvs_set_str(handle, "health_reason", reason);
+    nvs_set_u64(handle, "last_mark_valid_ms", last_mark_valid_ms);
+    nvs_commit(handle);
+    nvs_close(handle);
+}
+void boot_diag_load_health(bool *health_ok, char *reason, size_t reason_size, uint64_t *last_mark_valid_ms)
+{
+    if (health_ok) *health_ok = false;
+    if (reason) reason[0] = '\0';
+    if (last_mark_valid_ms) *last_mark_valid_ms = 0;
+    nvs_handle_t handle = 0;
+    if (nvs_open("lcdmon", NVS_READONLY, &handle) != ESP_OK) return;
+    if (health_ok) {
+        uint8_t v = 0;
+        if (nvs_get_u8(handle, "health_ok", &v) == ESP_OK) *health_ok = (v != 0);
+    }
+    if (reason && reason_size > 0) {
+        size_t len = 0;
+        nvs_get_str(handle, "health_reason", NULL, &len);
+        if (len > 0 && nvs_get_str(handle, "health_reason", reason, &len) == ESP_OK) {
+            reason[len > reason_size - 1 ? reason_size - 1 : len] = '\0';
+        }
+    }
+    if (last_mark_valid_ms) {
+        uint64_t v = 0;
+        if (nvs_get_u64(handle, "last_mark_valid_ms", &v) == ESP_OK) *last_mark_valid_ms = v;
+    }
+    nvs_close(handle);
+}
+
 /* Validates an IPv4 dotted-quad string: four decimal octets, each 0-255,
  * digits only, no leading zeros except the octet 0 itself. Empty is valid. */
 bool settings_valid_ip(const char *ip)

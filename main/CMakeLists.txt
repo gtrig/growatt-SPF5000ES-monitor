@@ -13,6 +13,8 @@ idf_component_register(
         "error_log.c"
         "syslog_client.c"
         "ota_finalize.c"
+        "boot_diag.c"
+        "panic_capture.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES
@@ -33,3 +35,6 @@ idf_component_register(
         mqtt
         mbedtls
 )
+# Panic capture (1.3.0-rc2): __wrap_esp_panic_handler in panic_capture.c
+# runs before the original esp_panic_handler and records the panic in NVS.
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

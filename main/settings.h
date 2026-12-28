@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Persistent settings (NVS namespace "settings").
@@ -35,6 +36,17 @@ typedef struct {
     char syslog_tag[32];
     int syslog_level;
 } persisted_settings_t;
+
+/* Boot diagnostics / panic persistence (separate NVS keys, not overwritten
+ * by settings_save_*(). See boot_diag.h). */
+void boot_diag_persist_boot_count(uint32_t boot_count);
+uint32_t boot_diag_load_boot_count(void);
+void boot_diag_persist_rollback_count(uint32_t rollback_count);
+uint32_t boot_diag_load_rollback_count(void);
+void boot_diag_persist_last_running(const char *partition, bool mark_valid_done);
+void boot_diag_load_last_running(char *out, size_t out_size, bool *mark_valid_done);
+void boot_diag_persist_health(bool health_ok, const char *reason, uint64_t last_mark_valid_ms);
+void boot_diag_load_health(bool *health_ok, char *reason, size_t reason_size, uint64_t *last_mark_valid_ms);
 
 void settings_load(void);
 void settings_save_all(void);

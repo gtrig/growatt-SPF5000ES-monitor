@@ -16,6 +16,8 @@ idf_component_register(
         "ui_setup.c"
         "ota_http.c"
         "ota_finalize.c"
+        "boot_diag.c"
+        "panic_capture.c"
         "syslog_client.c"
         "device_ping.c"
     INCLUDE_DIRS "."
@@ -36,3 +38,4 @@ idf_component_register(
         esp_system
         lwip
 )
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

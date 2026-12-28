@@ -3,6 +3,7 @@
 #include "device_ping.h"
 #include "model.h"
 #include "mqtt_mon.h"
+#include "boot_diag.h"
 #include "ota_finalize.h"
 #include "ota_http.h"
 #include "settings.h"
@@ -17,6 +18,7 @@
 #include "esp_lv_adapter.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -27,7 +29,7 @@ static const char *TAG = "display";
 /* P0-5 (v1.1.13) Task watchdog.
  * Timeout: 15000 ms (15 s). Heartbeat source: the dedicated
  * watchdog_heartbeat_task (priority 11, above ota_finalize at 6,
- * net_task at 5, and the httpd task at 3), which adds itself with
+ * net_task at 5, and the httpd task at 8), which adds itself with
  * esp_task_wdt_add() and calls esp_task_wdt_reset() every 1000 ms.
  * The watchdog is fed ONLY from this task -- never from net_task,
  * the httpd task, LVGL, or other tasks that may block (MQTT / Wi-Fi /
@@ -39,6 +41,20 @@ static const char *TAG = "display";
 #define WATCHDOG_HEARTBEAT_MS 1000
 #define WATCHDOG_HEARTBEAT_STACK 2048
 #define WATCHDOG_HEARTBEAT_PRIORITY 11
+
+/* 1.3.0-rc2 parity: ISR sets a flag only (no locks, no ESP_LOG, no
+ * re-entering esp_task_wdt_print_triggered_tasks — unsafe in ISR context).
+ * Heartbeat consumes the flag best-effort; trigger_panic=true resets
+ * before consumption, so the persisted last-panic record is the diagnosable
+ * signal. */
+static volatile uint32_t s_wdt_trigger_count = 0;
+static volatile uint64_t s_wdt_trigger_ms = 0;
+
+void esp_task_wdt_isr_user_handler(void)
+{
+    s_wdt_trigger_count++;
+    s_wdt_trigger_ms = esp_timer_get_time() / 1000;
+}
 
 static void watchdog_heartbeat_task(void *arg)
 {
@@ -56,6 +72,13 @@ static void watchdog_heartbeat_task(void *arg)
     while (true) {
         /* Feed the watchdog for this task only. No I/O, no locks, no
          * blocking calls: this is the sole heartbeat source. */
+        if (s_wdt_trigger_count > 0) {
+            ESP_LOGW(TAG, "watchdog ISR deferred diagnostic: trigger_count=%u last_trigger_ms=%llu",
+                     s_wdt_trigger_count, (unsigned long long)s_wdt_trigger_ms);
+            syslog_client_warn("watchdog ISR deferred diagnostic: trigger_count=%u last_trigger_ms=%llu",
+                               s_wdt_trigger_count, (unsigned long long)s_wdt_trigger_ms);
+            s_wdt_trigger_count = 0;
+        }
         esp_task_wdt_reset();
         vTaskDelay(WATCHDOG_HEARTBEAT_MS / portTICK_PERIOD_MS);
     }
@@ -119,6 +142,9 @@ void app_main(void)
     settings_init();
     model_init();
     mqtt_mon_init();
+    /* 1.3.0-rc2: boot diagnostics (running partition, boot/rollback
+     * counts, last-panic record) before watchdog_init(). */
+    boot_diag_init();
     watchdog_init();
     /* Create the OTA finalizer task early, before LVGL / net_task exhaust
      * internal heap, so its 16 KiB internal stack is allocatable. It must
@@ -196,9 +222,9 @@ void app_main(void)
         ESP_LOGI(TAG, "net_task created");
         syslog_client_info("net_task created");
     }
-    /* Confirm this firmware boots only after startup finished, so a crash
-     * during init can still roll back to the previous OTA image. */
-    esp_ota_mark_app_valid_cancel_rollback();
+    /* 1.3.0-rc2: deferred health check (15 s after startup) marks valid
+     * only after startup completes; a panic before that rolls back. */
+    boot_diag_start_health_check();
     ESP_LOGI(TAG, "LCD monitor v%s ready", DISPLAY_VERSION);
     syslog_client_info("LCD monitor v%s ready", DISPLAY_VERSION);
 }
