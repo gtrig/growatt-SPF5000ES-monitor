@@ -49,8 +49,48 @@ void mqtt_client_mark_start_pending(void);
  * start via mqtt_client_service() instead of starting directly from
  * the Wi-Fi event handler. */
 void mqtt_client_notify_wifi_ready(void);
-void mqtt_client_publish_status(mqtt_client_t *client);
-void mqtt_client_publish_jk_bms(mqtt_client_t *client);
-void mqtt_client_publish_holding(mqtt_client_t *client);
+/* Publish helpers return ESP_OK on success, ESP_ERR_INVALID_STATE when
+ * disconnected / no live handle, ESP_FAIL when esp_mqtt_client_publish()
+ * itself fails. Publish counters are recorded in mqtt_client_get_stats(). */
+esp_err_t mqtt_client_publish_status(mqtt_client_t *client);
+esp_err_t mqtt_client_publish_jk_bms(mqtt_client_t *client);
+esp_err_t mqtt_client_publish_holding(mqtt_client_t *client);
 void mqtt_client_handle_command(const char *topic, const char *payload);
 void mqtt_client_service(void);
+/* OTA pause: release the client handle, clear pending/started/reconnect
+ * flags, set s_mqtt_ota_paused. Preserves g_state->mqtt_enabled and the
+ * client config (unlike mqtt_client_stop()). */
+void mqtt_client_pause_polling(void);
+/* Clear s_mqtt_ota_paused and re-mark start pending (if enabled). */
+void mqtt_client_resume_polling(void);
+bool mqtt_client_is_ota_paused(void);
+/* True when the MQTT client is enabled in g_state (for boot health check). */
+bool mqtt_client_health_enabled(void);
+/* Volatile flag for panic capture: set on CONNECT / DISCONNECTED, read
+ * lock-free from __wrap_esp_panic_handler(). */
+bool mqtt_panic_connected(void);
+
+/* Diagnostic counters for publish / reconnect activity, exposed via
+ * GET /mqtt_status. Counts are cumulative since boot. */
+typedef struct {
+    uint32_t publish_attempts;
+    uint32_t publish_success;
+    uint32_t publish_failed;
+    uint32_t publish_dropped_disconnected;
+    uint32_t reconnect_attempts;
+    uint32_t disconnects;
+    uint32_t errors;
+    uint64_t last_connect_ms;
+    uint64_t last_disconnect_ms;
+    uint64_t last_publish_ms;
+    uint64_t next_retry_ms;
+    bool started;
+    bool pending;
+    bool connected;
+    bool enabled;
+    bool ota_paused;
+    uint64_t last_ota_pause_ms;
+    uint64_t last_ota_resume_ms;
+    uint32_t publish_attempts_during_ota;
+} mqtt_stats_t;
+void mqtt_client_get_stats(mqtt_stats_t *out);

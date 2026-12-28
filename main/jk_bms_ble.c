@@ -25,6 +25,25 @@ static const char *TAG = "jk_bms_ble";
 static jk_bms_ble_t *s_ble = NULL;
 static uint8_t s_scan_state = 0;
 static volatile bool s_manual_scan = false;
+static volatile bool s_ota_paused = false;
+
+void jk_bms_ble_pause_ota(void)
+{
+    if (s_ota_paused) return;
+    s_ota_paused = true;
+    ESP_LOGI(TAG, "JK-BMS OTA paused: deferring BLE scan/handshake (connected=%d)", s_ble ? (int)s_ble->connected : -1);
+    syslog_client_info("JK-BMS OTA paused: deferring BLE scan/handshake");
+}
+
+void jk_bms_ble_resume_ota(void)
+{
+    if (!s_ota_paused) return;
+    s_ota_paused = false;
+    ESP_LOGI(TAG, "JK-BMS OTA resumed: BLE scan/handshake may proceed");
+    syslog_client_info("JK-BMS OTA resumed: BLE scan/handshake may proceed");
+}
+
+bool jk_bms_ble_is_ota_paused(void) { return s_ota_paused; }
 static uint8_t s_counter = 0;
 static jk_bms_scan_entry_t s_scan_devices[JK_BMS_MAX_SCAN_DEVICES];
 static uint8_t s_scan_count = 0;
@@ -932,7 +951,7 @@ void jk_bms_ble_task(void *arg)
             if (!have) break;
             jk_bms_ble_parse_frame(frame, 300);
         }
-        if (s_ble && s_ble->connected) {
+        if (s_ble && s_ble->connected && !s_ota_paused) {
             uint64_t now = app_now_ms();
             /* v1.1.9: if connected but GATT discovery / CCCD notify never
              * completed, the handshake can never be sent. Terminate after
@@ -966,9 +985,10 @@ void jk_bms_ble_task(void *arg)
                          s_handshake_tries, (unsigned long long)(now - s_handshake_ms));
                 jk_bms_terminate_once();
             }
-        } else if (!s_manual_scan && !s_connecting) {
+        } else if (!s_manual_scan && !s_connecting && !s_ota_paused) {
             /* Auto-scan only when a BMS MAC is configured. Scanning with no
-             * target keeps the shared 2.4 GHz radio off the SoftAP. */
+             * target keeps the shared 2.4 GHz radio off the SoftAP.
+             * Deferred while OTA is paused (1.3.0-rc3). */
             if (s_ble && s_ble->enabled && s_ble->mac[0] && !s_ble->connected) {
                 jk_bms_scan();
             }

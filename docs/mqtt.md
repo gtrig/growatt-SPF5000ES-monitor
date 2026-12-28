@@ -257,6 +257,51 @@ on, the client verifies the broker with the ESP certificate bundle.
 `GET /mqtt_status` returns `use_tls` so the settings checkbox can be
 restored. Auto-start on boot if persisted `mqtt_enabled` (see
 [architecture.md](architecture.md) and [persistence.md](persistence.md)).
+Diagnostics (v1.3.0-rc9): `mqtt_client_service()` logs deferred starts
+when polling is paused, clears stuck `s_mqtt_started` while disconnected,
+and logs reconnect attempts and `mqtt_client_start()` returns; publish
+helpers return `esp_err_t` (`ESP_OK` / `ESP_ERR_INVALID_STATE` / `ESP_FAIL`)
+and record `publish_attempts` / `publish_success` / `publish_failed` /
+`publish_dropped_disconnected` / `reconnect_attempts` / `disconnects` /
+`errors` / `last_connect_ms` / `last_disconnect_ms` / `last_publish_ms` /
+`next_retry_ms` / `started` / `pending`, exposed via `GET /mqtt_status`.
+Publish helpers hold `mqtt_lock` through `esp_mqtt_client_publish()`
+(1.3.0-rc9: releasing before publish allowed `mqtt_client_release()` /
+destroy to interleave and crash); `mqtt_client_start()` re-checks the
+already-connected guard under `mqtt_lock` before `release`/init
+(1.3.0-rc9: double-start race). Service skips the start call when Wi-Fi
+is not ready and keeps `start_pending` for the next poll. During OTA,
+`mqtt_client_pause_polling()` / `mqtt_client_resume_polling()` release
+the handle via `mqtt_client_release()`, clear pending/started/reconnect
+state, and set `s_mqtt_ota_paused`; `mqtt_client_service()`,
+`mqtt_client_start()` and publish helpers are no-ops/refused while
+paused (counted as `publish_attempts_during_ota`). `GET /mqtt_status`
+exposes `ota_paused`, `last_ota_pause_ms`, `last_ota_resume_ms`, and
+`publish_attempts_during_ota`. `mqtt_client_pause_polling()` preserves
+`g_state->mqtt_enabled` (unlike `mqtt_client_stop()`).
+Failure logs are throttled to 5 s and event handlers log `event_id` and
+`error_handle` details. `mqtt_client_wifi_ready()` logs readiness
+transitions only, not every poll.
+
+### Panic-flow audit (1.3.0-rc9)
+
+`mqtt_client_service()` previously held `mqtt_state_lock()` through its
+diag `ESP_LOGW` and a nested `mqtt_state_lock()` inside the outer lock, and
+called `mqtt_client_mark_start_pending()` while the lock was still held.
+The nested `portENTER_CRITICAL` + `ESP_LOG` aborted in
+`lock_acquire_generic` via `esp_log_va`/`_vfprintf_r` — the `1.3.0-rc6`
+panic loop (28 `IllegalInstruction` panics in ~90 s on `.231`). In rc8
+the lock is released before any `ESP_LOG`/`syslog_client_*` call and
+before `mark_start_pending()`; diag/paused logs snapshot state under a
+fresh lock and log after unlock. `mqtt_client_init()` and
+`mqtt_client_start()` likewise unlock before logging (snapshot
+topic/password and handle/port first); `mqtt_init_mutex()` uses the
+lock-free `ESP_EARLY_LOGE` inside `portENTER_CRITICAL`. Every other
+`mqtt_state_lock()` / `mqtt_lock()` / `mqtt_stats_lock()` caller was
+audited: no `ESP_LOG`/`syslog_client_*` runs while a lock is held, and
+`mqtt_client_mark_start_pending()` / `mqtt_client_notify_wifi_ready()`
+already unlock before logging. Remaining `portMAX_DELAY` takes are
+short-lived mutexes that never log or block UART I/O while held.
 
 ### Display (`display/main/mqtt_mon.c`) — separate client
 

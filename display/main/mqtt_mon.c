@@ -52,10 +52,75 @@ static uint64_t s_next_retry_ms;
 static int s_start_failures;
 static uint64_t s_wifi_connected_at_ms;
 static bool s_wifi_connected_seen;
+static uint32_t s_publish_attempts = 0;
+static uint32_t s_publish_success = 0;
+static uint32_t s_publish_failed = 0;
+static uint32_t s_publish_dropped_disconnected = 0;
+static uint32_t s_disconnects = 0;
+static uint32_t s_mqtt_errors = 0;
+static uint64_t s_last_connect_ms = 0;
+static uint64_t s_last_disconnect_ms = 0;
+static uint64_t s_last_publish_fail_log_ms = 0;
+#define MQTT_PUBLISH_FAIL_LOG_GAP_MS 5000u
 
 static uint64_t now_ms_u64(void)
 {
     return (uint64_t)(esp_timer_get_time() / 1000);
+}
+
+void mqtt_mon_get_stats(mqtt_mon_stats_t *out)
+{
+    if (!out) return;
+    out->publish_attempts = s_publish_attempts;
+    out->publish_success = s_publish_success;
+    out->publish_failed = s_publish_failed;
+    out->publish_dropped_disconnected = s_publish_dropped_disconnected;
+    out->disconnects = s_disconnects;
+    out->errors = s_mqtt_errors;
+    out->last_connect_ms = s_last_connect_ms;
+    out->last_disconnect_ms = s_last_disconnect_ms;
+}
+
+static void mqtt_mon_record_publish_success(void)
+{
+    s_publish_attempts++;
+    s_publish_success++;
+}
+
+static void mqtt_mon_record_publish_failed(const char *topic, int id)
+{
+    s_publish_attempts++;
+    s_publish_failed++;
+    uint64_t now = now_ms_u64();
+    if (now - s_last_publish_fail_log_ms >= MQTT_PUBLISH_FAIL_LOG_GAP_MS) {
+        s_last_publish_fail_log_ms = now;
+        ESP_LOGW(TAG, "MQTT publish failed topic=%s id=%d attempts=%lu success=%lu failed=%lu dropped=%lu",
+                 topic ? topic : "(null)", id, (unsigned long)s_publish_attempts,
+                 (unsigned long)s_publish_success, (unsigned long)s_publish_failed,
+                 (unsigned long)s_publish_dropped_disconnected);
+        syslog_client_warn("MQTT publish failed topic=%s id=%d attempts=%lu success=%lu failed=%lu dropped=%lu",
+                           topic ? topic : "(null)", id, (unsigned long)s_publish_attempts,
+                           (unsigned long)s_publish_success, (unsigned long)s_publish_failed,
+                           (unsigned long)s_publish_dropped_disconnected);
+    }
+}
+
+static void mqtt_mon_record_publish_dropped(const char *topic)
+{
+    s_publish_attempts++;
+    s_publish_dropped_disconnected++;
+    uint64_t now = now_ms_u64();
+    if (now - s_last_publish_fail_log_ms >= MQTT_PUBLISH_FAIL_LOG_GAP_MS) {
+        s_last_publish_fail_log_ms = now;
+        ESP_LOGW(TAG, "MQTT publish dropped (disconnected) topic=%s attempts=%lu success=%lu failed=%lu dropped=%lu",
+                 topic ? topic : "(null)", (unsigned long)s_publish_attempts,
+                 (unsigned long)s_publish_success, (unsigned long)s_publish_failed,
+                 (unsigned long)s_publish_dropped_disconnected);
+        syslog_client_warn("MQTT publish dropped (disconnected) topic=%s attempts=%lu success=%lu failed=%lu dropped=%lu",
+                           topic ? topic : "(null)", (unsigned long)s_publish_attempts,
+                           (unsigned long)s_publish_success, (unsigned long)s_publish_failed,
+                           (unsigned long)s_publish_dropped_disconnected);
+    }
 }
 
 /* Largest contiguous free internal-DRAM block, in bytes. The upstream
@@ -158,8 +223,10 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             break;
         case MQTT_EVENT_CONNECTED:
             s_connected = true;
+            s_last_connect_ms = now_ms_u64();
             s_error[0] = '\0';
-            ESP_LOGI(TAG, "MQTT connected (session_present=%d)", event->session_present);
+            ESP_LOGI(TAG, "MQTT connected event=%d (session_present=%d client_id=%s)",
+                     (int)id, event->session_present, s_client_id[0] ? s_client_id : "(none)");
             syslog_client_info("MQTT connected (session_present=%d)", (int)event->session_present);
             subscribe_all(event->client);
             break;
@@ -179,8 +246,11 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             s_connected = false;
             s_started = false;
             s_next_retry_ms = now_ms_u64() + MQTT_DISCONNECT_BACKOFF_MS;
-            ESP_LOGW(TAG, "MQTT disconnected (will retry start in %" PRIu64 " ms)",
-                     (uint64_t)MQTT_DISCONNECT_BACKOFF_MS);
+            s_disconnects++;
+            s_last_disconnect_ms = now_ms_u64();
+            ESP_LOGW(TAG, "MQTT disconnected event=%d disconnects=%lu last_disconnect_ms=%llu (will retry start in %" PRIu64 " ms)",
+                     (int)id, (unsigned long)s_disconnects, (unsigned long long)s_last_disconnect_ms,
+                      (uint64_t)MQTT_DISCONNECT_BACKOFF_MS);
             syslog_client_warn("MQTT disconnected (will retry start)");
             strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
             break;
@@ -201,8 +271,9 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
                                      event->error_handle->esp_tls_stack_err,
                                      event->error_handle->esp_transport_sock_errno);
             } else {
-                ESP_LOGE(TAG, "MQTT error: no error_handle (event_id=%d)", (int)id);
+                ESP_LOGE(TAG, "MQTT error: no error_handle (event_id=%d) errors=%lu", (int)id, (unsigned long)s_mqtt_errors);
             }
+            s_mqtt_errors++;
             strncpy(s_error, "MQTT connection error", sizeof(s_error) - 1);
             break;
         }
@@ -402,16 +473,27 @@ static bool mqtt_mon_publish_cmd(int device_index, const char *prefix, const cha
     display_settings_t *cfg = settings_get();
     if (device_index < 0 || device_index >= DISPLAY_MAX_DEVICES) return false;
     display_device_cfg_t *dev = &cfg->devices[device_index];
-    if (!s_client || !s_connected || !prefix || !prefix[0] || !dev->pin[0] || !leaf || !command) return false;
+    if (!s_client || !s_connected) {
+        char topic[72];
+        if (prefix && prefix[0] && leaf) snprintf(topic, sizeof(topic), "%s/command/%s", prefix, leaf);
+        else snprintf(topic, sizeof(topic), "(no-topic)");
+        mqtt_mon_record_publish_dropped(topic);
+        return false;
+    }
+    if (device_index < 0 || device_index >= DISPLAY_MAX_DEVICES || !prefix || !prefix[0] ||
+        !dev->pin[0] || !leaf || !command) {
+        return false;
+    }
     char topic[72];
     char payload[80];
     snprintf(topic, sizeof(topic), "%s/command/%s", prefix, leaf);
     snprintf(payload, sizeof(payload), "%s %s", dev->pin, command);
     int id = esp_mqtt_client_publish(s_client, topic, payload, 0, 1, 0);
     if (id < 0) {
-        ESP_LOGW(TAG, "MQTT publish failed for topic=%s (id=%d)", topic, id);
+        mqtt_mon_record_publish_failed(topic, id);
         return false;
     }
+    mqtt_mon_record_publish_success();
     model_lock();
     device_live_t *live = model_device(device_index);
     if (live) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Initialises MQTT monitor state. MQTT connection failures are logged
  * (MQTT_EVENT_ERROR / DISCONNECTED / esp_mqtt_client_init/start failures)
@@ -28,3 +29,16 @@ void mqtt_mon_resume_polling(void);
 /* Returns whether MQTT polling is paused (OTA), so syslog and other
  * non-MQTT workers can defer delivery while flash is being written. */
 bool mqtt_mon_is_paused(void);
+/* Diagnostic counters for publish / disconnect activity, cumulative
+ * since boot. Used for logging and diagnostics only. */
+typedef struct {
+    uint32_t publish_attempts;
+    uint32_t publish_success;
+    uint32_t publish_failed;
+    uint32_t publish_dropped_disconnected;
+    uint32_t disconnects;
+    uint32_t errors;
+    uint64_t last_connect_ms;
+    uint64_t last_disconnect_ms;
+} mqtt_mon_stats_t;
+void mqtt_mon_get_stats(mqtt_mon_stats_t *out);

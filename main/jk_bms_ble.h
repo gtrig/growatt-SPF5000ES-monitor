@@ -141,6 +141,12 @@ esp_err_t jk_bms_ble_write_register(uint8_t address, uint32_t value, uint8_t len
 void jk_bms_ble_parse_frame(const uint8_t *data, size_t len);
 uint8_t jk_bms_crc8(const uint8_t *data, size_t len);
 void jk_bms_ble_task(void *arg);
+/* 1.3.0-rc3: defer BLE scan / handshake while OTA is in progress.
+ * Frame parsing (s_ready queue) continues; connection state is preserved.
+ * No cache freeze / esp_ota interaction — BLE host task is independent. */
+void jk_bms_ble_pause_ota(void);
+void jk_bms_ble_resume_ota(void);
+bool jk_bms_ble_is_ota_paused(void);
 /* NimBLE host task: must call nimble_port_run() (registered via
  * nimble_port_freertos_init). Separate from jk_bms_ble_task which
  * scans / re-requests frames. */
