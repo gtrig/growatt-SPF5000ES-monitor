@@ -15,7 +15,7 @@ setup_state_t setup_state;
  * build_home() when the user returns home. */
 void clear_ptrs(void)
 {
-    g_ui.wifi_pill = g_ui.mqtt_pill = g_ui.clock = NULL;
+    g_ui.wifi_icon = g_ui.mqtt_icon = g_ui.clock = NULL;
 
     device_state.title = device_state.badge = device_state.body = NULL;
     device_state.badge_color = 0;
@@ -27,6 +27,8 @@ void clear_ptrs(void)
     device_state.bat_delta = device_state.bat_cell_sub = device_state.bat_mos = device_state.bat_age = NULL;
     device_state.bat_flags = device_state.bat_minmax = device_state.bat_err = NULL;
     device_state.ctrl_dev = device_state.ctrl_last = device_state.ctrl_pin = NULL;
+    device_state.ctrl_ip = device_state.ctrl_status = NULL;
+    device_state.ctrl_ping_btn = device_state.ctrl_restart_btn = NULL;
     device_state.dialog_box = device_state.toast_lbl = NULL;
     for (int i = 0; i < 16; i++) {
         device_state.cell[i] = NULL;
@@ -57,7 +59,8 @@ void clear_ptrs(void)
     setup_state.list = setup_state.kb_ta = NULL;
 
     home_state.body = NULL;
-    home_state.page_indicator = NULL;
+    home_state.device_dots_container = NULL;
+    for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) home_state.device_dots[i] = NULL;
     home_state.home_page = 0;
     home_state.home_pages = 0;
     home_state.swipe_suppress_click = false;
@@ -69,8 +72,10 @@ void clear_ptrs(void)
     }
 }
 
-/* Clears home card/widget pointers only, preserving last_soc and home_page
- * (used when only the home body is rebuilt for a new home page). */
+/* Clears home card/widget pointers only, preserving last_soc, home_page and
+ * the header device-dots container/array (used when only the home body is
+ * rebuilt for a new home page). Device dots are header objects, cleared
+ * in clear_ptrs() when the header is rebuilt. */
 void clear_home_widgets(void)
 {
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {

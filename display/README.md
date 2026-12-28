@@ -15,10 +15,10 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.2.8`
+The home header shows the display firmware version as `ESPGrowatt v1.2.16`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.2.8 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.8`).
+`LCD monitor v1.2.16 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.2.16`).
 The syslog queue is 32 × 256 B (`SYSLOG_QUEUE_LEN 256`, `s_work_msg`
 `SYSLOG_QUEUE_LEN - 160` = 96 B, `s_work_sd` 512 B) with heap-allocated
 work buffers and no `record[2048]` on the main-task stack.
@@ -30,8 +30,9 @@ Compile-time flag `SYSLOG_ENABLED` (1, `display/main/ui_common.h`;
 documented in `display/sdkconfig.defaults` — no Kconfig option). Runtime
 config is in NVS `lcdmon`: `syslog_enabled` (default true), `syslog_host`
 (`10.0.0.2`), `syslog_port` (5514), `syslog_tag` (`ESPGrowattDisplay`),
-`syslog_level` (default INFO=1). The `SETUP_SYSLOG` page in `ui_setup.c`
-(host/port/tag fields, enable toggle, level buttons) saves via
+`syslog_level` (default INFO=1). The `SETUP_SYSLOG` page in `ui_setup.c` (host/port/tag fields, enable
+toggle, a 2-column grid of 36 px level buttons — 2 rows × 36 + 6 pad_row
+= 78 px, 376 px total) saves via
 `settings_save()` and refreshes the worker with
 `syslog_client_update_config()`. `POST /syslog_config`
 (`?host=&port=&tag=&enabled=&level=`, no PIN — LAN only) in `ota_http.c`
@@ -87,12 +88,19 @@ values and the default password `test1234`). `GET /syslog_status`
 - On first boot (`first_boot` = no saved Wi-Fi SSID or no saved MQTT host),
   walks through Wi-Fi (scan), one shared MQTT broker, and up to four saved
   devices. After setup, the Settings gear opens the `SETUP_MAIN` landing
-  page showing the current Wi-Fi, broker, and device count; each can be
-  edited directly without re-running the first-setup wizard and without a
-  Wi-Fi scan. Broker edits commit only on "Save broker" and Wi-Fi edits
-  commit only on "Join network"; in first-boot mode those actions advance
-  to the next wizard step (MQTT / devices), and in post-setup mode they
-  return to `SETUP_MAIN`. Back from `SETUP_MAIN` returns to Home.
+  page (v1.2.13) showing the current Wi-Fi, broker, syslog, home display
+  and device count as a 2-column grid of compact 110 px cards (Montserrat
+  14 title + single-line, dot-truncated status + 36 px button, pad 6 /
+  pad_row 6; Wi-Fi + MQTT side by side, Syslog + Home display side by
+  side, Devices full-width; 354 px total, no scroll). The grid is an
+  explicit 226 px container with flex_align START and flex_grow(0)
+  (as are the cards and body), so cards stay 110 px
+  instead of stretching to the container height; each can be edited
+  directly without re-running the first-setup wizard and without a Wi-Fi
+  scan. Broker edits commit only on "Save broker" and Wi-Fi edits commit
+  only on "Join network"; in first-boot mode those actions advance to the
+  next wizard step (MQTT / devices), and in post-setup mode they return
+  to `SETUP_MAIN`. Back from `SETUP_MAIN` returns to Home.
 - Each device has a name, Growatt prefix, optional JK-BMS prefix, command
   PIN, and an enabled flag. Enabled Growatt prefixes must be unique, and
   enabled JK prefixes must be unique. An empty JK prefix means no BMS.
@@ -108,8 +116,18 @@ values and the default password `test1234`). `GET /syslog_status`
   three or four use view 3 (filled grid). `home_page_count()` in `logic.c`
   computes `ceil(configured / count)` pages (1, 2, or 4 per page, default
   4). Swiping left/right on a home card pages through the remaining
-  devices (with a header "n / pages" indicator), and the last partial page
-  uses the view for its card count. The card disables LVGL gesture
+  devices, and the last partial page uses the view for its card count. The
+  home header shows one 16×16 circular dot per enabled device (config
+  order, `enabled && growatt[0]`), filled by `model_view_state()` via
+  `state_color()`: green for `LIVE`, amber for `STALE`, red for `FAULT` /
+  `OFFLINE`. Dots whose enabled-order index falls on the current page
+  (`page_start <= enabled_index < page_start + page_count`) get a 2 px
+  `COL_TEXT` border; other dots have no border. `refresh_home()` updates
+  fill and border every 400 ms tick. Tapping a dot jumps directly to the
+  page containing that device (`enabled_index / settings_home_count()`,
+  rebuild + refresh + slide animation) without opening the device card.
+  The dots are shown on every page, including single-page layouts; there
+  is no `"n / pages"` indicator anymore. The card disables LVGL gesture
   bubbling so gesture events reach the card, and tracks press/release:
   a dominant-horizontal movement beyond 40 px pages, while a tap opens
   the device, with `swipe_suppress_click` suppressing the trailing click
@@ -122,6 +140,15 @@ values and the default password `test1234`). `GET /syslog_status`
   difference), preserving slide direction on wraps. `home_page_step()`
   animates the newly rebuilt home body sliding in from +/-160 px to x=0
   over 300 ms (ease-out) instead of an instant rebuild.
+- Home header status icons (v1.2.16): the former Wi-Fi / MQTT text pills
+  are now icon-only, non-clickable status indicators. Wi-Fi uses
+  `LV_SYMBOL_WIFI` (0xF1EB) and MQTT uses `LV_SYMBOL_LOOP` (0xF079), the
+  circular/loop symbol for the publish/subscribe loop, replacing the
+  v1.2.15 `LV_SYMBOL_ENVELOPE` envelope, each rendered at Montserrat 16
+  in a 24×24 box. `refresh_home()` recolours them every 400 ms —
+  `COL_OK` (green) when `wifi_app_connected()` / `mqtt_mon_connected()`,
+  `COL_BAD` (red) when down — with no text change. Clock, brand/version,
+  device dots, and the Settings button are unchanged.
 - Overview uses the same solar / grid / inverter / load / battery
   power-flow map as the web dashboard. The battery node, home battery
   power, and the Battery tab use green for charging and red for
@@ -191,11 +218,34 @@ values and the default password `test1234`). `GET /syslog_status`
   reboot ask for a stronger confirm. The Inverter tab sets output source
   priority. The Battery tab switches JK-BMS charge, discharge, and
   emergency mode.
+- Ping and restart via TCP 1234 (v1.2.11): each device may carry an
+  optional IPv4 `ip` address, shown and edited in Settings. The Controls
+  tab gains Ping and Restart buttons and an IP/status line. `Ping` sends
+  one ICMP Echo via the lwIP `esp_ping_new_session` thread (4 s timeout,
+  `count=1`) and reports reachable / RTT / loss. `Restart` uses the
+  stored device PIN over TCP to `<ip>:1234`: it sends `PIN <pin>`, waits
+  for `PIN accepted`, sends `RESET`, waits for `Resetting...`, then closes.
+  Restart shows a red confirmation dialog. Both operations run in a
+  dedicated PSRAM-stack `device_ping` worker task (16 KiB, priority 6) and
+  never block the LVGL task, `net_task`, or `mqtt_mon_poll()`. Results
+  appear as a toast / status line (e.g. "Ping: 12 ms", "Restart sent",
+  "Unreachable", "No IP configured", "No PIN saved"). The worker defers
+  while Wi-Fi is not connected or MQTT polling is paused (OTA). In v1.2.14
+  Ping and Restart are in the same 2-column LVGL grid as the six command
+  buttons (4th row, columns 0 and 1), using the same `button()` helper and
+  `LV_GRID_ALIGN_STRETCH`: Ping uses `COL_CARD2` and Restart uses the dark
+  red `0x3a1b1b` (not the brighter `COL_BAD`) like Output off / Reboot
+  inverter ESP. The separate `action_row()` / fixed-size buttons are no
+  longer used for these two.
 - Wi-Fi, broker, devices, and PINs are stored in NVS namespace `lcdmon`
-- The `SETUP_MAIN` Settings landing page shows the current home display
-  count ("Show <n> per page") alongside the assigned STA IP, and opens
-  `SETUP_HOME_COUNT` to change `home_count` (1, 2, or 4) — saved
-  immediately to NVS `lcdmon`.
+- The `SETUP_MAIN` Settings landing page (v1.2.13) shows the current
+  home display count ("Show <n> per page") alongside the assigned STA IP
+  as compact 2-column 110 px cards, and opens `SETUP_HOME_COUNT` to
+  change `home_count` (1, 2, or 4) — saved immediately to NVS `lcdmon`.
+  The Edit-device page uses an explicit 204 px grid (3 rows × 64 px,
+  flex_align START, no flex_grow(1)) of fields (336 px total) for all
+  five fields (Name, Growatt prefix, JK-BMS prefix, Command PIN,
+  IP address), the enabled toggle, and the Delete/Save/Cancel action row.
 - The `SETUP_MAIN` Settings landing page shows the assigned STA IP
   (`wifi_app_ip()`) as `Wi-Fi: <SSID> - <IP>` when connected (plain ASCII
   hyphen; the em dash U+2014 is not in the Montserrat 14 glyph range),
@@ -219,9 +269,16 @@ values and the default password `test1234`). `GET /syslog_status`
   `components/mqtt/esp-mqtt/mqtt_client.c` but is not applied by default
   — no clean component override exists for the IDF mqtt component, so
   patching `$IDF_PATH` is not reproducible. `mqtt_mon.c` logs
-  `esp_get_free_internal_heap_size()`/`esp_get_free_heap_size()` before
-  `esp_mqtt_client_init()`/`esp_mqtt_client_start()` and, on failure,
+  `esp_get_free_internal_heap_size()` / `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`
+  (`largest_free_internal`) / `esp_get_free_heap_size()` before
+  `esp_mqtt_client_init()`/`esp_mqtt_client_start()` and on failure,
   backs off 5 s -> 10 s -> 30 s instead of retrying every 500 ms.
+  v1.2.10: `MQTT_EVENT_DISCONNECTED` reuses the same backoff mechanism
+  with a fixed 5 s disconnect backoff (no start-failure increment), so
+  `mqtt_mon_poll()` does not retry immediately while Wi-Fi is still
+  reconnecting; `mqtt_mon_poll()` also defers `start_client()` until Wi-Fi
+  has been connected for 3 s. `reset_start_backoff()` clears backoff and
+  Wi-Fi stability tracking on successful start, pause, or apply.
 - Dual OTA partitions: `nvs` 0x9000/0x4000, `phy_init` 0xf000/0x1000,
   `otadata` 0xd000/0x2000, `ota_0` 0x10000/0x300000 and
   `ota_1` 0x310000/0x300000 (3 MB each, `ota_0`/`ota_1` aligned to
@@ -312,7 +369,7 @@ without hardware testing).
 | `wifi_ssid`, `wifi_pass` | Station credentials |
 | `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_tls` | Shared broker |
 | `home_count` | Devices per home page: 1, 2, or 4 (default 4) |
-| `dN_name`, `dN_g`, `dN_jk`, `dN_pin`, `dN_en` | Device slot `N` from 0 to 3 |
+| `dN_name`, `dN_g`, `dN_jk`, `dN_pin`, `dN_en`, `dN_ip` | Device slot `N` from 0 to 3 (`dN_ip` = IPv4 dotted-quad for Ping/Restart, empty allowed; invalid stored values are cleared on load) |
 
 Defaults before the first save: MQTT port 1883, TLS off, `home_count` 4,
 and one enabled device named `Inverter 1` with prefixes `growatt` and

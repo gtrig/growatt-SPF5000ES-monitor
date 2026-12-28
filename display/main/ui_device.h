@@ -40,6 +40,10 @@ void dialog_cancel(lv_event_t *e);
 void dialog_ok(lv_event_t *e);
 /* Builds the Controls tab (device info + 6 command buttons). */
 void build_controls(void);
+/* Event handler: start an ICMP ping for the selected device. */
+void ask_ping(lv_event_t *e);
+/* Event handler: ask for confirmation before restarting via TCP 1234. */
+void ask_restart(lv_event_t *e);
 /* Event handler: switch the device tab and rebuild the device screen. */
 void select_tab(lv_event_t *e);
 /* Builds the device screen: header, tab body, right sidebar tabs, toast and confirmation dialog. */

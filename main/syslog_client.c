@@ -272,18 +272,33 @@ static bool syslog_alloc_work_buffers(void)
     return true;
 }
 
+/* Largest contiguous free block for a heap cap set. With SPIRAM disabled
+ * (CONFIG_SPIRAM unset in sdkconfig.defaults), MALLOC_CAP_SPIRAM reports
+ * 0 and every PSRAM allocation fails — the failure signature is
+ * free_heap ~= internal DRAM only (~192 KiB) with largest_free_psram == 0,
+ * not internal-heap fragmentation. Logging the largest free block
+ * distinguishes "SPIRAM not enabled" from "PSRAM fragmented". */
+static int syslog_largest_free_caps(int caps)
+{
+    return (int)heap_caps_get_largest_free_block(caps);
+}
+
 void syslog_client_init(void)
 {
     syslog_read_config();
     s_queue = heap_caps_malloc(SYSLOG_QUEUE_CAP * sizeof(*s_queue), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_queue) {
-        ESP_LOGE(TAG, "PSRAM queue allocation failed (free_heap=%d free_internal=%d)",
-                  (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size());
+        ESP_LOGE(TAG, "PSRAM queue allocation failed (free_heap=%d free_internal=%d largest_free_internal=%d largest_free_psram=%d)",
+                  (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
+                  syslog_largest_free_caps(MALLOC_CAP_INTERNAL),
+                  syslog_largest_free_caps(MALLOC_CAP_SPIRAM));
         return;
     }
     if (!syslog_alloc_work_buffers()) {
-        ESP_LOGE(TAG, "PSRAM syslog work-buffer allocation failed (free_heap=%d free_internal=%d)",
-                  (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size());
+        ESP_LOGE(TAG, "PSRAM syslog work-buffer allocation failed (free_heap=%d free_internal=%d largest_free_internal=%d largest_free_psram=%d)",
+                  (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
+                  syslog_largest_free_caps(MALLOC_CAP_INTERNAL),
+                  syslog_largest_free_caps(MALLOC_CAP_SPIRAM));
         return;
     }
     if (!s_cfg.enabled) {
@@ -299,7 +314,10 @@ void syslog_client_init(void)
                                           SYSLOG_TASK_PRIORITY, NULL,
                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (ret != pdPASS) {
-        ESP_LOGE(TAG, "syslog task creation failed: %d", (int)ret);
+        ESP_LOGE(TAG, "syslog task creation failed: %d (free_heap=%d free_internal=%d largest_free_internal=%d largest_free_psram=%d)",
+                  (int)ret, (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
+                  syslog_largest_free_caps(MALLOC_CAP_INTERNAL),
+                  syslog_largest_free_caps(MALLOC_CAP_SPIRAM));
         s_started = false;
         return;
     }

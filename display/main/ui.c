@@ -110,7 +110,7 @@ void go_back(lv_event_t *e)
     show_screen(SCR_HOME);
 }
 
-/* Builds the shared header (back/brand, title, clock, Wi-Fi/MQTT pills, badge, settings button). */
+/* Builds the shared header (back/brand, title, clock, Wi-Fi/MQTT icons, badge, settings button). */
 lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool device)
 {
     lv_obj_t *hdr = lv_obj_create(parent);
@@ -151,12 +151,53 @@ lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool devic
     lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
 
     if (home) {
-        g_ui.wifi_pill = label(hdr, "Wi-Fi", &lv_font_montserrat_12, COL_MUTED);
-        g_ui.mqtt_pill = label(hdr, "MQTT", &lv_font_montserrat_12, COL_MUTED);
-        /* Page indicator for multi-page home layouts; refresh_home() sets
-         * "n / pages" and hides it when there is a single page. */
-        home_state.page_indicator = label(hdr, "", &lv_font_montserrat_12, COL_MUTED);
-        lv_obj_add_flag(home_state.page_indicator, LV_OBJ_FLAG_HIDDEN);
+        /* Icon-only status indicators (non-clickable): LV_SYMBOL_WIFI for
+         * Wi-Fi and LV_SYMBOL_LOOP (0xF079) for the MQTT broker — the
+         * circular/loop symbol, better suited to MQTT's publish/subscribe
+         * loop than the former envelope. Colour is refreshed by
+         * refresh_home(): COL_OK when connected, COL_BAD when down.
+         * No text is set — the icon alone indicates state. */
+        g_ui.wifi_icon = label(hdr, LV_SYMBOL_WIFI, &lv_font_montserrat_16, COL_MUTED);
+        lv_obj_set_size(g_ui.wifi_icon, 24, 24);
+        lv_obj_set_style_text_align(g_ui.wifi_icon, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_remove_flag(g_ui.wifi_icon, LV_OBJ_FLAG_CLICKABLE);
+        g_ui.mqtt_icon = label(hdr, LV_SYMBOL_LOOP, &lv_font_montserrat_16, COL_MUTED);
+        lv_obj_set_size(g_ui.mqtt_icon, 24, 24);
+        lv_obj_set_style_text_align(g_ui.mqtt_icon, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_remove_flag(g_ui.mqtt_icon, LV_OBJ_FLAG_CLICKABLE);
+        /* Device dots: one circle per enabled device slot (config order),
+         * keyed by slot index. refresh_home() fills each dot with its
+         * state colour and borders dots on the current home page; tapping
+         * a dot jumps to that device's page. */
+        home_state.device_dots_container = lv_obj_create(hdr);
+        style_screen(home_state.device_dots_container);
+        lv_obj_set_style_bg_opa(home_state.device_dots_container, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(home_state.device_dots_container, 0, 0);
+        lv_obj_set_style_radius(home_state.device_dots_container, 0, 0);
+        lv_obj_set_flex_flow(home_state.device_dots_container, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(home_state.device_dots_container, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(home_state.device_dots_container, 8, 0);
+        lv_obj_set_height(home_state.device_dots_container, HEADER_H);
+        lv_obj_remove_flag(home_state.device_dots_container, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(home_state.device_dots_container, LV_OBJ_FLAG_SCROLLABLE);
+        display_settings_t *cfg = settings_get();
+        for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+            home_state.device_dots[i] = NULL;
+            if (!cfg->devices[i].enabled || !cfg->devices[i].growatt[0]) continue;
+            lv_obj_t *dot = lv_obj_create(home_state.device_dots_container);
+            style_screen(dot);
+            lv_obj_set_style_bg_color(dot, lv_color_hex(state_color(model_view_state(i, now_ms()))), 0);
+            lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(dot, 0, 0);
+            lv_obj_set_style_border_color(dot, lv_color_hex(COL_TEXT), 0);
+            lv_obj_set_style_radius(dot, 8, 0); /* 50% of 16 px */
+            lv_obj_set_style_shadow_width(dot, 0, 0);
+            lv_obj_set_style_pad_all(dot, 0, 0);
+            lv_obj_set_size(dot, 16, 16);
+            lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_add_event_cb(dot, home_device_dot_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+            home_state.device_dots[i] = dot;
+        }
     }
     if (device) {
         device_state.badge = label(hdr, "OFFLINE", &lv_font_montserrat_12, COL_BAD);
@@ -181,6 +222,7 @@ void open_device(lv_event_t *e)
     g_ui.selected = (int)(intptr_t)lv_event_get_user_data(e);
     g_ui.tab = TAB_OVERVIEW;
     g_ui.dialog = false;
+    g_ui.dialog_is_restart = false;
     show_screen(SCR_DEVICE);
 }
 

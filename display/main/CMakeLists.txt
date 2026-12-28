@@ -17,6 +17,7 @@ idf_component_register(
         "ota_http.c"
         "ota_finalize.c"
         "syslog_client.c"
+        "device_ping.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
@@ -33,4 +34,5 @@ idf_component_register(
         esp_partition
         app_update
         esp_system
+        lwip
 )

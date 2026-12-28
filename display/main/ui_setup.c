@@ -55,6 +55,7 @@ const char *field_label(field_id_t field)
         case FIELD_GROWATT: return "Growatt prefix";
         case FIELD_JK: return "JK-BMS prefix";
         case FIELD_PIN: return "Command PIN";
+        case FIELD_DEVICE_IP: return "Device IP address";
         case FIELD_SYSLOG_HOST: return "Syslog host";
         case FIELD_SYSLOG_PORT: return "Syslog port";
         case FIELD_SYSLOG_TAG: return "Syslog tag";
@@ -82,6 +83,7 @@ char *field_buf(field_id_t field, size_t *len)
         case FIELD_GROWATT: *len = sizeof(g_ui.draft.growatt); return g_ui.draft.growatt;
         case FIELD_JK: *len = sizeof(g_ui.draft.jk); return g_ui.draft.jk;
         case FIELD_PIN: *len = sizeof(g_ui.draft.pin); return g_ui.draft.pin;
+        case FIELD_DEVICE_IP: *len = sizeof(g_ui.draft.ip); return g_ui.draft.ip;
         case FIELD_SYSLOG_HOST: *len = sizeof(cfg->syslog_host); return cfg->syslog_host;
         case FIELD_SYSLOG_TAG: *len = sizeof(cfg->syslog_tag); return cfg->syslog_tag;
         default: *len = 0; return NULL;
@@ -135,6 +137,12 @@ void build_entry(void)
         snprintf(port, sizeof(port), "%d", settings_get()->syslog_port);
         lv_textarea_set_text(setup_state.kb_ta, port);
         lv_textarea_set_accepted_chars(setup_state.kb_ta, "0123456789");
+    } else if (g_ui.field == FIELD_DEVICE_IP) {
+        size_t len = 0;
+        char *src = field_buf(g_ui.field, &len);
+        lv_textarea_set_text(setup_state.kb_ta, src ? src : "");
+        lv_textarea_set_accepted_chars(setup_state.kb_ta, "0123456789.");
+        lv_textarea_set_max_length(setup_state.kb_ta, (uint32_t)(len ? len - 1 : 16));
     } else {
         size_t len = 0;
         char *src = field_buf(g_ui.field, &len);
@@ -349,6 +357,12 @@ void save_device(lv_event_t *e)
         show_screen(SCR_SETUP);
         return;
     }
+    if (!settings_valid_ip(g_ui.draft.ip)) {
+        settings_give_lock();
+        strncpy(g_ui.form_error, "Device IP must be an IPv4 dotted-quad (e.g. 192.168.8.231) or empty.", sizeof(g_ui.form_error) - 1);
+        show_screen(SCR_SETUP);
+        return;
+    }
     cfg->devices[g_ui.edit_slot] = g_ui.draft;
     bool unique = settings_prefixes_unique(cfg, g_ui.form_error, sizeof(g_ui.form_error));
     if (!unique) {
@@ -385,24 +399,78 @@ void delete_device(lv_event_t *e)
     show_screen(SCR_SETUP);
 }
 
-/* Creates a labelled field button in the setup list. */
+/* Creates a labelled field button in the setup list.
+ * v1.2.13: wrap height 64 (label 12 + 44 px touch button + 4 px pad_row)
+ * so 3 rows of fields (5 fields, 2 per row) fit in 192 px + 2×6 pad_row
+ * = 204 px, keeping the Edit-device page within BODY_H (428 px). Flex
+ * START + no grow stops the parent row-wrap from stretching the
+ * 64 px wrap to the row/container height. */
 lv_obj_t *field_btn(lv_obj_t *parent, const char *caption, const char *value, field_id_t field)
 {
     lv_obj_t *wrap = lv_obj_create(parent);
     style_screen(wrap);
     lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
     lv_obj_set_width(wrap, LV_PCT(48));
-    lv_obj_set_height(wrap, 72);
+    lv_obj_set_height(wrap, 64);
+    lv_obj_set_style_pad_row(wrap, 4, 0);
     lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_grow(wrap, 0);
     label(wrap, caption, &lv_font_montserrat_12, COL_MUTED);
     lv_obj_t *btn = button(wrap, value && value[0] ? value : "Tap to enter", COL_CARD, COL_TEXT);
     lv_obj_set_width(btn, LV_PCT(100));
     lv_obj_set_height(btn, 44);
+    lv_obj_set_flex_grow(btn, 0);
     lv_obj_add_event_cb(btn, open_field, LV_EVENT_CLICKED, (void *)(intptr_t)field);
     return btn;
 }
 
-/* Builds the post-setup Settings landing page: current Wi-Fi, broker, and devices summary. */
+/* Creates one compact Settings card: 110 px tall (Montserrat 14 title +
+ * status, single line, dot-truncated + 36 px button), pad 6 / pad_row 6.
+ * Full-width cards use LV_PCT(100); two-column cards use width 391
+ * ( (800 - 2*6 pad_all - 6 pad_column) / 2 = 391 ).
+ * Total: 3 rows × 110 + 2 × 6 pad_row + 2 × 6 pad_all = 354 <= BODY_H (428). */
+static lv_obj_t *settings_card(lv_obj_t *parent, const char *title, const char *status,
+                                uint32_t status_color, const char *btn_text, setup_id_t target,
+                                int width)
+{
+    lv_obj_t *card = lv_obj_create(parent);
+    style_screen(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_radius(card, 10, 0);
+    lv_obj_set_style_pad_all(card, 6, 0);
+    lv_obj_set_style_pad_row(card, 6, 0);
+    lv_obj_set_width(card, width);
+    lv_obj_set_height(card, 110);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    /* v1.2.13: START + no grow so a row-wrap / column parent
+     * cannot stretch the 110 px card (or its 36 px button) to the
+     * container height. Applies to the full-width Devices card too,
+     * which is built through this same function. */
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_grow(card, 0);
+
+    lv_obj_t *t = label(card, title, &lv_font_montserrat_14, COL_TEXT);
+    lv_obj_set_width(t, LV_PCT(100));
+
+    lv_obj_t *s = label(card, status, &lv_font_montserrat_14, status_color);
+    lv_obj_set_width(s, LV_PCT(100));
+    lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(s, LV_TEXT_ALIGN_LEFT, 0);
+
+    lv_obj_t *btn = button(card, btn_text, COL_ACCENT, COL_DARK_TEXT);
+    lv_obj_set_width(btn, LV_PCT(100));
+    lv_obj_set_height(btn, 36);
+    lv_obj_set_flex_grow(btn, 0);
+    lv_obj_add_event_cb(btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)target);
+    return card;
+}
+
+/* Builds the post-setup Settings landing page: current Wi-Fi, broker,
+ * syslog, home display and devices summary as a 2-column row-wrap grid
+ * of compact cards (Devices full-width), with no scroll. */
 void build_settings_main(void)
 {
     make_header(g_ui.root, "Settings", false, false);
@@ -410,13 +478,29 @@ void build_settings_main(void)
     style_screen(body);
     lv_obj_set_size(body, SCREEN_W, BODY_H);
     lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_pad_all(body, 10, 0);
+    lv_obj_set_style_pad_all(body, 6, 0);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(body, 10, 0);
+    lv_obj_set_style_pad_row(body, 6, 0);
+    /* v1.2.13: START (not default/stretch) so the column parent does not
+     * stretch the grid or the full-width Devices card to BODY_H. */
+    lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     display_settings_t *cfg = settings_get();
 
+    lv_obj_t *grid = lv_obj_create(body);
+    style_screen(grid);
+    lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
+    lv_obj_set_width(grid, LV_PCT(100));
+    /* v1.2.13: explicit height 226 = 2 rows of 110 px cards + 6 pad_row.
+     * A fixed height plus START + no grow stops LVGL stretching
+     * the 110 px cards to ~428 px. */
+    lv_obj_set_height(grid, 226);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_grow(grid, 0);
+    lv_obj_set_style_pad_column(grid, 6, 0);
+    lv_obj_set_style_pad_row(grid, 6, 0);
+
     /* Wi-Fi summary. */
-    label(body, "Wi-Fi", &lv_font_montserrat_16, COL_TEXT);
     char wifi_line[96];
     const char *ip = wifi_app_ip();
     /* Use a plain ASCII hyphen: the em dash (U+2014) is not in the
@@ -432,57 +516,44 @@ void build_settings_main(void)
         snprintf(wifi_line, sizeof(wifi_line), "%s - No IP",
                   cfg->wifi_ssid[0] ? cfg->wifi_ssid : "Not set");
     }
-    label(body, wifi_line, &lv_font_montserrat_14, wifi_app_connected() ? COL_OK : COL_MUTED);
-    lv_obj_t *wifi_btn = button(body, "Change Wi-Fi", COL_CARD, COL_TEXT);
-    lv_obj_set_width(wifi_btn, LV_PCT(100));
-    lv_obj_set_height(wifi_btn, 44);
-    lv_obj_add_event_cb(wifi_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_WIFI);
+    settings_card(grid, "Wi-Fi", wifi_line,
+                  wifi_app_connected() ? COL_OK : COL_MUTED, "Change Wi-Fi",
+                  SETUP_WIFI, 391);
 
     /* Broker summary. */
-    label(body, "MQTT Broker", &lv_font_montserrat_16, COL_TEXT);
     char broker_line[80];
     snprintf(broker_line, sizeof(broker_line), "%s:%d%s",
              cfg->mqtt_host[0] ? cfg->mqtt_host : "Not set",
              cfg->mqtt_port, cfg->mqtt_tls ? "  TLS" : "");
-    label(body, broker_line, &lv_font_montserrat_14, mqtt_mon_connected() ? COL_OK : COL_MUTED);
-    lv_obj_t *broker_btn = button(body, "Change broker", COL_CARD, COL_TEXT);
-    lv_obj_set_width(broker_btn, LV_PCT(100));
-    lv_obj_set_height(broker_btn, 44);
-    lv_obj_add_event_cb(broker_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MQTT);
+    settings_card(grid, "MQTT Broker", broker_line,
+                  mqtt_mon_connected() ? COL_OK : COL_MUTED, "Change broker",
+                  SETUP_MQTT, 391);
 
     /* Syslog summary (v1.1.22). */
-    label(body, "Syslog", &lv_font_montserrat_16, COL_TEXT);
     char syslog_line[80];
     snprintf(syslog_line, sizeof(syslog_line), "%s:%d%s",
              cfg->syslog_host[0] ? cfg->syslog_host : "Not set",
              cfg->syslog_port, cfg->syslog_enabled ? "  On" : "  Off");
-    label(body, syslog_line, &lv_font_montserrat_14, cfg->syslog_enabled ? COL_OK : COL_MUTED);
-    lv_obj_t *syslog_btn = button(body, "Change syslog", COL_CARD, COL_TEXT);
-    lv_obj_set_width(syslog_btn, LV_PCT(100));
-    lv_obj_set_height(syslog_btn, 44);
-    lv_obj_add_event_cb(syslog_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_SYSLOG);
+    settings_card(grid, "Syslog", syslog_line,
+                  cfg->syslog_enabled ? COL_OK : COL_MUTED, "Change syslog",
+                  SETUP_SYSLOG, 391);
 
     /* Home display summary. */
-    label(body, "Home display", &lv_font_montserrat_16, COL_TEXT);
     char home_line[64];
     snprintf(home_line, sizeof(home_line), "Show %s per page", home_count_label(settings_home_count()));
-    label(body, home_line, &lv_font_montserrat_14, COL_MUTED);
-    lv_obj_t *home_btn = button(body, "Change home display", COL_CARD, COL_TEXT);
-    lv_obj_set_width(home_btn, LV_PCT(100));
-    lv_obj_set_height(home_btn, 44);
-    lv_obj_add_event_cb(home_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_HOME_COUNT);
+    settings_card(grid, "Home display", home_line, COL_MUTED, "Change home display",
+                  SETUP_HOME_COUNT, 391);
 
-    /* Devices summary. */
-    label(body, "Devices", &lv_font_montserrat_16, COL_TEXT);
+    /* Devices summary (full-width, second grid row wraps to one card).
+     * A 110 px full-width card is 6 px below the 2-column grid, keeping
+     * the total at 354 px <= BODY_H (428 px). Built through settings_card(),
+     * so it inherits flex_grow(0) and START flex_align. */
     int named = 0;
     for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) if (cfg->devices[i].name[0]) named++;
     char dev_line[80];
     snprintf(dev_line, sizeof(dev_line), "%d of %d devices configured", named, DISPLAY_MAX_DEVICES);
-    label(body, dev_line, &lv_font_montserrat_14, COL_MUTED);
-    lv_obj_t *dev_btn = button(body, "Manage devices", COL_CARD, COL_TEXT);
-    lv_obj_set_width(dev_btn, LV_PCT(100));
-    lv_obj_set_height(dev_btn, 44);
-    lv_obj_add_event_cb(dev_btn, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_DEVICES);
+    settings_card(body, "Devices", dev_line, COL_MUTED, "Manage devices",
+                  SETUP_DEVICES, LV_PCT(100));
 }
 
 /* Builds the setup screen for the current setup_id (Wi-Fi/MQTT/devices/edit). */
@@ -560,6 +631,10 @@ void build_setup(void)
         lv_obj_set_width(grid, LV_PCT(100));
         lv_obj_set_height(grid, 160);
         lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        /* v1.2.13: START + no grow so field_btn() 64 px rows are
+         * not stretched to the 160 px grid height. */
+        lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_grow(grid, 0);
         lv_obj_set_style_pad_column(grid, 12, 0);
         char port[8];
         snprintf(port, sizeof(port), "%d", cfg->mqtt_port);
@@ -624,6 +699,10 @@ void build_setup(void)
         lv_obj_set_width(grid, LV_PCT(100));
         lv_obj_set_height(grid, 160);
         lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        /* v1.2.13: START + no grow so field_btn() 64 px rows are
+         * not stretched to the 160 px grid height. */
+        lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_grow(grid, 0);
         lv_obj_set_style_pad_column(grid, 12, 0);
         char port[8];
         snprintf(port, sizeof(port), "%d", cfg->syslog_port);
@@ -634,13 +713,28 @@ void build_setup(void)
         lv_obj_set_width(en, LV_PCT(100));
         lv_obj_set_height(en, 44);
         lv_obj_add_event_cb(en, toggle_syslog_enabled, LV_EVENT_CLICKED, NULL);
+        /* v1.2.13: 2-column level selector, 36 px buttons (2 rows × 36 + 6
+         * pad_row = 78 px). Total: 160 + 8 + 44 + 8 + 78 + 8 + ACTION_H
+         * (52) + 2×10 pad_all = 376 <= BODY_H (428). START + no grow
+         * keeps the 36 px buttons at 78 px total instead of stretching. */
+        lv_obj_t *level_grid = lv_obj_create(body);
+        style_screen(level_grid);
+        lv_obj_set_style_bg_opa(level_grid, LV_OPA_TRANSP, 0);
+        lv_obj_set_width(level_grid, LV_PCT(100));
+        lv_obj_set_height(level_grid, 78);
+        lv_obj_set_flex_flow(level_grid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(level_grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_grow(level_grid, 0);
+        lv_obj_set_style_pad_column(level_grid, 6, 0);
+        lv_obj_set_style_pad_row(level_grid, 6, 0);
         const char *level_names[] = {"Debug", "Info", "Warn", "Error"};
         for (int k = 0; k < 4; k++) {
             char line[48];
             snprintf(line, sizeof(line), "Level: %s%s", level_names[k], cfg->syslog_level == k ? " (current)" : "");
-            lv_obj_t *btn = button(body, line, cfg->syslog_level == k ? COL_CARD2 : COL_CARD, COL_TEXT);
-            lv_obj_set_width(btn, LV_PCT(100));
-            lv_obj_set_height(btn, 44);
+            lv_obj_t *btn = button(level_grid, line, cfg->syslog_level == k ? COL_CARD2 : COL_CARD, COL_TEXT);
+            lv_obj_set_width(btn, LV_PCT(49));
+            lv_obj_set_height(btn, 36);
+            lv_obj_set_flex_grow(btn, 0);
             lv_obj_add_event_cb(btn, set_syslog_level, LV_EVENT_CLICKED, (void *)(intptr_t)k);
         }
         if (g_ui.form_error[0]) label(body, g_ui.form_error, &lv_font_montserrat_14, COL_BAD);
@@ -669,17 +763,27 @@ void build_setup(void)
         lv_obj_set_size(back, 120, 44);
         lv_obj_add_event_cb(back, setup_nav, LV_EVENT_CLICKED, (void *)(intptr_t)SETUP_MAIN);
     } else {
+        /* v1.2.13: explicit height 204 px = 3 rows of field_btn() (64 px,
+         * 2 per row, 5 fields) + 2×6 pad_row. No flex_grow(1) and START
+         * flex_align: the 64 px field rows are not stretched to the
+         * container height. Total: 204 + 8 + 44 (toggle) + 8 + ACTION_H
+         * (52) + 2×10 pad_all = 336 <= BODY_H (428), so all 5 fields, the
+         * toggle and the action row fit. */
         lv_obj_t *grid = lv_obj_create(body);
         style_screen(grid);
         lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
         lv_obj_set_width(grid, LV_PCT(100));
-        lv_obj_set_height(grid, 160);
+        lv_obj_set_height(grid, 204);
         lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_grow(grid, 0);
         lv_obj_set_style_pad_column(grid, 12, 0);
+        lv_obj_set_style_pad_row(grid, 6, 0);
         field_btn(grid, "Name", g_ui.draft.name, FIELD_NAME);
         field_btn(grid, "Growatt prefix", g_ui.draft.growatt, FIELD_GROWATT);
         field_btn(grid, "JK-BMS prefix", g_ui.draft.jk[0] ? g_ui.draft.jk : "Optional", FIELD_JK);
         field_btn(grid, "Command PIN", g_ui.draft.pin[0] ? "********" : "Leave blank to keep saved", FIELD_PIN);
+        field_btn(grid, "IP address", g_ui.draft.ip[0] ? g_ui.draft.ip : "Not set", FIELD_DEVICE_IP);
         lv_obj_t *en = button(body, g_ui.draft.enabled ? "Show on overview: On" : "Show on overview: Off", COL_CARD, COL_TEXT);
         lv_obj_set_width(en, LV_PCT(100));
         lv_obj_set_height(en, 44);

@@ -251,11 +251,68 @@ matches the topic exactly:
 
 `main/mqtt_client_app.c/.h`: `esp_mqtt_client_init`, `register_event`,
 `publish`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT
-3.1.1 (`MQTT_PROTOCOL_V_3_1`). When `use_tls` is on, the client verifies
-the broker with the ESP certificate bundle. `GET /mqtt_status` returns
-`use_tls` so the settings checkbox can be restored. Auto-start on boot
-if persisted `mqtt_enabled` (see [architecture.md](architecture.md) and
-[persistence.md](persistence.md)).
+3.1.0 (`MQTT_PROTOCOL_V_3_1`; the broker at `192.168.8.200` closes the
+connection on 3.1.1 / 5.0 and only answers 3.1.0). When `use_tls` is
+on, the client verifies the broker with the ESP certificate bundle.
+`GET /mqtt_status` returns `use_tls` so the settings checkbox can be
+restored. Auto-start on boot if persisted `mqtt_enabled` (see
+[architecture.md](architecture.md) and [persistence.md](persistence.md)).
+
+### Display (`display/main/mqtt_mon.c`) — separate client
+
+The display does not use `mqtt_client_app.c`. `display/main/mqtt_mon.c`
+runs its own `esp_mqtt_client` with a different configuration and
+lifecycle:
+
+- Client ID `lcdmon-<STA MAC>`; MQTT 3.1.1 (`MQTT_PROTOCOL_V_3_1_1`);
+  `buffer.size = 8192`, `buffer.out_size = 1024`; TLS (with the ESP
+  certificate bundle) only when `mqtt_tls` is set, otherwise plain TCP.
+- `subscribe_all()` subscribes to `<growatt>/#` and `<jk>/#` for every
+  enabled device (not the exact command topics listed for the inverter
+  above, and not `<jk>/#` suppression: the display consumes all topics
+  under its configured prefixes). The 1.2.9 dots change touched only
+  `display/main/ui*.c` / `ui_common.h` (version) — no MQTT, Wi-Fi, or
+  syslog code.
+- Ingress is non-blocking: `on_mqtt()` accumulates fragmented `MQTT_EVENT_DATA`
+  into static `s_topic[160]` / `s_payload[6144]`, then enqueues the
+  complete message via `model_enqueue_topic()` (PSRAM queue, depth 32)
+  and returns without taking the model lock or parsing JSON. `net_task`
+  (PSRAM stack, 16 KiB) drains the queue with `model_process_queue()`.
+  `s_payload` / `s_topic` truncation is handled by truncating lengths,
+  not by dropping messages on length mismatch.
+- Start is gated on `wifi_app_connected()` in `mqtt_mon_poll()` (500 ms
+  cadence). On `esp_mqtt_client_init()` / `esp_mqtt_client_start()`
+  failure the client is released and polling backs off 5 s -> 10 s ->
+  30 s (capped). `MQTT_EVENT_DISCONNECTED` clears `s_started` and sets
+  the same `s_next_retry_ms` to now + 5 s (a fixed disconnect backoff,
+  without incrementing the start-failure counter), so the next poll
+  does not retry `start_client()` immediately while Wi-Fi is still
+  reconnecting. `mqtt_mon_poll()` defers `start_client()` until Wi-Fi
+  has been connected for 3 s (`WIFI_STABLE_MS`, tracked from the first
+  poll that sees `wifi_app_connected()`), and `reset_start_backoff()`
+  clears both backoff and Wi-Fi stability tracking on successful
+  start, pause, or apply. `mqtt_mon_pause_polling()` releases the
+  client for OTA flash writes; `mqtt_mon_apply()` releases it on
+  settings save.
+- `esp_mqtt_client_start()` still creates the upstream worker task
+  with a plain 6,144-byte internal-DRAM stack (`xTaskCreate` /
+  `xTaskCreatePinnedToCore`, no `MALLOC_CAP_SPIRAM`). `display/patches/mqtt_client_psram.patch`
+  would move it to PSRAM but is **not applied by default** (no clean
+  component override exists for the IDF `mqtt` component in ESP-IDF
+  5.5.6; patching `$IDF_PATH` is not reproducible). The LVGL adapter
+  task (16 KiB, `stack_in_psram = true`) and `net_task` / httpd task
+  are already in PSRAM in `main.c`, which frees internal heap on a
+  fresh boot, but intermittent `Error create mqtt task` failures
+  with `free_internal` ~743 bytes (vs ~9,000 normally) indicate
+  internal-heap fragmentation after repeated start / disconnect
+  cycles, not a total-heap exhaustion — `free_heap` (including
+  PSRAM) stays high while the largest contiguous internal block
+  drops below the 6,144-byte task stack. `mqtt_mon.c` logs
+  `free_internal` / `largest_free_internal`
+  (`heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`) / `free_heap`
+  before `esp_mqtt_client_init()` / `esp_mqtt_client_start()` and on
+  failure for diagnosis, so future captures show whether the largest
+  contiguous internal block, not total free, is the constraint.
 
 Reconnect/backoff: the inverter does not rely solely on upstream
 auto-reconnect. `MQTT_EVENT_DISCONNECTED` and `MQTT_EVENT_ERROR`,

@@ -35,13 +35,37 @@ static int s_payload_len;
  * on fresh boots when free_internal was only ~499 bytes. Retry at the
  * 500 ms mqtt_mon_poll() cadence forever spammed the log; instead, a
  * failure backs off 5 s -> 10 s -> 30 s (capped) and poll() returns
- * early until the backoff expires. Successful start clears the backoff. */
+ * early until the backoff expires. Successful start clears the backoff.
+ * v1.2.10: MQTT_EVENT_DISCONNECTED reuses the same s_next_retry_ms
+ * mechanism with a fixed 5 s disconnect backoff, so poll() does not
+ * retry start_client() immediately while Wi-Fi is still reconnecting
+ * (esp_wifi_connect() on disconnect is immediate by design). poll()
+ * also defers start until Wi-Fi has been connected for WIFI_STABLE_MS
+ * (3 s), tracked from the first poll that sees wifi_app_connected().
+ * Logs now include heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)
+ * (largest_free_internal) alongside free_internal/free_heap, so captures
+ * show whether the largest contiguous internal block, not total free,
+ * is the constraint for the 6,144-byte worker task. */
+#define MQTT_DISCONNECT_BACKOFF_MS 5000u
+#define WIFI_STABLE_MS 3000u
 static uint64_t s_next_retry_ms;
 static int s_start_failures;
+static uint64_t s_wifi_connected_at_ms;
+static bool s_wifi_connected_seen;
 
 static uint64_t now_ms_u64(void)
 {
     return (uint64_t)(esp_timer_get_time() / 1000);
+}
+
+/* Largest contiguous free internal-DRAM block, in bytes. The upstream
+ * MQTT worker needs a contiguous 6,144-byte block, so total free
+ * (esp_get_free_internal_heap_size()) can look healthy while the
+ * largest block is too small. heap_caps_get_largest_free_block()
+ * reports exactly that constraint. */
+static int largest_free_internal(void)
+{
+    return (int)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
 }
 
 /* Records a start failure and schedules the next retry with backoff
@@ -51,18 +75,24 @@ static void record_start_failure(const char *what, esp_err_t err)
     s_start_failures++;
     uint64_t delay_ms = s_start_failures == 1 ? 5000 : (s_start_failures == 2 ? 10000 : 30000);
     s_next_retry_ms = now_ms_u64() + delay_ms;
-    ESP_LOGE(TAG, "%s failed (err=%s), backoff attempt=%d next_retry_in=%" PRIu64 " ms (free_internal=%d free_heap=%d)",
+    ESP_LOGE(TAG, "%s failed (err=%s), backoff attempt=%d next_retry_in=%" PRIu64 " ms (free_internal=%d largest_free_internal=%d free_heap=%d)",
              what, esp_err_to_name(err), s_start_failures, delay_ms,
-             (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
+             (int)esp_get_free_internal_heap_size(), largest_free_internal(),
+             (int)esp_get_free_heap_size());
     syslog_client_error("%s failed (err=%s), backoff attempt=%d", what, esp_err_to_name(err), s_start_failures);
     strncpy(s_error, "MQTT start failed (retrying)", sizeof(s_error) - 1);
 }
 
-/* Clears start-failure backoff (on successful start, pause, or apply). */
+/* Clears start-failure / disconnect backoff and Wi-Fi stability
+ * tracking (called from init, successful start, pause, and apply).
+ * Disconnect sets s_next_retry_ms without calling this; only a
+ * successful start, pause, or apply clears a disconnect backoff. */
 static void reset_start_backoff(void)
 {
     s_start_failures = 0;
     s_next_retry_ms = 0;
+    s_wifi_connected_at_ms = 0;
+    s_wifi_connected_seen = false;
 }
 
 /* Stops and destroys the MQTT client, clearing connection state. */
@@ -134,14 +164,23 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
             subscribe_all(event->client);
             break;
         case MQTT_EVENT_DISCONNECTED:
-            /* Clear s_started so mqtt_mon_poll() retries start_client() on
-             * the next 500 ms cycle even if the upstream auto-reconnect
-             * does not recover. Previously s_started stayed true after a
-             * successful start, so poll() never restarted the client and
-             * both devices stayed offline after a single broker drop. */
+            /* Clear s_started so mqtt_mon_poll() retries start_client() even
+             * if the upstream auto-reconnect does not recover. Previously
+             * s_started stayed true after a successful start, so poll() never
+             * restarted the client and both devices stayed offline after a
+             * single broker drop. v1.2.10: also set s_next_retry_ms to
+             * now + MQTT_DISCONNECT_BACKOFF_MS (5 s) so poll() does not
+             * retry immediately on the next 500 ms cycle while Wi-Fi is
+             * still reconnecting (esp_wifi_connect() is immediate on
+             * disconnect). Do not increment s_start_failures (that is for
+             * init/start failures) and do not call reset_start_backoff();
+             * poll() respects s_next_retry_ms the same way it does for
+             * start failures, and a successful start clears it. */
             s_connected = false;
             s_started = false;
-            ESP_LOGW(TAG, "MQTT disconnected (will retry start)");
+            s_next_retry_ms = now_ms_u64() + MQTT_DISCONNECT_BACKOFF_MS;
+            ESP_LOGW(TAG, "MQTT disconnected (will retry start in %" PRIu64 " ms)",
+                     (uint64_t)MQTT_DISCONNECT_BACKOFF_MS);
             syslog_client_warn("MQTT disconnected (will retry start)");
             strncpy(s_error, "MQTT disconnected", sizeof(s_error) - 1);
             break;
@@ -220,11 +259,12 @@ static void start_client(void)
     config.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     config.buffer.size = 8192;
     config.buffer.out_size = 1024;
-    ESP_LOGI(TAG, "MQTT starting client_id=%s broker=%s:%d tls=%d user=%s free_internal=%d free_heap=%d",
+    ESP_LOGI(TAG, "MQTT starting client_id=%s broker=%s:%d tls=%d user=%s free_internal=%d largest_free_internal=%d free_heap=%d",
              s_client_id, cfg->mqtt_host,
              cfg->mqtt_port > 0 ? cfg->mqtt_port : 1883,
              cfg->mqtt_tls, cfg->mqtt_user[0] ? cfg->mqtt_user : "(none)",
-             (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
+             (int)esp_get_free_internal_heap_size(), largest_free_internal(),
+             (int)esp_get_free_heap_size());
     s_client = esp_mqtt_client_init(&config);
     if (!s_client) {
         record_start_failure("esp_mqtt_client_init", ESP_FAIL);
@@ -234,8 +274,9 @@ static void start_client(void)
     if (reg_err != ESP_OK) {
         ESP_LOGE(TAG, "esp_mqtt_client_register_event failed: %d (%s)", (int)reg_err, esp_err_to_name(reg_err));
     }
-    ESP_LOGI(TAG, "MQTT start: free_internal=%d free_heap=%d before esp_mqtt_client_start()",
-             (int)esp_get_free_internal_heap_size(), (int)esp_get_free_heap_size());
+    ESP_LOGI(TAG, "MQTT start: free_internal=%d largest_free_internal=%d free_heap=%d before esp_mqtt_client_start()",
+             (int)esp_get_free_internal_heap_size(), largest_free_internal(),
+             (int)esp_get_free_heap_size());
     esp_err_t start_err = esp_mqtt_client_start(s_client);
     if (start_err != ESP_OK) {
         /* The upstream task creation is the failure diagnosed in v1.1.10;
@@ -273,11 +314,12 @@ void mqtt_mon_pause_polling(void)
     release_client();
 }
 
-/* Resumes MQTT polling after an aborted OTA upload. */
+/* Resumes MQTT polling after an aborted OTA upload. The pause already
+ * cleared backoff and Wi-Fi stability tracking, so this only clears
+ * the paused flag. */
 void mqtt_mon_resume_polling(void)
 {
     s_paused = false;
-    reset_start_backoff();
 }
 
 bool mqtt_mon_is_paused(void)
@@ -297,27 +339,45 @@ void mqtt_mon_apply(void)
     }
 }
 
-/* Starts the MQTT client if not already started, when Wi-Fi/host are configured. */
+/* Starts the MQTT client if not already started, when Wi-Fi/host are configured.
+ * Tracks Wi-Fi stability: the first poll that sees wifi_app_connected()
+ * records s_wifi_connected_at_ms, and start_client() is deferred until
+ * WIFI_STABLE_MS (3 s) has elapsed since then. A Wi-Fi drop resets the
+ * tracking, so a reconnect restarts the stability window. */
 void mqtt_mon_poll(void)
 {
     if (s_paused) return;
     display_settings_t *cfg = settings_get();
-    if (!wifi_app_connected() || !cfg->mqtt_host[0]) {
+    uint64_t now = now_ms_u64();
+    bool wifi_connected = wifi_app_connected();
+    if (wifi_connected && !s_wifi_connected_seen) {
+        s_wifi_connected_at_ms = now;
+        s_wifi_connected_seen = true;
+    } else if (!wifi_connected) {
+        s_wifi_connected_seen = false;
+        s_wifi_connected_at_ms = 0;
+    }
+    if (!wifi_connected || !cfg->mqtt_host[0]) {
         if (s_started) release_client();
         if (!cfg->mqtt_host[0]) {
             ESP_LOGW(TAG, "mqtt_mon_poll: broker not set");
             strncpy(s_error, "Broker not set", sizeof(s_error) - 1);
-        } else if (!wifi_app_connected()) {
+        } else if (!wifi_connected) {
             ESP_LOGW(TAG, "mqtt_mon_poll: waiting for Wi-Fi");
             strncpy(s_error, "Waiting for Wi-Fi", sizeof(s_error) - 1);
         }
         return;
     }
     if (!s_started) {
-        /* Skip 500 ms retries while a start failure is backing off.
-         * The next attempt is logged once, in start_client(), when the
-         * backoff expires; polling during the backoff is a no-op. */
-        if (s_next_retry_ms && now_ms_u64() < s_next_retry_ms) {
+        /* Skip 500 ms retries while a start failure or a disconnect is
+         * backing off. The next attempt is logged once, in start_client(),
+         * when the backoff expires; polling during the backoff is a no-op.
+         * Likewise defer until Wi-Fi has been stable for WIFI_STABLE_MS. */
+        if (s_next_retry_ms && now < s_next_retry_ms) {
+            return;
+        }
+        if (now - s_wifi_connected_at_ms < WIFI_STABLE_MS) {
+            strncpy(s_error, "Waiting for Wi-Fi to stabilise", sizeof(s_error) - 1);
             return;
         }
         start_client();

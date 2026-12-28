@@ -15,6 +15,36 @@
 static display_settings_t s_cfg;
 static SemaphoreHandle_t s_cfg_mutex;
 
+/* Validates an IPv4 dotted-quad string: four decimal octets, each 0-255,
+ * digits only, no leading zeros except the octet 0 itself. Empty is valid. */
+bool settings_valid_ip(const char *ip)
+{
+    if (!ip) return false;
+    if (ip[0] == '\0') return true;
+    int octets = 0;
+    size_t i = 0;
+    while (ip[i]) {
+        int value = 0;
+        size_t start = i;
+        while (ip[i] && ip[i] != '.') {
+            if (ip[i] < '0' || ip[i] > '9') return false;
+            value = value * 10 + (ip[i] - '0');
+            if (value > 255) return false;
+            i++;
+        }
+        if (i == start) return false; /* empty octet */
+        if (i - start > 1 && ip[start] == '0') return false; /* leading zero */
+        if (ip[i] == '.') {
+            if (octets > 2) return false;
+            octets++;
+            i++;
+        } else {
+            return octets == 3;
+        }
+    }
+    return false;
+}
+
 void settings_take_lock(void)
 {
     if (s_cfg_mutex) xSemaphoreTake(s_cfg_mutex, portMAX_DELAY);
@@ -118,6 +148,12 @@ void settings_init(void)
         load_str(h, key, s_cfg.devices[i].jk, sizeof(s_cfg.devices[i].jk));
         snprintf(key, sizeof(key), "d%d_pin", i);
         load_str(h, key, s_cfg.devices[i].pin, sizeof(s_cfg.devices[i].pin));
+        snprintf(key, sizeof(key), "d%d_ip", i);
+        load_str(h, key, s_cfg.devices[i].ip, sizeof(s_cfg.devices[i].ip));
+        if (s_cfg.devices[i].ip[0] && !settings_valid_ip(s_cfg.devices[i].ip)) {
+            ESP_LOGW("settings", "Ignoring invalid stored ip %s for device %d", s_cfg.devices[i].ip, i);
+            s_cfg.devices[i].ip[0] = '\0';
+        }
         snprintf(key, sizeof(key), "d%d_en", i);
         uint8_t en = i == 0 ? 1 : 0;
         if (nvs_get_u8(h, key, &en) == ESP_OK) s_cfg.devices[i].enabled = en != 0;
@@ -181,6 +217,8 @@ void settings_save(void)
         nvs_set_str(h, key, snapshot.devices[i].jk);
         snprintf(key, sizeof(key), "d%d_pin", i);
         nvs_set_str(h, key, snapshot.devices[i].pin);
+        snprintf(key, sizeof(key), "d%d_ip", i);
+        nvs_set_str(h, key, snapshot.devices[i].ip);
         snprintf(key, sizeof(key), "d%d_en", i);
         nvs_set_u8(h, key, snapshot.devices[i].enabled ? 1 : 0);
     }

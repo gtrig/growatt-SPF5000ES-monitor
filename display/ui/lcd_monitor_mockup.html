@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ESPGrowatt LCD monitor — UI/UX MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
-     Updated: 2026-12-25
+     Updated: 2026-12-27 (v1.2.16: MQTT header icon changed from LV_SYMBOL_ENVELOPE (0xF0E0) to LV_SYMBOL_LOOP (0xF079) — circular/loop symbol for MQTT's publish/subscribe loop; v1.2.15: home header Wi-Fi/MQTT text pills replaced with icon-only status indicators — LV_SYMBOL_WIFI (0xF1EB) and LV_SYMBOL_ENVELOPE (0xF0E0, messaging stand-in for MQTT), green COL_OK when connected / red COL_BAD when down, non-clickable; v1.2.14: Controls Ping/Restart in the same 2-column grid as the six command buttons — 4th row, Ping COL_CARD2, Restart dark red 0x3a1b1b, no separate action row; v1.2.13: flex-stretch fix — explicit 226 px Settings grid / 204 px Edit-device grid, START/no-grow; 2-column Settings cards, 64 px Edit-device fields, 36 px Syslog levels)
      Status: DESIGN ONLY. Do not implement LVGL or display firmware until this
      mockup is approved. Open in any browser. The panel is exactly 800x480.
      No backend: all values are simulated.
@@ -41,12 +41,20 @@ button,input{font-family:inherit}
 .hdr .version{font-weight:600;color:var(--muted);font-size:16px;letter-spacing:.02em}
 .hdr .title{font-weight:700;font-size:18px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hdr .grow{flex:1}
-.pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;
-  border:1px solid var(--border);background:var(--card);font-size:12px;font-weight:700;color:var(--muted)}
-.pill.ok{border-color:var(--ok);color:var(--ok)}
-.pill.bad{border-color:var(--bad);color:var(--bad)}
-.pill.warn{border-color:var(--warn);color:var(--warn)}
+/* v1.2.16: icon-only header status indicators (non-clickable). SVG glyphs
+   stand in for LV_SYMBOL_WIFI (0xF1EB) / LV_SYMBOL_LOOP (0xF079) for MQTT;
+   .ok = connected (COL_OK green), .bad = down (COL_BAD red). */
+.hdr-icon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;color:var(--muted)}
+.hdr-icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hdr-icon.ok{color:var(--ok)}
+.hdr-icon.bad{color:var(--bad)}
 .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.device-dots{display:flex;align-items:center;gap:8px;flex:none}
+.device-dot{width:16px;height:16px;border-radius:50%;border:0 solid var(--text);padding:0;cursor:pointer;background:var(--ok)}
+.device-dot.live{background:var(--ok)}
+.device-dot.stale{background:var(--warn)}
+.device-dot.fault,.device-dot.offline{background:var(--bad)}
+.device-dot.selected{border:2px solid var(--text)}
 .iconbtn,.tab,.btn,.key,.rowbtn,.cardbtn{border:0;cursor:pointer;color:var(--text)}
 .iconbtn{width:48px;height:48px;border-radius:10px;background:var(--card);font-size:20px;font-weight:700}
 .iconbtn:active,.btn:active,.tab:active,.cardbtn:active,.rowbtn:active{filter:brightness(1.15)}
@@ -160,6 +168,15 @@ button,input{font-family:inherit}
 .btn.ok{background:rgba(76,175,80,.16);color:var(--ok);border-color:var(--ok)}
 .btn.block{width:100%}
 .setup{display:flex;flex-direction:column;height:100%;gap:8px}
+.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;flex:none}
+.settings-card{border:1px solid var(--border);background:var(--card);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:6px;min-height:110px}
+.settings-card.full{grid-column:1 / -1}
+.settings-card .fakein{min-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.settings-card .btn{min-height:36px;padding:4px 8px;font-size:14px}
+.edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none}
+.edit-grid .field .fakein{min-height:44px}
+.level-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none}
+.level-grid .btn{min-height:36px;padding:4px 8px;font-size:14px}
 .steps{display:flex;gap:6px}
 .steps span{flex:1;text-align:center;padding:8px 4px;border-radius:8px;background:var(--card);color:var(--muted);font-size:13px;font-weight:800}
 .steps span.on{background:var(--accent);color:#111}
@@ -227,28 +244,28 @@ const SCENES = [
 ];
 
 const devices = [
-  {id:1,name:'House',growatt:'growatt',jk:'jk-bms',pin:'2468',enabled:true,state:'live',
+  {id:1,name:'House',growatt:'growatt',jk:'jk-bms',pin:'2468',ip:'192.168.8.231',enabled:true,state:'live',
    status:'PV Charging',code:5,pvW:1840,pvV:186.4,pvA:9.9,loadW:920,loadPct:28,gridV:231.2,gridHz:50.01,
    acW:0,acIn:0,battV:53.18,soc:78,battW:640,battA:12.0,flow:'Charging',invTemp:41.2,dcdc:38.6,buck:36.1,
    outV:230.4,outHz:50.00,today:8.4,total:2140,outCfg:'Solar battery utility (SBU)',chgCfg:'Solar first',
    errors:'None',bmsErrors:'None',cells:16,avg:3.324,delta:0.018,min:3.312,max:3.330,mos:29.4,
    charge:'ON',discharge:'ON',balance:'OFF',age:'just now',
    cellV:[3.322,3.324,3.321,3.326,3.323,3.325,3.320,3.324,3.322,3.327,3.312,3.324,3.323,3.330,3.321,3.325]},
-  {id:2,name:'Workshop',growatt:'growatt-shop',jk:'jk-shop',pin:'1357',enabled:true,state:'fault',
+  {id:2,name:'Workshop',growatt:'growatt-shop',jk:'jk-shop',pin:'1357',ip:'192.168.8.232',enabled:true,state:'fault',
    status:'Fault',code:3,pvW:0,pvV:12.1,pvA:0,loadW:410,loadPct:14,gridV:229.8,gridHz:49.98,
    acW:410,acIn:410,battV:51.40,soc:62,battW:-410,battA:-8.0,flow:'Discharging',invTemp:47.8,dcdc:44.0,buck:42.2,
    outV:229.6,outHz:49.98,today:1.1,total:860,outCfg:'Utility first',chgCfg:'Solar and utility',
    errors:'Fan is locked (01)',bmsErrors:'None',cells:16,avg:3.212,delta:0.022,min:3.201,max:3.223,mos:33.1,
    charge:'OFF',discharge:'ON',balance:'OFF',age:'8 s ago',
    cellV:[3.210,3.214,3.208,3.216,3.211,3.209,3.213,3.215,3.207,3.212,3.201,3.214,3.210,3.223,3.211,3.213]},
-  {id:3,name:'Cabin',growatt:'growatt-cabin',jk:'jk-cabin',pin:'',enabled:true,state:'stale',
+  {id:3,name:'Cabin',growatt:'growatt-cabin',jk:'jk-cabin',pin:'',ip:'192.168.8.233',enabled:true,state:'stale',
    status:'Battery Discharging',code:2,pvW:40,pvV:48.0,pvA:0.8,loadW:640,loadPct:22,gridV:0,gridHz:0,
    acW:0,acIn:0,battV:52.10,soc:54,battW:-600,battA:-11.5,flow:'Discharging',invTemp:36.4,dcdc:34.0,buck:33.2,
    outV:229.1,outHz:49.95,today:3.6,total:540,outCfg:'Solar first',chgCfg:'Only solar',
    errors:'None',bmsErrors:'None',cells:16,avg:3.256,delta:0.015,min:3.248,max:3.263,mos:27.8,
    charge:'OFF',discharge:'ON',balance:'ON',age:'4 min ago',
    cellV:[3.255,3.258,3.254,3.257,3.256,3.253,3.259,3.255,3.252,3.257,3.248,3.256,3.254,3.263,3.255,3.258]},
-  {id:4,name:'Garage',growatt:'growatt-garage',jk:'',pin:'9999',enabled:true,state:'offline',
+  {id:4,name:'Garage',growatt:'growatt-garage',jk:'',pin:'9999',ip:'',enabled:true,state:'offline',
    status:'—',code:null,pvW:null,pvV:null,pvA:null,loadW:null,loadPct:null,gridV:null,gridHz:null,
    acW:null,acIn:null,battV:null,soc:null,battW:null,battA:null,flow:'—',invTemp:null,dcdc:null,buck:null,
    outV:null,outHz:null,today:null,total:null,outCfg:'—',chgCfg:'—',
@@ -267,6 +284,7 @@ const ui = {
   scene:'live', screen:'home', selected:1, tab:'overview',
   setup:'wifi', firstBoot:false, wifiSsid:'Home-Solar', wifiIp:'192.168.8.50', wifiPass:'', mqttHost:'192.168.8.200', mqttPort:'1883',
   mqttUser:'', mqttPass:'', mqttTls:false, editId:null, draft:null,
+  syslogHost:'10.0.0.2', syslogPort:'5514', syslogTag:'ESPGrowattDisplay', syslogEnabled:true, syslogLevel:1,
   kb:null, kbShift:false, kbSym:false, dialog:null, toast:'', formError:'',
   lastCmd:'None', holdDelete:false, homeCount:4, homePage:0
 };
@@ -302,10 +320,27 @@ function renderScenes(){
     `<button type="button" data-scene="${id}" aria-pressed="${ui.scene===id}">${label}</button>`).join('');
 }
 
+function homeDevices(){ return devices.filter(d=>d.enabled && d.growatt); }
+function deviceDotsHtml(){
+  const list = homeDevices();
+  if(!list.length) return `<span class="device-dots"></span>`;
+  const count = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
+  const pages = Math.max(1, Math.ceil(list.length / count));
+  const page = pages > 1 ? (((ui.homePage || 0) % pages) + pages) % pages : 0;
+  const start = page * count, end = Math.min(start + count, list.length);
+  return `<span class="device-dots">${list.map((d, idx)=>`<button class="device-dot ${badgeClass(d.state)}${idx>=start && idx<end?' selected':''}" data-device-dot="${d.id}" aria-label="${d.name}"></button>`).join('')}</span>`;
+}
 function headerHome(){
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.2.8</div><div class="grow"></div>
-    <span class="pill ok"><span class="dot"></span>Wi-Fi</span>
-    <span class="pill ok"><span class="dot"></span>MQTT</span>
+  /* v1.2.16: icon-only, non-clickable Wi-Fi / MQTT status icons (no text
+     pills). Wi-Fi uses the LV_SYMBOL_WIFI arcs (0xF1EB); MQTT uses the
+     LV_SYMBOL_LOOP circular/loop symbol (0xF079) for the publish/subscribe
+     loop — replacing the former LV_SYMBOL_ENVELOPE envelope. Green (ok)
+     when connected, red (bad) when down. */
+  const wifiOk = !!ui.wifiSsid, mqttOk = !!ui.mqttHost;
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.2.16</div><div class="grow"></div>
+    <span class="hdr-icon ${wifiOk ? 'ok' : 'bad'}" aria-label="Wi-Fi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5c2.8-4.5 6-6.5 8-6.5s5.2 2 8 6.5"/><path d="M7.5 14c2.2-3.5 4.5-5 5.5-5s3.3 1.5 5.5 5"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+    <span class="hdr-icon ${mqttOk ? 'ok' : 'bad'}" aria-label="MQTT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7c3.5-2.5 7.5-2.5 11-1.5"/><path d="M15.5 4.5l2 2.5-2 1"/><path d="M19 17c-3.5 2.5-7.5 2.5-11 1.5"/><path d="M8.5 19.5l-2-2.5 2-1"/></svg></span>
+    ${deviceDotsHtml()}
     <button class="iconbtn" data-go="setup" aria-label="Settings">⚙</button></div>`;
 }
 function headerDevice(d){
@@ -332,7 +367,8 @@ function welcomeScreen(){
 const FIELD_LABEL = {
   wifiPass:'Wi-Fi password', mqttHost:'Broker address', mqttPort:'Broker port',
   mqttUser:'MQTT username', mqttPass:'MQTT password', name:'Device name',
-  growatt:'Growatt prefix', jk:'JK-BMS prefix', pin:'Command PIN'
+  growatt:'Growatt prefix', jk:'JK-BMS prefix', pin:'Command PIN',
+  ip:'Device IP address'
 };
 function entryScreen(){
   const secret = ['wifiPass','mqttPass','pin'].includes(ui.kb);
@@ -345,7 +381,7 @@ function entryScreen(){
 }
 
 function homeScreen(){
-  const list = enabledDevices();
+  const list = homeDevices();
   if(!list.length) return emptyScreen();
   /* v1.1.3: home_count pages the devices circularly; swipe left moves
    * home_page forward and swipe right moves it back (40 px
@@ -363,13 +399,12 @@ function homeScreen(){
    * form (Montserrat 14 values, 24 px title, 48 px metrics, no
    * info/more/note tail); the mockup keeps its generic metrics3 card
    * rendering and does not render the compact view-3 rows. */
-   * The view (single/dual/grid) follows the number of cards on the page. */
   const count = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
   const pages = Math.max(1, Math.ceil(list.length / count));
   ui.homePage = pages > 1 ? (((ui.homePage || 0) % pages) + pages) % pages : 0;
   const pageList = list.slice(ui.homePage * count, ui.homePage * count + count);
-  const pageIndicator = pages > 1 ? `<div class="pill">${ui.homePage + 1} / ${pages}</div>` : '';
-  return `<section class="screen">${headerHome()}${pageIndicator}<div class="body"><div class="grid4">${
+  /* v1.2.9: header dots replace the old "n / pages" indicator (see deviceDotsHtml()). */
+  return `<section class="screen">${headerHome()}<div class="body"><div class="grid4">${
     pageList.map(d=>`<button class="cardbtn ${d.state==='fault'?'fault':d.state==='stale'?'stale':d.state==='offline'?'offline':''}" data-open="${d.id}">
       <div class="top"><div class="name">${d.name}</div><span class="badge ${badgeClass(d.state)}">${stateLabel(d.state)}</span></div>
       <div class="metrics3">
@@ -580,9 +615,11 @@ function batteryBody(d){
 
 function controlsBody(d){
   const pinNote = d.pin ? 'Commands use the PIN saved for '+d.name+'.' : 'No PIN saved for '+d.name+'. Set one in Settings before sending a command.';
+  const ipNote = d.ip ? 'Ping / Restart use IP ' + d.ip + ' (TCP 1234).' : 'No IP configured. Set one in Settings to enable Ping and Restart.';
   return `<div class="device-body"><div class="panel"><div class="kv"><span>Selected device</span><b>${d.name} · ${d.growatt}</b></div>
     <div class="kv"><span>Last command</span><b>${ui.lastCmd}</b></div>
-    <div class="sub">${pinNote}</div></div>
+    <div class="kv"><span>IP address</span><b>${d.ip||'Not set'}</b></div>
+    <div class="sub">${pinNote}</div><div class="sub">${ipNote}</div></div>
     <div class="ctrl">
       <button class="btn" data-cmd="start">Start polling</button>
       <button class="btn" data-cmd="stop">Stop polling</button>
@@ -590,7 +627,13 @@ function controlsBody(d){
       <button class="btn ok" data-cmd="on">Output on</button>
       <button class="btn danger" data-cmd="off">Output off</button>
       <button class="btn danger" data-cmd="reset">Reboot inverter ESP</button>
-    </div></div>`;
+      <!-- v1.2.14: Ping and Restart in the same 2-column grid (4th row),
+           same .btn sizing/stretch as the six command buttons; Restart keeps
+           the danger (dark-red) style matching Output off / Reboot. -->
+      <button class="btn" data-ping="1">Ping</button>
+      <button class="btn danger" data-restart="1">Restart</button>
+    </div>
+    <div class="sub">${ui.pingStatus||''}</div></div>`;
 }
 
 function dialogHtml(){
@@ -602,7 +645,8 @@ function dialogHtml(){
     now:['Poll now?','Ask '+d.name+' for one immediate read.','Send poll',false],
     on:['Turn output on?','This enables AC output on '+d.name+'. Confirm the load is safe.','Turn output on',true],
     off:['Turn output off?','This disables AC output on '+d.name+'. Loads on that inverter will lose power.','Turn output off',true],
-    reset:['Reboot '+d.name+'?','The inverter ESP will restart. Monitoring pauses until it reconnects.','Reboot',true]
+    reset:['Reboot '+d.name+'?','The inverter ESP will restart. Monitoring pauses until it reconnects.','Reboot',true],
+    restart:['Restart '+d.name+'?','Sends PIN then RESET to '+ (d.ip||'No IP set') + ':1234. The device will reboot.','Restart',true]
   };
   const item = map[ui.dialog.action];
   return `<div class="overlay"><div class="dialog ${item[3]?'strong':''}">
@@ -613,21 +657,26 @@ function dialogHtml(){
 }
 
 function mainBody(){
-  /* SETUP_MAIN landing page (v1.1.0): shows the assigned STA IP (plain hyphen)
-   * and the home display count (1, 2, or 4 devices per page). */
+  /* SETUP_MAIN landing page (v1.2.13): 2-column grid of compact 110 px
+   * cards — Wi-Fi + MQTT Broker side by side, Syslog + Home display side by
+   * side, Devices full-width below. Total: 3 rows × 110 + 2×6 gap + 12
+   * padding = 354 px <= 428 px BODY_H, no scroll, status truncated with
+   * ellipsis, 36 px buttons. */
   const ssid = ui.wifiSsid || 'Home-Solar';
   const ip = ui.wifiIp || '192.168.8.50';
   const homeCount = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
-  return `<div class="setup">
-    <div class="field"><label>Wi-Fi</label><div class="fakein">${ssid} - ${ip}</div></div>
-    <button class="btn" data-setup="wifi">Change Wi-Fi</button>
-    <div class="field"><label>MQTT Broker</label><div class="fakein">${ui.mqttHost || '192.168.8.200'}:${ui.mqttPort || '1883'}${ui.mqttTls ? '  TLS' : ''}</div></div>
-    <button class="btn" data-setup="mqtt">Change broker</button>
-    <div class="field"><label>Home display</label><div class="fakein">Show ${homeCount} device${homeCount === 1 ? '' : 's'} per page</div></div>
-    <button class="btn" data-setup="home-count">Change home display</button>
-    <div class="field"><label>Devices</label><div class="fakein">${enabledDevices().length} of 4 devices configured</div></div>
-    <button class="btn" data-setup="devices">Manage devices</button>
-  </div>`;
+  return `<div class="setup"><div class="settings-grid">
+    <div class="settings-card"><div class="field"><label>Wi-Fi</label><div class="fakein">${ssid} - ${ip}</div></div>
+      <button class="btn" data-setup="wifi">Change Wi-Fi</button></div>
+    <div class="settings-card"><div class="field"><label>MQTT Broker</label><div class="fakein">${ui.mqttHost || '192.168.8.200'}:${ui.mqttPort || '1883'}${ui.mqttTls ? '  TLS' : ''}</div></div>
+      <button class="btn" data-setup="mqtt">Change broker</button></div>
+    <div class="settings-card"><div class="field"><label>Syslog</label><div class="fakein">${ui.syslogHost || '10.0.0.2'}:${ui.syslogPort || '5514'}${ui.syslogEnabled ? '  On' : '  Off'}</div></div>
+      <button class="btn" data-setup="syslog">Change syslog</button></div>
+    <div class="settings-card"><div class="field"><label>Home display</label><div class="fakein">Show ${homeCount} device${homeCount === 1 ? '' : 's'} per page</div></div>
+      <button class="btn" data-setup="home-count">Change home display</button></div>
+    <div class="settings-card full"><div class="field"><label>Devices</label><div class="fakein">${enabledDevices().length} of 4 devices configured</div></div>
+      <button class="btn" data-setup="devices">Manage devices</button></div>
+  </div></div>`;
 }
 
 function homeCountBody(){
@@ -646,6 +695,7 @@ function setupScreen(){
   else if(ui.setup==='home-count') body = homeCountBody();
   else if(ui.setup==='wifi') body = wifiBody();
   else if(ui.setup==='mqtt') body = mqttBody();
+  else if(ui.setup==='syslog') body = syslogBody();
   else if(ui.setup==='devices') body = devicesBody();
   else if(ui.setup==='edit') body = editBody();
   return `<section class="screen">${headerSetup(title)}<div class="body">${body}</div></section>`;
@@ -687,12 +737,16 @@ function devicesBody(){
 
 function editBody(){
   const d = ui.draft;
+  /* v1.2.13: 2-column grid, 5 fields in 3 rows (2 per row) at 64 px field
+   * height, 44 px touch buttons, then toggle + 52 px action row. Total
+   * ≈ 3×64 + 2×6 + 44 + 52 + gaps + padding = 336 px <= 428 px BODY_H. */
   return `<div class="setup">
-    <div class="formgrid">
+    <div class="edit-grid">
       <div class="field"><label>Name</label><button class="fakein ${ui.kb==='name'?'focus':''}" data-kb="name">${d.name||'Name'}</button></div>
       <div class="field"><label>Growatt prefix</label><button class="fakein ${ui.kb==='growatt'?'focus':''}" data-kb="growatt">${d.growatt||'growatt'}</button></div>
       <div class="field"><label>JK-BMS prefix</label><button class="fakein ${ui.kb==='jk'?'focus':''}" data-kb="jk">${d.jk||'Optional'}</button></div>
       <div class="field"><label>Command PIN</label><button class="fakein ${ui.kb==='pin'?'focus':''}" data-kb="pin">${d.pin?'•'.repeat(d.pin.length):'Leave blank to keep saved'}</button></div>
+      <div class="field"><label>IP address</label><button class="fakein ${ui.kb==='ip'?'focus':''}" data-kb="ip">${d.ip||'Not set'}</button></div>
     </div>
     <button class="rowbtn" data-enable="1"><span><b>Show on overview</b><div class="meta">Disabled devices stay saved</div></span><span>${d.enabled?'On':'Off'}</span></button>
     ${ui.formError?`<div class="err">${ui.formError}</div>`:''}
@@ -701,6 +755,23 @@ function editBody(){
       <button class="btn danger" data-delete="1">${ui.holdDelete?'Tap again to delete':'Delete'}</button>
       <button class="btn primary" data-save="1">Save device</button>
     </div>
+  </div>`;
+}
+
+function syslogBody(){
+  const levels = ['Debug','Info','Warn','Error'];
+  return `<div class="setup">
+    <div class="formgrid">
+      <div class="field"><label>Syslog host</label><button class="fakein ${ui.kb==='syslogHost'?'focus':''}" data-kb="syslogHost">${ui.syslogHost||'10.0.0.2'}</button></div>
+      <div class="field"><label>Port</label><button class="fakein ${ui.kb==='syslogPort'?'focus':''}" data-kb="syslogPort">${ui.syslogPort||'5514'}</button></div>
+      <div class="field"><label>Tag</label><button class="fakein ${ui.kb==='syslogTag'?'focus':''}" data-kb="syslogTag">${ui.syslogTag||'ESPGrowattDisplay'}</button></div>
+    </div>
+    <button class="rowbtn" data-toggle-syslog="1"><span><b>Syslog</b></span><span>${ui.syslogEnabled?'On':'Off'}</span></button>
+    <div class="level-grid">
+      ${levels.map((n,i)=>`<button class="btn ${ui.syslogLevel===i?'primary':''}" data-level="${i}">Level: ${n}${ui.syslogLevel===i?' (current)':''}</button>`).join('')}
+    </div>
+    ${ui.formError?`<div class="err">${ui.formError}</div>`:''}
+    <div class="actions"><button class="btn" data-setup="main">Back</button><button class="btn primary" data-save-syslog="1">Save syslog</button></div>
   </div>`;
 }
 
@@ -727,7 +798,7 @@ function fieldValue(){
   if(ui.kb==='mqttPort') return ui.mqttPort;
   if(ui.kb==='mqttUser') return ui.mqttUser;
   if(ui.kb==='mqttPass') return ui.mqttPass;
-  if(ui.draft && ['name','growatt','jk','pin'].includes(ui.kb)) return ui.draft[ui.kb]||'';
+  if(ui.draft && ['name','growatt','jk','pin','ip'].includes(ui.kb)) return ui.draft[ui.kb]||'';
   return '';
 }
 function setField(v){
@@ -736,7 +807,7 @@ function setField(v){
   else if(ui.kb==='mqttPort') ui.mqttPort=v;
   else if(ui.kb==='mqttUser') ui.mqttUser=v;
   else if(ui.kb==='mqttPass') ui.mqttPass=v;
-  else if(ui.draft && ['name','growatt','jk','pin'].includes(ui.kb)) ui.draft[ui.kb]=v;
+  else if(ui.draft && ['name','growatt','jk','pin','ip'].includes(ui.kb)) ui.draft[ui.kb]=v;
 }
 
 function uniqueError(draft){
@@ -746,6 +817,7 @@ function uniqueError(draft){
   if(draft.enabled && others.some(d=>d.growatt===draft.growatt.trim())) return 'That Growatt prefix is already used by another device.';
   if(draft.enabled && draft.jk.trim() && others.some(d=>d.jk && d.jk===draft.jk.trim())) return 'That JK-BMS prefix is already used by another device.';
   if(draft.pin && (draft.pin.length<4 || draft.pin.length>31)) return 'PIN must be 4 to 31 characters.';
+  if(draft.ip && !/^(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-5][0-9])\.(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-5][0-9])\.(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-5][0-9])\.(?:[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-5][0-9])$/.test(draft.ip.trim())) return 'Device IP must be an IPv4 dotted-quad (e.g. 192.168.8.231) or empty.';
   return '';
 }
 
@@ -766,6 +838,17 @@ document.addEventListener('click', (ev)=>{
   const t = ev.target.closest('button');
   if(!t) return;
   if(t.dataset.scene){ setScene(t.dataset.scene); return; }
+  if(t.dataset.deviceDot){
+    /* Tap a header device dot: jump to the page containing that device
+     * (enabled-order index / homeCount), without opening the card. */
+    const list = homeDevices();
+    const idx = list.findIndex(d=>d.id===Number(t.dataset.deviceDot));
+    if(idx<0) return;
+    const count = [1, 2, 4].includes(ui.homeCount) ? ui.homeCount : 4;
+    ui.homePage = Math.floor(idx / count);
+    ui.screen = 'home';
+    render(); return;
+  }
   if(t.dataset.go==='home'){ ui.screen = ui.scene==='empty' ? 'empty' : 'home'; ui.kb=null; ui.firstBoot=false; render(); return; }
   if(t.dataset.go==='welcome'){ ui.screen='welcome'; ui.kb=null; render(); return; }
   if(t.dataset.go==='kb-cancel'){ ui.kb=null; render(); return; }
@@ -780,6 +863,9 @@ document.addEventListener('click', (ev)=>{
   if(t.dataset.setup){ ui.setup=t.dataset.setup; ui.kb=null; ui.formError=''; ui.holdDelete=false; render(); return; }
   if(t.dataset.ssid){ ui.wifiSsid=t.dataset.ssid; ui.kb='wifiPass'; render(); return; }
   if(t.dataset.tls){ ui.mqttTls=!ui.mqttTls; render(); return; }
+  if(t.dataset.level){ ui.syslogLevel=Number(t.dataset.level); render(); return; }
+  if(t.dataset.toggleSyslog){ ui.syslogEnabled=!ui.syslogEnabled; render(); return; }
+  if(t.dataset.saveSyslog){ ui.setup='main'; ui.formError=''; render(); return; }
   if(t.dataset.kb){ ui.kb=t.dataset.kb; render(); return; }
   if(t.dataset.edit){
     const d = devices.find(x=>x.id===Number(t.dataset.edit));
@@ -806,6 +892,20 @@ document.addEventListener('click', (ev)=>{
     if(idx>=0) devices.splice(idx,1);
     ui.setup='devices'; ui.holdDelete=false; render(); return;
   }
+  if(t.dataset.ping){
+    const d = dev();
+    ui.pingStatus = d.ip ? 'Ping: 12 ms (loss 0%)' : 'No IP configured';
+    ui.toast = ui.pingStatus; render();
+    setTimeout(()=>{ui.toast=''; render();}, 1800);
+    return;
+  }
+  if(t.dataset.restart){
+    const d = dev();
+    if(!d.ip){ ui.pingStatus='No IP configured'; ui.toast=ui.pingStatus; render(); return; }
+    if(!d.pin){ ui.pingStatus='No PIN saved'; ui.toast=ui.pingStatus; render(); return; }
+    ui.dialog = {kind:'strong', action:'restart'};
+    render(); return;
+  }
   if(t.dataset.cmd){
     const d = dev();
     if(!d.pin){ ui.screen='setup'; ui.setup='devices'; render(); return; }
@@ -814,7 +914,7 @@ document.addEventListener('click', (ev)=>{
   }
   if(t.dataset.dialog==='cancel'){ ui.dialog=null; render(); return; }
   if(t.dataset.dialog==='ok'){
-    const names = {start:'Start polling',stop:'Stop polling',now:'Poll now',on:'Output on',off:'Output off',reset:'Reboot'};
+    const names = {start:'Start polling',stop:'Stop polling',now:'Poll now',on:'Output on',off:'Output off',reset:'Reboot',restart:'Restart'};
     ui.lastCmd = names[ui.dialog.action]+' sent to '+dev().name;
     ui.toast = ui.lastCmd;
     ui.dialog=null; render();

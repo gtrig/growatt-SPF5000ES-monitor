@@ -2,6 +2,197 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.2.16 — 2026-12-27
+
+- Display: replace the MQTT header icon with `LV_SYMBOL_LOOP` (0xF079).
+  In `display/main/ui.c` `make_header()` (home only), `g_ui.mqtt_icon`
+  now renders `LV_SYMBOL_LOOP` instead of the v1.2.15
+  `LV_SYMBOL_ENVELOPE` (0xF0E0) — the circular/loop symbol, better
+  suited to MQTT's publish/subscribe loop. The Wi-Fi icon
+  (`LV_SYMBOL_WIFI`, 0xF1EB), 24×24 sizing, non-clickable handling, and
+  the `refresh_home()` colour logic (`COL_OK` green when
+  `mqtt_mon_connected()`, `COL_BAD` red when down, no text) are unchanged.
+  Mockup (`display/ui/lcd_monitor_mockup.html`): the MQTT envelope SVG is
+  replaced with a circular-arrows loop SVG, keeping the green (`ok`) /
+  red (`bad`) status states. The mockup header now shows v1.2.16.
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.16`, and the six
+  `main/web_ui.c` header versions and the mockup header.
+
+## 1.2.15 — 2026-12-27
+
+- Display: replace the Wi-Fi / MQTT text pills in the home header with
+  icon-only status indicators. In `display/main/ui.c` `make_header()`
+  (home only), the two `label()` calls are replaced by `LV_SYMBOL_WIFI`
+  (0xF1EB) and `LV_SYMBOL_ENVELOPE` (0xF0E0 — the only messaging symbol
+  in the LVGL symbol font, standing in for MQTT), each rendered with
+  `&lv_font_montserrat_16`, sized 24×24, centred, and non-clickable.
+  `refresh_home()` in `display/main/ui_home.c` now sets only the icon
+  colour (no text): `COL_OK` (green) when `wifi_app_connected()` /
+  `mqtt_mon_connected()`, `COL_BAD` (red) when down — the same green/red
+  states as the former pills. The handles are renamed
+  `g_ui.wifi_pill` / `g_ui.mqtt_pill` to `g_ui.wifi_icon` /
+  `g_ui.mqtt_icon` in `ui_state.h` / `ui_state.c`. Mockup
+  (`display/ui/lcd_monitor_mockup.html`): `headerHome()` replaces the
+  `.pill` text spans with `.hdr-icon` SVG glyphs (Wi-Fi arcs / envelope),
+  green (`ok`) when connected, red (`bad`) when down. Clock, brand/version,
+  device dots, and the Settings button are unchanged. The mockup header now
+  shows v1.2.15.
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.15`, and the six
+  `main/web_ui.c` header versions and the mockup header.
+
+## 1.2.14 — 2026-12-27
+
+- Display: make the Controls-tab Ping and Restart buttons look and behave
+  like the other six command buttons. In `display/main/ui_device.c`
+  `build_controls()`, extend the 2-column LVGL grid (`LV_LAYOUT_GRID`,
+  `LV_GRID_FR(1)` x 2) from 3 to 4 rows, add Ping at row 3 column 0 and
+  Restart at row 3 column 1, both with `LV_GRID_ALIGN_STRETCH` via the
+  same `button()` helper and `COL_TEXT` foreground. Ping uses `COL_CARD2`
+  (same as Start/Stop/Poll); Restart uses the dark red `0x3a1b1b` (same as
+  Output off / Reboot inverter ESP), not the bright red `COL_BAD`. Remove
+  the separate `action_row()` call and the `lv_obj_set_size()` calls
+  (120×44 / 140×44) for Ping/Restart. Keep the `ctrl_ping_btn` /
+  `ctrl_restart_btn` assignments, the `ask_ping` / `ask_restart` handlers,
+  the dialog behaviour, the info panel / status line, and the grid's
+  `flex_grow(1)` layout. Mockup (`display/ui/lcd_monitor_mockup.html`):
+  merge the separate Ping/Restart `.ctrl` div into the same 2-column
+  grid as the six command buttons (4th row), with the status line moved
+  below the grid.
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.14`, and the six
+  `main/web_ui.c` header versions and the mockup header. Mockup
+  (`display/ui/lcd_monitor_mockup.html`) now shows v1.2.14.
+
+## 1.2.13 — 2026-12-27
+
+- Display: fix Settings page overflow/stretch seen in v1.2.12 (cards
+  rendered full-height instead of 110 px). Root cause in
+  `display/main/ui_setup.c`: `settings_card()` set `lv_obj_set_height(card,
+  110)` and a 36 px button, but the parent `grid` (row-wrap) and `body`
+  (column) used default flex alignment, so LVGL stretched flex items to
+  the row/container height, overriding the 110 px. Fix: in
+  `build_settings_main()` set grid height explicitly to `226` (2 rows ×
+  110 + 6 pad_row), set `lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START,
+  LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START)` and the same on `body`;
+  in `settings_card()` add `lv_obj_set_flex_grow(card, 0)` and START
+  flex_align on the card (and its 36 px button) — the full-width
+  Devices card inherits these via `settings_card()`. In `field_btn()`
+  and the Edit-device grid, set flex_align START and flex_grow(0),
+  and replace the flex_grow(1) auto-size with an explicit grid height
+  of `204`
+  (3 rows × 64 + 2×6) so the 64 px field height is respected. The
+  MQTT / Syslog field grids and the Syslog `level_grid` (78 px)
+  get the same START / no-grow discipline. No behaviour, navigation
+  targets, text, or font sizes changed.
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.13`, and the six
+  `main/web_ui.c` header versions and the mockup header. Mockup
+  (`display/ui/lcd_monitor_mockup.html`) now shows v1.2.13.
+
+## 1.2.12 — 2026-12-27
+
+- Display: redesign the Settings landing page (`build_settings_main()` in
+  `display/main/ui_setup.c`) so all five sections fit in `BODY_H` (428 px)
+  with no overflow or scroll. The page is now a 2-column row-wrap grid of
+  compact 110 px cards (Montserrat 14 title + single-line status,
+  dot-truncated, + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT Broker
+  side by side, Syslog + Home display side by side, Devices full-width
+  below. Total: 3 rows × 110 + 2 × 6 pad_row + 2 × 6 pad_all = 354 px.
+  All navigation targets preserved (`setup_nav` to
+  `SETUP_WIFI`/`SETUP_MQTT`/`SETUP_SYSLOG`/`SETUP_HOME_COUNT`/`SETUP_DEVICES`).
+- Display: Edit-device page — removed the fixed 160 px grid height that
+  clipped 5 `field_btn()` calls (3 rows). The grid is now flex-grow /
+  auto-sized to 3 rows of 64 px fields (204 px total), with the toggle
+  (44 px) and `ACTION_H` (52 px) row fitting within 336 px ≤ 428 px.
+  `field_btn()` height reduced 72 → 64 px (44 px touch target preserved).
+  No field removed: Name, Growatt prefix, JK-BMS prefix, Command PIN,
+  IP address, plus the enabled toggle and Delete/Save/Cancel actions.
+- Display: `SETUP_SYSLOG` — level selector is now a 2-column grid of
+  36 px buttons (2 rows × 36 + 6 pad_row = 78 px) instead of four
+  full-width 44 px buttons. Total: 160 + 8 + 44 + 8 + 78 + 8 + 52 + 20
+  = 376 px ≤ 428 px. Behaviour unchanged (`toggle_syslog_enabled`,
+  `set_syslog_level`, `save_syslog`).
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.12`, and the six
+  `main/web_ui.c` header versions and the mockup header. Mockup
+  (`display/ui/lcd_monitor_mockup.html`) now shows the 2-column
+  Settings cards, the 64 px Edit-device grid, and a 2-column
+  Syslog level selector.
+
+## 1.2.11 — 2026-12-27
+
+- Display: ping and restart of devices from the display. New
+  `display/main/device_ping.c` / `.h` worker task (PSRAM stack, 16 KiB,
+  priority 6, `MALLOC_CAP_SPIRAM`) queues requests from the LVGL task and
+  never blocks `net_task` or `mqtt_mon_poll()`. Ping uses the lwIP
+  `esp_ping_new_session` internal thread (ICMP Echo, `SOCK_RAW`,
+  4 s timeout, `count=1`) and reports reachable / RTT / loss.
+  Restart connects TCP to `<ip>:1234`, sends `PIN <stored pin>`, waits
+  for `PIN accepted`, sends `RESET`, waits for `Resetting...`, then
+  closes. Handles no IP, invalid IP, no PIN, Wi-Fi not connected,
+  OTA/paused, and already-busy. Results publish via
+  `device_ping_poll_result()` on the 400 ms LVGL tick.
+- Display: new `ip` field (`DISPLAY_IP_LEN` 16) on
+  `display_device_cfg_t`, persisted in NVS `lcdmon` as `d%d_ip`, validated
+  as IPv4 dotted-quad (empty allowed) in `settings_valid_ip()`, exposed
+  as `FIELD_DEVICE_IP` in the Edit-device UI. Invalid stored IPs are
+  cleared on load. Controls tab gains Ping and Restart buttons and an
+  IP/status line; Restart uses a red confirmation dialog (reusing
+  `dialog_ok()`).
+- Inverter: enable PSRAM (`CONFIG_SPIRAM=y`, OCT, 80 MHz, `USE_MALLOC`,
+  `XIP_FROM_PSRAM`) in `sdkconfig.defaults` so `syslog_client_init()`
+  allocations (queue, work buffers, 6 KiB task stack) succeed — the
+  syslog task previously failed deterministically and `GET /syslog_status`
+  reported `sent=0`. `main/syslog_client.c` now logs
+  `largest_free_internal` / `largest_free_psram` on allocation failures
+  to distinguish SPIRAM-disabled from fragmentation.
+- Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.11`, and the six
+  `main/web_ui.c` header versions and the mockup header. Mockup adds the
+  IP field and Ping/Restart buttons in Controls.
+
+## 1.2.10 — 2026-12-27
+
+- Fix display MQTT intermittent failure in `display/main/mqtt_mon.c` only:
+  `MQTT_EVENT_DISCONNECTED` now reuses the existing `s_next_retry_ms`
+  backoff mechanism with a fixed 5 s disconnect backoff (no
+  `s_start_failures` increment), so `mqtt_mon_poll()` does not retry
+  `start_client()` immediately while Wi-Fi is still reconnecting
+  (`esp_wifi_connect()` on disconnect is immediate by design).
+  `mqtt_mon_poll()` also defers `start_client()` until Wi-Fi has been
+  connected for 3 s (`WIFI_STABLE_MS`, tracked from the first poll that
+  sees `wifi_app_connected()`), and `reset_start_backoff()` clears both
+  backoff and Wi-Fi stability tracking on successful start, pause, or
+  apply. `record_start_failure()` and the `start_client()` logs now
+  include `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`
+  (`largest_free_internal`) alongside `free_internal`/`free_heap`, so
+  future captures show whether the largest contiguous internal block,
+  not total free, constrains the upstream 6,144-byte MQTT worker task.
+  No change to `buffer.size` (8192), `s_payload[6144]`, or the upstream
+  task stack, and no change to the inverter MQTT client. The
+  `display/patches/mqtt_client_psram.patch` is still not applied (no
+  clean component override in ESP-IDF 5.5.6); documented only.
+  Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.10`, and the six
+  `main/web_ui.c` header versions and the mockup header.
+
+## 1.2.9 — 2026-12-27
+
+- Replace the home header `"n / pages"` indicator with one 16×16 circular
+  dot per enabled device (config order, `enabled && growatt[0]`), keyed by
+  device slot index in `home_state.device_dots`. Dots are filled by
+  `state_color(model_view_state())` — green `LIVE`, amber `STALE`, red
+  `FAULT` / `OFFLINE` — and get a 2 px `COL_TEXT` border when their device
+  is on the current home page; `refresh_home()` updates fill and border
+  every 400 ms tick. Tapping a dot jumps to the page containing that device
+  (`enabled_index / settings_home_count()`) without opening the card.
+  No `"n / pages"` label remains; dots are shown even on single pages.
+  Bump both `DISPLAY_VERSION` (`display/main/ui_common.h`) and
+  `ESPGROWATT_VERSION` (`main/config.h`) to `1.2.9`, and the six
+  `main/web_ui.c` header versions and the mockup header.
+
 ## 1.2.8 — 2026-12-27 (`add9f10`, `6d58357`)
 
 - Fix syslog stack-overflow boot loop in both projects: remove stack-local `record[2048]` / `sd[512]` / `msg[352]` from `syslog_client_log_v()`; heap-allocate work buffers once in `syslog_client_init()` via `syslog_alloc_work_buffers()` (PSRAM, `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`) and reuse under `syslog_lock_queue()`; write directly into the 256-byte queue entry (`SYSLOG_QUEUE_LEN 256`, `s_work_msg` = `SYSLOG_QUEUE_LEN - 160` = 96 B, `s_work_sd` = 512 B) with explicit truncation handling.

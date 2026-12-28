@@ -13,6 +13,19 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# PSRAM (mirrors display/sdkconfig.defaults): required for the inverter
+# syslog client. syslog_client_init() allocates the queue, work buffers
+# and the 6 KiB task stack with MALLOC_CAP_SPIRAM; with SPIRAM disabled
+# those allocations return NULL deterministically (free_heap ~= internal
+# DRAM only), the init returns without starting the task, and
+# GET /syslog_status reports enabled:true with sent/dropped/queued all
+# zero — never a gate or sendto() failure.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 # Bluetooth: NimBLE only (JK-BMS via BLE, no Bluedroid / no BR/EDR)
 CONFIG_BT_ENABLED=y
 CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y

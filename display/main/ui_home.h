@@ -45,8 +45,11 @@ void home_gesture(lv_event_t *e);
 const char *home_short_output_cfg(int code);
 /* Maps a charge_config to a short label (Solar first/Solar+utility/Only solar). */
 const char *home_short_charge_cfg(int code);
-/* Refreshes header pills and every home card from the live model snapshot. */
+/* Refreshes header icons and every home card from the live model snapshot. */
 void refresh_home(void);
+/* Event handler: tap a home header device dot -> jump to the page containing
+ * that device (does not open the device card). */
+void home_device_dot_clicked(lv_event_t *e);
 
 /* Shared header/navigation helpers used by build_home() and ui.c. */
 lv_obj_t *make_header(lv_obj_t *parent, const char *title, bool home, bool device);

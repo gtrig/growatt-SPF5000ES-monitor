@@ -8,6 +8,7 @@
 #define DISPLAY_NAME_LEN 24
 #define DISPLAY_PREFIX_LEN 32
 #define DISPLAY_PIN_LEN 32
+#define DISPLAY_IP_LEN 16
 
 /* Home display count: how many devices to show per home page (1, 2, or 4).
  * The default shows all devices (4), preserving pre-1.1.0 layouts. */
@@ -20,6 +21,10 @@ typedef struct {
     char growatt[DISPLAY_PREFIX_LEN];
     char jk[DISPLAY_PREFIX_LEN];
     char pin[DISPLAY_PIN_LEN];
+    /* IPv4 dotted-quad for ping / TCP 1234 restart. Empty means no IP
+     * configured; only valid dotted-quads are accepted (see
+     * settings_valid_ip()). */
+    char ip[DISPLAY_IP_LEN];
     bool enabled;
 } display_device_cfg_t;
 
@@ -64,3 +69,7 @@ int settings_home_count(void);
 bool settings_set_home_count(int count);
 /* Validates that enabled devices have names and unique Growatt/JK prefixes. */
 bool settings_prefixes_unique(const display_settings_t *cfg, char *err, size_t err_len);
+/* Returns true if ip is empty or a valid IPv4 dotted-quad (four octets
+ * 0-255, decimal digits only, no leading zeros except the octet 0 itself).
+ * Empty is allowed. */
+bool settings_valid_ip(const char *ip);

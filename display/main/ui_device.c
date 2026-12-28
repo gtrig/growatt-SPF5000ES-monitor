@@ -6,6 +6,7 @@
 #include "ui_state.h"
 #include "ui_flow.h"
 #include "ui_home.h"
+#include "device_ping.h"
 #include "model.h"
 #include "mqtt_mon.h"
 #include "settings.h"
@@ -252,6 +253,58 @@ void dialog_cancel(lv_event_t *e)
 {
     LV_UNUSED(e);
     g_ui.dialog = false;
+    g_ui.dialog_is_restart = false;
+    show_screen(SCR_DEVICE);
+}
+
+/* Helper: set a toast from a device_ping immediate status. */
+static void toast_ping_status(device_ping_status_t status)
+{
+    snprintf(g_ui.toast, sizeof(g_ui.toast), "%s", device_ping_status_text(status));
+    g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+}
+
+/* Event handler: start an ICMP ping for the selected device. */
+void ask_ping(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (!valid_device_index(g_ui.selected)) return;
+    device_ping_status_t status = device_ping_ping(g_ui.selected);
+    if (status == DEVICE_PING_OK) {
+        snprintf(g_ui.toast, sizeof(g_ui.toast), "Pinging %s...", settings_get()->devices[g_ui.selected].ip);
+        g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+    } else {
+        toast_ping_status(status);
+    }
+    show_screen(SCR_DEVICE);
+}
+
+/* Event handler: ask for confirmation before restarting via TCP 1234. */
+void ask_restart(lv_event_t *e)
+{
+    LV_UNUSED(e);
+    if (!valid_device_index(g_ui.selected)) return;
+    display_device_cfg_t *dev = &settings_get()->devices[g_ui.selected];
+    if (!dev->ip[0]) {
+        snprintf(g_ui.toast, sizeof(g_ui.toast), "No IP configured");
+        g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+        show_screen(SCR_DEVICE);
+        return;
+    }
+    if (!settings_valid_ip(dev->ip)) {
+        snprintf(g_ui.toast, sizeof(g_ui.toast), "Invalid IP address");
+        g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+        show_screen(SCR_DEVICE);
+        return;
+    }
+    if (!dev->pin[0]) {
+        snprintf(g_ui.toast, sizeof(g_ui.toast), "No PIN saved");
+        g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+        show_screen(SCR_DEVICE);
+        return;
+    }
+    g_ui.dialog_is_restart = true;
+    g_ui.dialog = true;
     show_screen(SCR_DEVICE);
 }
 
@@ -260,16 +313,30 @@ void dialog_ok(lv_event_t *e)
 {
     LV_UNUSED(e);
     if (!valid_device_index(g_ui.selected)) return;
+    if (g_ui.dialog_is_restart) {
+        device_ping_status_t status = device_ping_restart(g_ui.selected);
+        if (status == DEVICE_PING_OK) {
+            snprintf(g_ui.toast, sizeof(g_ui.toast), "Restarting %s...", settings_get()->devices[g_ui.selected].ip);
+            g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+        } else {
+            toast_ping_status(status);
+        }
+        g_ui.dialog = false;
+        g_ui.dialog_is_restart = false;
+        show_screen(SCR_DEVICE);
+        return;
+    }
     bool ok = cmd_uses_jk(g_ui.pending_cmd)
         ? mqtt_mon_send_jk(g_ui.selected, cmd_leaf(g_ui.pending_cmd), cmd_word(g_ui.pending_cmd))
         : mqtt_mon_send(g_ui.selected, cmd_leaf(g_ui.pending_cmd), cmd_word(g_ui.pending_cmd));
     snprintf(g_ui.toast, sizeof(g_ui.toast), ok ? "Command sent" : "Command failed");
     g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
     g_ui.dialog = false;
+    g_ui.dialog_is_restart = false;
     show_screen(SCR_DEVICE);
 }
 
-/* Builds the Controls tab (device info + 6 command buttons). */
+/* Builds the Controls tab (device info + 8 command buttons in a 2x4 grid). */
 void build_controls(void)
 {
     lv_obj_set_flex_flow(device_state.body, LV_FLEX_FLOW_COLUMN);
@@ -278,14 +345,16 @@ void build_controls(void)
     lv_obj_set_width(info, LV_PCT(100));
     kv_row(info, "Selected device", &device_state.ctrl_dev);
     kv_row(info, "Last command", &device_state.ctrl_last);
+    kv_row(info, "IP address", &device_state.ctrl_ip);
     device_state.ctrl_pin = label(info, "", &lv_font_montserrat_14, COL_MUTED);
+    device_state.ctrl_status = label(info, "", &lv_font_montserrat_14, COL_MUTED);
     lv_obj_t *grid = lv_obj_create(device_state.body);
     style_screen(grid);
     lv_obj_set_width(grid, LV_PCT(100));
     lv_obj_set_flex_grow(grid, 1);
     lv_obj_set_layout(grid, LV_LAYOUT_GRID);
     static int32_t cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
-    static int32_t rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+    static int32_t rows[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
     lv_obj_set_grid_dsc_array(grid, cols, rows);
     lv_obj_set_style_pad_row(grid, 8, 0);
     lv_obj_set_style_pad_column(grid, 8, 0);
@@ -297,6 +366,18 @@ void build_controls(void)
         lv_obj_set_grid_cell(btn, LV_GRID_ALIGN_STRETCH, i % 2, 1, LV_GRID_ALIGN_STRETCH, i / 2, 1);
         lv_obj_add_event_cb(btn, ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)cmds[i]);
     }
+    /* v1.2.14: Ping and Restart join the same 2-column grid as the six
+     * command buttons (row 3, columns 0 and 1), stretched like the others.
+     * Ping uses COL_CARD2 (like Start/Stop/Poll) and Restart uses the dark
+     * red 0x3a1b1b (like Output off / Reboot inverter ESP), not COL_BAD. */
+    device_state.ctrl_ping_btn = button(grid, "Ping", COL_CARD2, COL_TEXT);
+    lv_obj_set_grid_cell(device_state.ctrl_ping_btn, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 3, 1);
+    lv_obj_add_event_cb(device_state.ctrl_ping_btn, ask_ping, LV_EVENT_CLICKED, NULL);
+    device_state.ctrl_restart_btn = button(grid, "Restart", 0x3a1b1b, COL_TEXT);
+    lv_obj_set_grid_cell(device_state.ctrl_restart_btn, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 3, 1);
+    lv_obj_add_event_cb(device_state.ctrl_restart_btn, ask_restart, LV_EVENT_CLICKED, NULL);
+    /* Status line: filled by refresh_device() from the worker's last result
+     * (device_state.ctrl_status in the info panel above). */
 }
 
 /* Event handler: switch the device tab and rebuild the device screen. */
@@ -304,6 +385,7 @@ void select_tab(lv_event_t *e)
 {
     g_ui.tab = (tab_id_t)(intptr_t)lv_event_get_user_data(e);
     g_ui.dialog = false;
+    g_ui.dialog_is_restart = false;
     show_screen(SCR_DEVICE);
 }
 
@@ -356,6 +438,20 @@ void build_device(void)
         device_state.dialog_box = panel(overlay, NULL);
         lv_obj_set_size(device_state.dialog_box, 460, 220);
         lv_obj_center(device_state.dialog_box);
+        if (g_ui.dialog_is_restart) {
+            label(device_state.dialog_box, "Restart device", &lv_font_montserrat_20, COL_BAD);
+            lv_label_set_text_fmt(label(device_state.dialog_box, "", &lv_font_montserrat_14, COL_MUTED),
+                                  "Sends PIN then RESET to %s:%d. The device will reboot.",
+                                  dev->ip[0] ? dev->ip : "-", DEVICE_PING_TCP_PORT);
+            lv_obj_t *actions = action_row(device_state.dialog_box);
+            lv_obj_t *cancel = button(actions, "Cancel", COL_CARD2, COL_TEXT);
+            lv_obj_set_size(cancel, 120, 44);
+            lv_obj_add_event_cb(cancel, dialog_cancel, LV_EVENT_CLICKED, NULL);
+            lv_obj_t *ok = button(actions, "Restart", COL_BAD, COL_TEXT);
+            lv_obj_set_size(ok, 140, 44);
+            lv_obj_add_event_cb(ok, dialog_ok, LV_EVENT_CLICKED, NULL);
+            return;
+        }
         bool strong = cmd_is_strong(g_ui.pending_cmd);
         label(device_state.dialog_box, cmd_title(g_ui.pending_cmd), &lv_font_montserrat_20, strong ? COL_BAD : COL_TEXT);
         lv_label_set_text_fmt(label(device_state.dialog_box, "", &lv_font_montserrat_14, COL_MUTED),
@@ -470,6 +566,26 @@ void refresh_device(void)
         set_fmt_if(device_state.ctrl_dev, "%s | %s", dev->name, dev->growatt);
         set_text_if(device_state.ctrl_last, snap.last_cmd);
         set_text_if(device_state.ctrl_pin, dev->pin[0] ? "Commands use the PIN saved for this device." : "No PIN saved. Set one in Settings before sending a command.");
+        set_text_if(device_state.ctrl_ip, dev->ip[0] ? dev->ip : "No IP configured");
+        /* Poll the device_ping worker for a finished result (non-blocking).
+         * This runs on the 400 ms LVGL tick, so results appear without
+         * waiting for a rebuild. */
+        device_ping_result_t result;
+        if (device_ping_poll_result(&result) && result.device_index == g_ui.selected) {
+            if (result.status == DEVICE_PING_OK) {
+                snprintf(g_ui.toast, sizeof(g_ui.toast), "Ping: %lu ms (loss %d%%)", (unsigned long)result.rtt_ms, result.loss_pct);
+                g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+                set_fmt_if(device_state.ctrl_status, "Ping: %lu ms (loss %d%%)", (unsigned long)result.rtt_ms, result.loss_pct);
+            } else if (result.status == DEVICE_PING_RESTART_SENT) {
+                snprintf(g_ui.toast, sizeof(g_ui.toast), "Restart sent");
+                g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+                set_text_if(device_state.ctrl_status, "Restart sent");
+            } else {
+                snprintf(g_ui.toast, sizeof(g_ui.toast), "%s", device_ping_status_text(result.status));
+                g_ui.toast_until = now_ms() + TOAST_DURATION_MS;
+                set_text_if(device_state.ctrl_status, device_ping_status_text(result.status));
+            }
+        }
     }
     if (device_state.toast_lbl) {
         if (g_ui.toast[0] && now <= g_ui.toast_until) {

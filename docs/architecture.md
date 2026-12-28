@@ -70,7 +70,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `ota_http_start()` (httpd task stack 32768 bytes, PSRAM)
 5. `net_task` (16384 bytes, PSRAM via `xTaskCreateWithCaps`) —
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
-6. `esp_ota_mark_app_valid_cancel_rollback()`, `LCD monitor v1.2.8 ready`
+6. `esp_ota_mark_app_valid_cancel_rollback()`, `LCD monitor v1.2.10 ready`
 
 ## Polling control
 

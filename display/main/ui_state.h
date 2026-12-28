@@ -24,11 +24,14 @@ typedef struct {
     display_device_cfg_t draft;
     cmd_id_t pending_cmd;
     bool dialog;
+    /* True when the confirmation dialog is for a TCP 1234 restart (not an
+     * MQTT command). Reset by dialog_cancel()/dialog_ok(). */
+    bool dialog_is_restart;
     char toast[64];
     uint32_t toast_until;
     /* Header widgets, rebuilt on every show_screen(). */
-    lv_obj_t *wifi_pill;
-    lv_obj_t *mqtt_pill;
+    lv_obj_t *wifi_icon;
+    lv_obj_t *mqtt_icon;
     lv_obj_t *clock;
     /* Last-seen Wi-Fi scan signature, used to rebuild the setup list only
      * when the scan changes. */
@@ -40,7 +43,8 @@ extern ui_global_state_t g_ui;
 
 typedef struct {
     lv_obj_t *body; /* Home body container; rebuilt when the home page changes. */
-    lv_obj_t *page_indicator; /* Header label "n / pages", shown when paging is active. */
+    lv_obj_t *device_dots_container; /* Header flex-row container for per-device dots (home only). */
+    lv_obj_t *device_dots[DISPLAY_MAX_DEVICES]; /* One dot per enabled device slot (0-3), keyed by slot index; NULL for disabled / no Growatt prefix. */
     int home_page; /* Current home page index (0-based), reset by clear_ptrs(). */
     int home_pages; /* Total pages for the current home_count / device count. */
     bool swipe_suppress_click; /* Set by a left/right swipe (LVGL gesture or
@@ -113,6 +117,10 @@ typedef struct {
     lv_obj_t *ctrl_dev;
     lv_obj_t *ctrl_last;
     lv_obj_t *ctrl_pin;
+    lv_obj_t *ctrl_ip;
+    lv_obj_t *ctrl_status;
+    lv_obj_t *ctrl_ping_btn;
+    lv_obj_t *ctrl_restart_btn;
     lv_obj_t *dialog_box;
     lv_obj_t *toast_lbl;
 } device_state_t;

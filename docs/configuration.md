@@ -22,7 +22,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.2.8` | UI version shown on the right side of the header menu (all six pages) |
+| `ESPGROWATT_VERSION` | `1.2.16` | UI version shown on the right side of the header menu (all six pages) |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -31,6 +31,16 @@
 - Custom dual-OTA partition table (`partitions.csv`): `ota_0` / `ota_1`,
   each `0x300000` (3 MB). Device flash is **8 MB**.
   Bootloader rollback is enabled.
+- PSRAM (inverter, mirroring `display/sdkconfig.defaults`):
+  `CONFIG_SPIRAM=y`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_SPIRAM_SPEED_80M=y`,
+  `CONFIG_SPIRAM_USE_MALLOC=y`, `CONFIG_SPIRAM_MEMTEST=n`,
+  `CONFIG_SPIRAM_XIP_FROM_PSRAM=y`. This is required for the syslog client:
+  `syslog_client_init()` allocates the 32 × 256 B queue, the work buffers
+  and the 6 KiB task stack with `MALLOC_CAP_SPIRAM`. With SPIRAM disabled
+  those allocations return `NULL` deterministically (free_heap ~= internal
+  DRAM only), the init returns without starting the task, and
+  `GET /syslog_status` reports `enabled:true` with `sent`/`dropped`/`queued`
+  all zero — an allocation failure, not a Wi-Fi or `sendto()` gate.
 - NimBLE: `CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
   `CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y`.
 - LVGL (display only): `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the
@@ -53,10 +63,13 @@
   `main.c`, `settings.c`, `wifi_app.c`, `mqtt_mon.c`, `model.c`, `logic.c`,
   `ui.c`, `ui_common.c`, `ui_state.c`, `ui_flow.c`, `ui_home.c`,
   `ui_device.c`, `ui_setup.c`, `ota_http.c`, `ota_finalize.c`,
-  `syslog_client.c`; `REQUIRES`
+  `syslog_client.c`, `device_ping.c`; `REQUIRES`
   `nvs_flash`, `esp_wifi`, `esp_netif`, `esp_event`, `mqtt`, `json`,
   `mbedtls`, `waveshare_rgb_lcd_port`, `esp_lvgl_adapter`, `lvgl`,
-  `esp_http_server`, `esp_partition`, `app_update`, `esp_system`.
+  `esp_http_server`, `esp_partition`, `app_update`, `esp_system`, `lwip`.
+  `device_ping.c` runs a PSRAM-stack worker (16 KiB) for ICMP ping
+  (via `esp_ping_new_session`) and TCP 1234 restart; the LVGL task only
+  queues requests and polls `device_ping_poll_result()`.
 
 ## Task watchdog
 
@@ -311,7 +324,15 @@ Backoff on send/resolve failure: 5 s -> 10 s -> 30 s (capped).
 `syslog_client_init()` sets `s_started = true` before
 `xTaskCreateWithCaps()` (resetting it to `false` if task creation fails),
 and the task loop no longer exits on `!s_started`. Enqueue already
-checks `s_started`.
+checks `s_started`. On queue, work-buffer, or task-creation failure the
+init logs `free_heap`, `free_internal`, `largest_free_internal`, and
+`largest_free_psram` (`heap_caps_get_largest_free_block()`): a PSRAM-disabled
+build (no `CONFIG_SPIRAM` in `sdkconfig.defaults`) reports
+`largest_free_psram == 0` with `free_heap` ~= internal DRAM only, whereas
+fragmentation reports a non-zero PSRAM largest free block. If the task
+is created, `polling_is_paused()` starts `false` and `mqtt_client_wifi_ready()`
+only defers drain until STA/AP is ready — a gated worker accumulates the
+queue (`queued > 0`), it does not report `sent/dropped/queued == 0`.
 
 Forwarding: INFO and above by default. `syslog_client_info()` /
 `syslog_client_debug()` helpers forward selected, high-value events —
@@ -354,7 +375,39 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display firmware is v1.2.8 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# Display firmware is v1.2.16 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
+# grid of 110 px compact cards (Montserrat 14 title + single-line,
+# dot-truncated status + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT
+# Broker side by side, Syslog + Home display side by side, Devices
+# full-width below (354 px total, no scroll). v1.2.13 fixes the
+# full-height stretch: the grid is explicitly 226 px (2 rows × 110 + 6)
+# with flex_align START and flex_grow(0), as are the
+# settings cards / body / field buttons, so cards stay 110 px. The
+# Edit-device page uses an explicit 204 px grid (3 rows × 64 px + 2×6)
+# with flex_align START and no flex_grow(1), so fields stay 64 px;
+# the `SETUP_SYSLOG` level selector is a 2-column grid of
+# 36 px buttons (78 px) with the same START / no-grow discipline.
+# Display device `dN_ip` (NVS `lcdmon`): IPv4 dotted-quad for Ping/Restart
+# on the Controls tab, validated by `settings_valid_ip()` (empty allowed).
+# v1.2.14: Ping and Restart now share the Controls 2-column LVGL grid
+# (4th row, columns 0 and 1) with the six command buttons, using the same
+# `button()` / `LV_GRID_ALIGN_STRETCH` sizing; Ping is `COL_CARD2` and
+# Restart is the dark red `0x3a1b1b`, not `COL_BAD`.
+# Home header: one 16×16 circular dot per enabled device (config order,
+# `enabled && growatt[0]`), filled by `state_color(model_view_state())` —
+# green `LIVE`, amber `STALE`, red `FAULT`/`OFFLINE` — with a 2 px
+# `COL_TEXT` border on dots on the current page and no border otherwise;
+# updated on every 400 ms `refresh_home()` tick. Tapping a dot jumps to
+# the page containing that device (`enabled_index / settings_home_count()`)
+# without opening the card. There is no `"n / pages"` indicator anymore.
+# Home header status icons (v1.2.16): the Wi-Fi / MQTT text pills are
+# replaced by icon-only, non-clickable indicators — `LV_SYMBOL_WIFI`
+# (0xF1EB) for Wi-Fi and `LV_SYMBOL_LOOP` (0xF079) for MQTT (circular/loop
+# symbol for the publish/subscribe loop, replacing the v1.2.15
+# `LV_SYMBOL_ENVELOPE`), each 24×24 at Montserrat 16, recoloured by
+# `refresh_home()` to `COL_OK` (green) when connected and `COL_BAD` (red)
+# when down, with no text change.
 ```
 
 After an OTA update, verify with `GET /version`. If home Wi-Fi is

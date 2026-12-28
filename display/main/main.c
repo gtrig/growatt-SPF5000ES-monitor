@@ -1,5 +1,6 @@
 /* Boot: settings, model, LCD/LVGL, Wi-Fi, and the net task. */
 
+#include "device_ping.h"
 #include "model.h"
 #include "mqtt_mon.h"
 #include "ota_finalize.h"
@@ -176,6 +177,9 @@ void app_main(void)
     }
 
     wifi_app_start();
+    /* device_ping: start after wifi_app_start() so the worker can gate on
+     * wifi_app_connected() and mqtt_mon_is_paused() (OTA). */
+    device_ping_init();
     /* Syslog (v1.1.22): start after settings_init() and wifi_app_start()
      * so the worker can gate on wifi_app_connected() and defer while
      * mqtt_mon_is_paused() (OTA). SYSLOG_ENABLED=0 makes this a no-op. */

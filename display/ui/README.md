@@ -2,7 +2,16 @@
 
 Approved 800×480 layout for the Waveshare ESP32-S3-Touch-LCD-7 wall panel.
 The live firmware is the ESP-IDF project in `display/`. The mockup header
-shows `v1.2.8`.
+shows `v1.2.16` and, on the home screen, one 16×16 circular dot per enabled
+device (config order) in the header — filled green for `LIVE`, amber for
+`STALE`, red for `FAULT` / `OFFLINE`, with a 2 px border on dots whose
+device is on the current page. Tapping a dot jumps to that device's page
+(and does not open the card). There is no `"n / pages"` indicator. The
+home header's Wi-Fi / MQTT status indicators are icon-only (no text
+pills): Wi-Fi uses the `LV_SYMBOL_WIFI` arcs (0xF1EB) and MQTT uses the
+`LV_SYMBOL_LOOP` circular/loop symbol (0xF079, replacing the v1.2.15
+envelope), green (`ok`) when connected and
+red (`bad`) when down.
 
 ## Open it
 
@@ -15,7 +24,9 @@ you would on the touchscreen.
 
 - All-devices overview: view 1 (single full-page card), view 2 (two tall
   columns), or view 3 (filled grid for three or four devices), with
-  live / fault / stale / offline states. View 1 shows SOLAR /
+  live / fault / stale / offline states. The home header shows one 16×16
+  circular dot per enabled device (state colours, 2 px border when on the
+  current page); tapping a dot jumps to that device's page. View 1 shows SOLAR /
   CONSUMPTION / GRID (W), SOLAR TODAY / CONSUMPTION TODAY / GRID TODAY
   (kWh), and BATTERY (SOC icon + power) / SELF-SUFFICIENCY / LOAD%;
   view 1 has no flow-story, bottom status lines, or GRID / INVERTER /
@@ -33,10 +44,23 @@ you would on the touchscreen.
   and Controls.
 - First boot and Settings: first boot walks the Wi-Fi scan / shared MQTT
   broker / device-list wizard; post-setup Settings open the `SETUP_MAIN`
-  landing page (current Wi-Fi, broker, device count) without a scan.
-- Per-device name, Growatt prefix, JK-BMS prefix, and command PIN.
-- On-screen keyboard for passwords, prefixes, names, and PINs.
+  landing page (v1.2.13) as a 2-column grid of 110 px compact cards
+  (Wi-Fi + MQTT Broker, Syslog + Home display, Devices full-width; 354 px
+  total, no scroll) without a scan. Syslog has a 2-column grid of 36 px
+  level buttons.
+- Per-device name, Growatt prefix, JK-BMS prefix, command PIN, and optional
+  IP address (IPv4 dotted-quad, empty allowed; shown in Edit-device).
+  Edit-device uses a 2-column grid of 64 px fields (3 rows, 2 per row,
+  336 px total) with a 44 px toggle and 52 px action row.
+- On-screen keyboard for passwords, prefixes, names, PINs, and IP addresses.
 - Command confirms, with a stronger confirm for output off and reboot.
+- Controls: Ping and Restart in the same 2-column grid as the six command
+  buttons (4th row), using the same `.btn` sizing/stretch, with an IP/status
+  line below the grid. Ping uses the default `COL_CARD2` button style; Restart
+  uses the dark-red `danger` style (matching Output off / Reboot inverter
+  ESP, not the bright red used before). Ping shows "Ping: N ms" (mockup:
+  "Ping: 12 ms"); Restart shows a red confirmation dialog ("Sends PIN then
+  RESET to IP:1234").
 - OTA popup: a centred, non-dismissible overlay shown while an OTA upload
   is in progress, with the vertically centred lines "The device is
   updating.", red "DO NOT TURN OFF" (own line), and "The device will

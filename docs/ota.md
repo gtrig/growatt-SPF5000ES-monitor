@@ -122,9 +122,9 @@ flash the root inverter build to `ttyACM0`.
 
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": "1.2.8", "partition": ...,
+`GET /version` returns `{"version": ..., "ui": "1.2.16", "partition": ...,
 "offset": ..., "size": ...}` for the running partition (both projects
-are versioned `1.2.8`).
+are versioned `1.2.16`).
 
 ## Known issues
 

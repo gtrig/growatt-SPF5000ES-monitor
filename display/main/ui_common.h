@@ -26,7 +26,7 @@
 #define COL_DARK_TEXT 0x111111
 
 /* Display firmware version, shown in the home header next to the brand. */
-#define DISPLAY_VERSION "1.2.8"
+#define DISPLAY_VERSION "1.2.16"
 
 /* Syslog (v1.2.0): compile-time enablement for RFC 5424 UDP syslog to
  * Sloggo. Runtime settings (syslog_enabled/host/port/tag/level) are in
@@ -98,6 +98,7 @@ typedef enum {
     FIELD_GROWATT,
     FIELD_JK,
     FIELD_PIN,
+    FIELD_DEVICE_IP,
     FIELD_SYSLOG_HOST,
     FIELD_SYSLOG_PORT,
     FIELD_SYSLOG_TAG

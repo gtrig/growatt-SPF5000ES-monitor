@@ -696,6 +696,38 @@ static bool home_page_step(int delta)
     return true;
 }
 
+/* Tap a header device dot: jump directly to the page containing that
+ * device. The user-data is the device slot index (0-3); its enabled-order
+ * index maps to a page via enabled_index / settings_home_count(). Does not
+ * open the device card. Rebuilds the home body, refreshes (which re-borders
+ * the dots for the new page), and slides the new page in from the side it
+ * was entered from (positive delta = from the right, negative = from the
+ * left), reusing animate_home_page()'s direction rule. */
+void home_device_dot_clicked(lv_event_t *e)
+{
+    if (g_ui.screen != SCR_HOME) return;
+    int index = (int)(intptr_t)lv_event_get_user_data(e);
+    if (index < 0 || index >= DISPLAY_MAX_DEVICES) return;
+    display_settings_t *cfg = settings_get();
+    if (!cfg->devices[index].enabled || !cfg->devices[index].growatt[0]) return;
+    int count = settings_home_count();
+    if (count <= 0) return;
+    int enabled_index = 0;
+    for (int i = 0; i <= index; i++) {
+        if (cfg->devices[i].enabled && cfg->devices[i].growatt[0]) enabled_index++;
+    }
+    /* enabled_index is now 1-based (count of enabled devices up to slot);
+     * the 0-based enabled-order index is enabled_index - 1. */
+    int target = (enabled_index - 1) / count;
+    int pages = home_page_count(home_device_count(cfg), count);
+    if (pages <= 1 || target < 0 || target >= pages || target == home_state.home_page) return;
+    int old_page = home_state.home_page;
+    home_state.home_page = target;
+    rebuild_home_body();
+    refresh_home();
+    animate_home_page(target > old_page ? 1 : -1);
+}
+
 /* Event handler: swipe gesture on a home card -> next/previous page, reversed
  * in v1.1.2: LEFT (finger moves left) -> next page, RIGHT -> previous page.
  * In v1.1.3 home_page_step() wraps circularly, so swiping past the last
@@ -782,31 +814,48 @@ const char *home_short_charge_cfg(int code)
     }
 }
 
-/* Refreshes header pills and every home card from the live model snapshot. */
+/* Refreshes header icons and every home card from the live model snapshot. */
 void refresh_home(void)
 {
-    if (home_state.page_indicator) {
+    /* Header device dots: fill each dot by model_view_state() and border
+     * dots whose enabled-order index falls on the current home page. Runs
+     * on every 400 ms tick (and after a page change via rebuild/refresh);
+     * dots are header objects, so tolerate NULL/unbuilt entries. */
+    if (home_state.device_dots_container) {
         display_settings_t *cfg = settings_get();
         int shown = home_device_count(cfg);
-        int pages = home_page_count(shown, settings_home_count());
+        int count = settings_home_count();
+        int pages = home_page_count(shown, count);
         home_state.home_pages = pages;
-        if (pages > 1) {
-            char ind[32];
-            snprintf(ind, sizeof(ind), "%d / %d", home_state.home_page + 1, pages);
-            set_text_if(home_state.page_indicator, ind);
-            lv_obj_remove_flag(home_state.page_indicator, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            set_text_if(home_state.page_indicator, "");
-            lv_obj_add_flag(home_state.page_indicator, LV_OBJ_FLAG_HIDDEN);
+        int page_start = home_state.home_page * count;
+        int page_count = pages == 0 ? 0 :
+            (home_state.home_page + 1) * count <= shown ? count : shown - page_start;
+        if (page_count < 0) page_count = 0;
+        if (page_start >= shown) page_count = 0;
+        int enabled_index = 0;
+        for (int i = 0; i < DISPLAY_MAX_DEVICES; i++) {
+            if (!cfg->devices[i].enabled || !cfg->devices[i].growatt[0]) continue;
+            lv_obj_t *dot = home_state.device_dots[i];
+            if (!dot) continue;
+            bool selected = page_start <= enabled_index && enabled_index < page_start + page_count;
+            uint32_t now = now_ms();
+            lv_obj_set_style_bg_color(dot, lv_color_hex(state_color(model_view_state(i, now))), 0);
+            if (selected) {
+                lv_obj_set_style_border_width(dot, 2, 0);
+                lv_obj_set_style_border_color(dot, lv_color_hex(COL_TEXT), 0);
+            } else {
+                lv_obj_set_style_border_width(dot, 0, 0);
+            }
+            enabled_index++;
         }
     }
-    if (g_ui.wifi_pill) {
-        set_text_if(g_ui.wifi_pill, wifi_app_connected() ? "Wi-Fi" : "Wi-Fi down");
-        lv_obj_set_style_text_color(g_ui.wifi_pill, lv_color_hex(wifi_app_connected() ? COL_OK : COL_BAD), 0);
+    /* Header icons: colour only (no text). COL_OK when connected,
+     * COL_BAD when down — the same green/red states as the former pills. */
+    if (g_ui.wifi_icon) {
+        lv_obj_set_style_text_color(g_ui.wifi_icon, lv_color_hex(wifi_app_connected() ? COL_OK : COL_BAD), 0);
     }
-    if (g_ui.mqtt_pill) {
-        set_text_if(g_ui.mqtt_pill, mqtt_mon_connected() ? "MQTT" : "MQTT down");
-        lv_obj_set_style_text_color(g_ui.mqtt_pill, lv_color_hex(mqtt_mon_connected() ? COL_OK : COL_BAD), 0);
+    if (g_ui.mqtt_icon) {
+        lv_obj_set_style_text_color(g_ui.mqtt_icon, lv_color_hex(mqtt_mon_connected() ? COL_OK : COL_BAD), 0);
     }
     uint32_t now = now_ms();
     display_settings_t *cfg = settings_get();
