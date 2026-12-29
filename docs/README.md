@@ -21,21 +21,30 @@ first, then keep this summary in sync.
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.3.2` (`main/config.h`).
-  Final promotion of verified `1.3.2-rc10`. Committed as
-  `c1f3e3d`; `git describe` `v1.1.14-18-gc1f3e3d`. Not pushed.
-  Live `.231` currently runs inverter `1.3.2`. Current
-  `GET /version`: `ui` `1.3.2`, `partition` `ota_0`,
-  `boot_count` 2537, `ota_state` 2, `health_ok` true,
-  `last_panic_count` 0. A 60 s watch held `boot_count` 2537.
-  The extra reboot 2536 → 2537 is unexplained here.
-  Live inverter `GET /version` `version` is still
-  `v1.1.14-17-g2eddae7-dirty` because the devices were flashed
-  before that commit. Historical IWDT reboots remain a known
-  open issue; the stuck path is not proven.
+- Inverter firmware: `ESPGROWATT_VERSION` `1.3.3-rc5` (`main/config.h`).
+  RC for web UI English/Greek and cookie `espgrowatt_lang`, Greek
+  strings that keep the English word inverter, a header language
+  select with no visible Language label, dashboard
+  layout that puts the power-flow graph first with the connection
+  banner under that card, and dashboard metric
+  cards in two columns on mobile.
+  Source `1.3.3-rc5` is built locally and remains undeployed.
+  Live `.231` `GET /version` (2026-12-29 ~14:54): `version`
+  `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`,
+  `partition` `ota_1`, `boot_count` 2546, `rollback_count` 3,
+  `ota_state` 2, `health_ok` true, `health_reason`
+  `first successful poll + MQTT connected`,
+  `last_panic_count` 0. After the rc4 OTA the first rc4 boot
+  was 2544; during a 120 s hold `boot_count` rose to 2545.
+  As of 14:50 it was still 2545 and healthy. A later recheck
+  found `boot_count` 2546 at 14:53 and it held through 14:54.
+  The extra reboot 2545 → 2546 is unexplained here. The `.231`
+  dashboard HTML is rc4 and still shows a visible Language
+  label. Historical IWDT reboots remain a known open issue;
+  the stuck path is not proven.
   `.232` currently runs `ui` `1.3.2`, `partition` `ota_1`,
-  `boot_count` 26, `health_ok` true. `.232` was updated only
-  after `.231` verification passed.
+  `boot_count` 30, `health_ok` true, `version`
+  `v1.1.14-17-g2eddae7-dirty`.
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display).
@@ -50,18 +59,20 @@ first, then keep this summary in sync.
   drops remaining (`dropped_not_started` 11, `queue_drops` 8).
   Collector content was not readable, so the boot_diag syslog lines
   were not observed on the collector.
-- Display firmware: `DISPLAY_VERSION` `1.3.2`
-  (`display/main/ui_common.h`). Live display `.230` currently
+- Display firmware: `DISPLAY_VERSION` `1.3.3-rc5`
+  (`display/main/ui_common.h`). Version bump only; LCD behaviour
+  unchanged. Live display `.230` currently
   reports `ui` `1.3.2`, `ota_0`, `boot_count` 707,
-  `health_ok` true. Pre-OTA it was `1.3.2-rc7` boot 706.
-  LCD layout was not visually confirmed.
+  `health_ok` true, `version` `v1.1.14-17-g2eddae7`.
+  The display was not updated in this deploy. Pre-OTA it was
+  `1.3.2-rc7` boot 706. LCD layout was not visually confirmed.
   View 1 shows load % under CONSUMPTION and an
   ETA FULL / ETA EMPTY / ETA block in place of LOAD%. Display ETA
-  consumes the inverter MQTT ETA topics. Source inverter `1.3.2`
+  consumes the inverter MQTT ETA topics. Source inverter `1.3.3-rc5`
   publishes those topics whenever JK is fresh (< 15 s), including
   provisional hours with `|slope| >= 0.1` %/h; `trend_valid` is not
   the MQTT publish gate. Display source rejects absurd MQTT hours.
-  Live `.231` currently runs `1.3.2`. First install
+  Live inverter `.231` currently runs `1.3.3-rc4`. First install
   from `display/` to `ttyACM0`, subsequent updates via OTA
   (`POST /ota`, `GET /version`).
   The home header shows one circular dot per enabled device (coloured by
@@ -94,9 +105,9 @@ first, then keep this summary in sync.
   when there is no estimate; `trend_valid` remains the strict
   confidence flag and is not the MQTT publish gate. 1.3.2-rc10:
   provisional hours require `|slope| >= 0.1` %/h and reject absurd
-  results. Current source is `1.3.2`. Live
-  `.231` currently runs `1.3.2`. Live `.232` currently runs
-  `1.3.2`. Source tree committed as `c1f3e3d`. See
+  results. Current source is `1.3.3-rc5`. Live `.231`
+  currently runs `1.3.3-rc4`. Live `.232` currently runs
+  `1.3.2`. See
   [mqtt.md](mqtt.md) and [jk-bms-ble.md](jk-bms-ble.md).
   Reconnect/backoff: 5 s → 10 s → 30 s. See [mqtt.md](mqtt.md).
 - Persistence: `settings_load()` in `app_state_init()`, saved on

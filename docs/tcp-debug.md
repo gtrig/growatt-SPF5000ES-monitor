@@ -40,6 +40,8 @@ are also streamed to any connected TCP client as they happen.
 or stuck debug client is closed so it cannot hold a socket forever
 and starve HTTP/MQTT of the lwIP table. Interactive sessions stay up
 while the client keeps sending. The command set is unchanged.
-Current source is `1.3.2`. Live `.231` currently runs inverter
-`1.3.2`. Live `.232` currently runs `1.3.2`. This final
-distribution snapshot did not re-read TCP debug.
+Current source is `1.3.3-rc5`. Source `1.3.3-rc5` is built
+locally and remains undeployed. Live `.231` currently runs
+inverter `1.3.3-rc4` (`boot_count` 2546). Live `.232`
+currently runs `1.3.2`. This documentation pass did not
+re-read TCP debug.

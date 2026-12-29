@@ -27,6 +27,8 @@ extern const uint8_t app_css_start[] asm("_binary_app_css_start");
 extern const uint8_t app_css_end[] asm("_binary_app_css_end");
 extern const uint8_t app_js_start[] asm("_binary_app_js_start");
 extern const uint8_t app_js_end[] asm("_binary_app_js_end");
+extern const uint8_t i18n_js_start[] asm("_binary_i18n_js_start");
+extern const uint8_t i18n_js_end[] asm("_binary_i18n_js_end");
 
 static const char *TAG = "web";
 
@@ -34,651 +36,663 @@ static bool httpd_get_query_str(httpd_req_t *req, const char *key, char *out, si
 static void url_decode_inplace(char *s);
 
 static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt Dashboard</title>
+<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
+<title data-i18n="title.dashboard">ESPGrowatt Dashboard</title>
 <link rel="stylesheet" href="/app.css">
 </head>
-<body>
+<body class="page-dash">
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
+<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
 <nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/settings">Settings</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
-<div class="container"><div class="banner offline" id="banner">
-<span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
-<span class="error" id="banner-error"></span>
-</div></div>
-<section class="container">
-<h1>Dashboard</h1>
-<p class="muted" id="metrics-note"></p>
+<a href="/" data-i18n="nav.dashboard">Dashboard</a>
+<a href="/registers" data-i18n="nav.registers">Registers</a>
+<a href="/controls" data-i18n="nav.controls">Controls</a>
+<a href="/settings" data-i18n="nav.settings">Settings</a>
+<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
+<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
+<section class="container dash">
 <div class="card flow-card" id="flow-card">
-<div class="flow-head"><div><div class="flow-kicker">Inverter power flow</div><h2 id="flow-title">Waiting for inverter data</h2></div>
-<span class="status-badge" id="flow-badge">Connecting</span></div>
-<p class="flow-story" id="flow-story">Power flow appears after the first successful inverter read.</p>
-<div class="flow-answers">
-<div class="flow-answer"><span class="k">What the inverter is doing</span><span class="v" id="ans-doing">—</span></div>
-<div class="flow-answer"><span class="k">What is feeding the load</span><span class="v" id="ans-load">—</span></div>
-<div class="flow-answer"><span class="k">Battery</span><span class="v" id="ans-batt">—</span></div>
-</div>
+<div class="flow-head"><div><div class="flow-kicker" data-i18n="flow.kicker">Inverter power flow</div><h2 id="flow-title" data-i18n="banner.waiting">Waiting for inverter data</h2></div>
+<span class="status-badge" id="flow-badge" data-i18n="badge.connecting">Connecting</span></div>
 <div class="flow-stage"><div class="flow-map" id="flow-map">
 <svg class="flow-svg" id="flow-svg" aria-hidden="true"></svg>
 <div class="flow-nodes">
-<div class="flow-node n-solar" id="node-solar"><div class="orb" id="orb-solar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></div><div class="name">Solar</div><div class="watts" id="n-pv-w">—</div><div class="sub" id="n-pv-hint">Idle</div></div>
-<div class="flow-node n-grid" id="node-grid"><div class="orb" id="orb-grid"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M7 8l5-3 5 3M6 13l6-3 6 3M5 18l7-3 7 3"></path></svg></div><div class="name">Grid</div><div class="watts" id="n-grid-w">—</div><div class="sub" id="n-grid-hint">Idle</div></div>
-<div class="flow-node hub n-inv" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill" id="bypass-pill">BYPASS</span></div><div class="hub-copy"><div class="name">Inverter</div><div class="watts" id="n-inv">—</div><div class="sub" id="n-inv-hint">—</div></div></div>
-<div class="flow-node n-load" id="node-load"><div class="orb" id="orb-load"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg></div><div class="name">Load</div><div class="watts" id="n-load-w">—</div><div class="sub" id="n-load-hint">Idle</div></div>
-<div class="flow-node n-batt" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name">Battery</div><div class="watts" id="n-batt-w">—</div><div class="sub" id="n-batt-hint">JK-BMS</div></div>
+<div class="flow-node n-solar" id="node-solar"><div class="orb" id="orb-solar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></div><div class="name" data-i18n="flow.solar">Solar</div><div class="watts" id="n-pv-w">—</div><div class="sub" id="n-pv-hint" data-i18n="flow.idle">Idle</div></div>
+<div class="flow-node n-grid" id="node-grid"><div class="orb" id="orb-grid"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M7 8l5-3 5 3M6 13l6-3 6 3M5 18l7-3 7 3"></path></svg></div><div class="name" data-i18n="flow.grid">Grid</div><div class="watts" id="n-grid-w">—</div><div class="sub" id="n-grid-hint" data-i18n="flow.idle">Idle</div></div>
+<div class="flow-node hub n-inv" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill" id="bypass-pill" data-i18n="flow.bypass">BYPASS</span></div><div class="hub-copy"><div class="name" data-i18n="flow.inverter">Inverter</div><div class="watts" id="n-inv">—</div><div class="sub" id="n-inv-hint">—</div></div></div>
+<div class="flow-node n-load" id="node-load"><div class="orb" id="orb-load"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg></div><div class="name" data-i18n="flow.load">Load</div><div class="watts" id="n-load-w">—</div><div class="sub" id="n-load-hint" data-i18n="flow.idle">Idle</div></div>
+<div class="flow-node n-batt" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name" data-i18n="flow.battery">Battery</div><div class="watts" id="n-batt-w">—</div><div class="sub" id="n-batt-hint">JK-BMS</div></div>
 </div></div></div>
-<div class="flow-legend"><span class="on"><i></i>Moving dots = power flowing on that path</span><span><i></i>Dim line = idle path</span><span>Blue load path = grid bypass</span></div>
+<div class="flow-legend"><span class="on"><i></i><span data-i18n="flow.legend_dots">Moving dots = power flowing on that path</span></span><span><i></i><span data-i18n="flow.legend_dim">Dim line = idle path</span></span><span data-i18n="flow.legend_bypass">Blue load path = grid bypass</span></div>
+<p class="flow-story" id="flow-story" data-i18n="flow.story_wait">Power flow appears after the first successful inverter read.</p>
+<div class="flow-answers">
+<div class="flow-answer"><span class="k" data-i18n="flow.doing">What the inverter is doing</span><span class="v" id="ans-doing">—</span></div>
+<div class="flow-answer"><span class="k" data-i18n="flow.feeding">What is feeding the load</span><span class="v" id="ans-load">—</span></div>
+<div class="flow-answer"><span class="k" data-i18n="flow.battery">Battery</span><span class="v" id="ans-batt">—</span></div>
+</div>
 <p class="muted small flow-stale" id="flow-note"></p>
 </div>
+<div class="banner offline" id="banner">
+<span class="dot" id="banner-dot"></span>
+<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
+<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
+<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
+<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
+<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
+<span class="error" id="banner-error"></span>
+</div>
+<h1 data-i18n="dash.title">Dashboard</h1>
+<p class="muted" id="metrics-note"></p>
 <div class="grid metrics">
-<div class="card metric"><div class="label">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
-<div class="card metric metric-pv"><div class="label">Solar</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-pv-w">—</span> W · <span id="m-pv-a">—</span> A</div></div>
-<div class="card metric metric-out"><div class="label">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz · <span id="m-out-w">—</span> W · load <span id="m-load-pct">—</span>%</div></div>
-<div class="card metric metric-out"><div class="label">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub">Load <span id="m-cons-pct">—</span>% · <span id="m-cons-a">—</span> A</div></div>
-<div class="card metric metric-batt"><div class="label">Battery</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">JK-BMS · SOC <span id="m-soc">—</span>% · <span id="m-batt-flow">—</span></div>
+<div class="card metric"><div class="label" data-i18n="metric.status">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
+<div class="card metric metric-pv"><div class="label" data-i18n="metric.solar">Solar</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-pv-w">—</span> W · <span id="m-pv-a">—</span> A</div></div>
+<div class="card metric metric-out"><div class="label" data-i18n="metric.output">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz · <span id="m-out-w">—</span> W · <span data-i18n="metric.load">load</span> <span id="m-load-pct">—</span>%</div></div>
+<div class="card metric metric-out"><div class="label" data-i18n="metric.consumption">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub"><span data-i18n="metric.load">Load</span> <span id="m-cons-pct">—</span>% · <span id="m-cons-a">—</span> A</div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="metric.battery">Battery</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">JK-BMS · SOC <span id="m-soc">—</span>% · <span id="m-batt-flow">—</span></div>
 <svg class="batt-gauge" viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="42"></circle><circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle><text class="txt" x="55" y="55" text-anchor="middle" id="batt-gauge-text">—</text></svg></div>
-<div class="card metric metric-grid"><div class="label">Grid</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-grid-f">—</span> Hz · AC charge <span id="m-ac-w">—</span> W</div></div>
-<div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
-<div class="card metric"><div class="label">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Charge: <span id="m-charge-config">—</span></div></div>
+<div class="card metric metric-grid"><div class="label" data-i18n="metric.grid">Grid</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-grid-f">—</span> Hz · <span data-i18n="metric.ac_charge">AC charge</span> <span id="m-ac-w">—</span> W</div></div>
+<div class="card metric metric-temp"><div class="label" data-i18n="metric.temps">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub"><span data-i18n="flow.inverter">Inverter</span> · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
+<div class="card metric"><div class="label" data-i18n="metric.priority">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub"><span data-i18n="metric.charge">Charge</span>: <span id="m-charge-config">—</span></div></div>
 </div></section>
 <section class="container" id="dash-bms">
-<h2>JK-BMS <a class="small" href="/jk-bms">Open JK-BMS</a></h2>
-<p class="muted" id="dash-bms-note">Waiting for BMS data.</p>
+<h2><span data-i18n="bms.heading">JK-BMS</span> <a class="small" href="/jk-bms" data-i18n="bms.open">Open JK-BMS</a></h2>
+<p class="muted" id="dash-bms-note" data-i18n="bms.waiting">Waiting for BMS data.</p>
 <div class="grid metrics">
-<div class="card metric metric-batt"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
-<div class="card metric metric-batt"><div class="label">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub">Remaining <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> cells</div></div>
-<div class="card metric metric-batt"><div class="label">BMS ETA</div><div class="value eta-text">Full <span id="dash-bms-eta-full">—</span></div><div class="sub">Empty <span id="dash-bms-eta-empty">—</span></div></div>
-<div class="card metric metric-batt"><div class="label">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
-<div class="card metric metric-batt"><div class="label">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
-<div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
-<div class="card metric metric-temp"><div class="label">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · charge <span id="dash-bms-charge">—</span> · discharge <span id="dash-bms-discharge">—</span></div></div>
-<div class="card metric"><div class="label">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span> · Updated <span id="dash-bms-age">—</span></div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.status">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.charge">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub"><span data-i18n="bms.remaining">Remaining</span> <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> <span data-i18n="bms.cells_n">cells</span></div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.eta">BMS ETA</div><div class="value eta-text"><span data-i18n="bms.full">Full</span> <span id="dash-bms-eta-full">—</span></div><div class="sub"><span data-i18n="bms.empty">Empty</span> <span id="dash-bms-eta-empty">—</span></div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.pack">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.current">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.cells">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · <span data-i18n="bms.min">min</span> <span id="dash-bms-min">—</span> · <span data-i18n="bms.max">max</span> <span id="dash-bms-max">—</span></div></div>
+<div class="card metric metric-temp"><div class="label" data-i18n="bms.temp">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · <span data-i18n="metric.charge">charge</span> <span id="dash-bms-charge">—</span> · <span data-i18n="jk.discharging">discharge</span> <span id="dash-bms-discharge">—</span></div></div>
+<div class="card metric"><div class="label" data-i18n="bms.errors">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span> · <span data-i18n="bms.updated">Updated</span> <span id="dash-bms-age">—</span></div></div>
 </div>
 <div class="card" style="margin-top:16px">
-<h2>Error log</h2>
-<p class="muted small">Last 5 inverter and JK-BMS errors kept on the device. Device time <span id="device-time">—</span>.</p>
-<ul class="error-log" id="error-log"><li class="muted">No errors recorded.</li></ul>
+<h2 data-i18n="error.log">Error log</h2>
+<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and JK-BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
+<ul class="error-log" id="error-log"><li class="muted" data-i18n="error.none">No errors recorded.</li></ul>
 </div>
 <div class="card" style="margin-top:16px">
-<div class="label muted">Cell voltages</div>
-<div class="bms-cells" id="dash-bms-cell-grid"><span class="muted">No cell voltages yet.</span></div>
+<div class="label muted" data-i18n="cells.voltages">Cell voltages</div>
+<div class="bms-cells" id="dash-bms-cell-grid"><span class="muted" data-i18n="bms.no_cells">No cell voltages yet.</span></div>
 </div>
 </section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
 )HTML";
 
 static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt Registers</title>
+<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
+<title data-i18n="title.registers">ESPGrowatt Registers</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
+<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
 <nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/settings">Settings</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
+<a href="/" data-i18n="nav.dashboard">Dashboard</a>
+<a href="/registers" data-i18n="nav.registers">Registers</a>
+<a href="/controls" data-i18n="nav.controls">Controls</a>
+<a href="/settings" data-i18n="nav.settings">Settings</a>
+<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
+<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
+<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
+<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
+<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
+<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
+<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container">
-<h1>Registers</h1>
+<h1 data-i18n="reg.title">Registers</h1>
 <div class="card">
 <div class="tabbar">
-<button class="tab active" data-tab="input">Input</button>
-<button class="tab" data-tab="holding">Holding</button>
-<label style="flex:1">Search <input type="search" id="register-search" placeholder="Name, index, or value"></label>
-<button class="btn" id="btn-decoded" aria-pressed="true">Show decoded: on</button>
-<button class="btn" id="btn-export-input">Export input CSV</button>
-<button class="btn" id="btn-export-holding">Export holding CSV</button>
+<button class="tab active" data-tab="input" data-i18n="reg.input">Input</button>
+<button class="tab" data-tab="holding" data-i18n="reg.holding">Holding</button>
+<label style="flex:1"><span data-i18n="reg.search">Search</span> <input type="search" id="register-search" placeholder="Name, index, or value" data-i18n-placeholder="reg.search_ph"></label>
+<button class="btn" id="btn-decoded" aria-pressed="true" data-i18n="reg.decoded_on">Show decoded: on</button>
+<button class="btn" id="btn-export-input" data-i18n="reg.export_input">Export input CSV</button>
+<button class="btn" id="btn-export-holding" data-i18n="reg.export_holding">Export holding CSV</button>
 </div>
 <div class="table-wrap">
 <table>
-<thead><tr><th>Index</th><th>Block</th><th>Raw</th><th>Decoded</th><th>Unit</th><th>Name</th></tr></thead>
+<thead><tr><th data-i18n="reg.index">Index</th><th data-i18n="reg.block">Block</th><th data-i18n="reg.raw">Raw</th><th data-i18n="reg.decoded">Decoded</th><th data-i18n="reg.unit">Unit</th><th data-i18n="reg.name">Name</th></tr></thead>
 <tbody id="register-tbody"></tbody>
 </table>
 </div>
 <p class="small muted" id="register-count">0 rows</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
 )HTML";
 
 static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt Controls</title>
+<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
+<title data-i18n="title.controls">ESPGrowatt Controls</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
+<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
 <nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/settings">Settings</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
+<a href="/" data-i18n="nav.dashboard">Dashboard</a>
+<a href="/registers" data-i18n="nav.registers">Registers</a>
+<a href="/controls" data-i18n="nav.controls">Controls</a>
+<a href="/settings" data-i18n="nav.settings">Settings</a>
+<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
+<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
+<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
+<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
+<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
+<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
+<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container stack">
-<h1>Controls</h1>
+<h1 data-i18n="ctrl.title">Controls</h1>
 <div class="card">
-<h2>Inverter polling</h2>
-<p><strong id="ctrl-poll-state">Checking…</strong> · <span id="ctrl-modbus-state">—</span></p>
+<h2 data-i18n="ctrl.polling">Inverter polling</h2>
+<p><strong id="ctrl-poll-state" data-i18n="ctrl.checking">Checking…</strong> · <span id="ctrl-modbus-state">—</span></p>
 <div class="poll-actions">
-<button class="btn primary" id="btn-poll-now">Read now</button>
-<button class="btn success" id="btn-start">Start polling</button>
-<button class="btn" id="btn-stop">Stop polling</button>
-<label class="poll-interval">Read interval<select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label>
+<button class="btn primary" id="btn-poll-now" data-i18n="ctrl.read_now">Read now</button>
+<button class="btn success" id="btn-start" data-i18n="ctrl.start">Start polling</button>
+<button class="btn" id="btn-stop" data-i18n="ctrl.stop">Stop polling</button>
+<label class="poll-interval"><span data-i18n="ctrl.interval">Read interval</span><select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label>
 </div>
-<p class="small muted">Stopping polling freezes dashboard values. Start polling to resume live reads.</p>
+<p class="small muted" data-i18n="ctrl.poll_hint">Stopping polling freezes dashboard values. Start polling to resume live reads.</p>
 </div>
 <div class="card">
-<h2>Inverter settings</h2>
-<p class="small muted settings-note" id="settings-note">Values load after the inverter answers a holding-register read.</p>
+<h2 data-i18n="ctrl.settings">Inverter settings</h2>
+<p class="small muted settings-note" id="settings-note" data-i18n="ctrl.settings_wait">Values load after the inverter answers a holding-register read.</p>
 <form class="settings-form" id="settings-form">
 <div class="settings-group span-all">
-<h3>Output</h3>
-<label>AC output<select id="set-output-enable"><option value="0">Enabled</option><option value="256">Disabled</option></select></label>
-<label>Output source priority<select id="set-output-config"><option value="0">Solar battery utility (SBU)</option><option value="1">Solar first</option><option value="2">Utility first</option><option value="3">Solar utility battery (SUB)</option></select></label>
-<label>AC output start hour<select id="set-out-start"></select></label>
-<label>AC output end hour<select id="set-out-end"></select></label>
-<label>Output voltage<select id="set-output-volt"><option value="0">208 V</option><option value="3">220 V</option><option value="1">230 V</option><option value="2">240 V</option></select></label>
-<label>Output frequency<select id="set-output-freq"><option value="0">50 Hz</option><option value="1">60 Hz</option></select></label>
-<label>Power saving mode<select id="set-power-save"><option value="0">Saving mode disable</option><option value="1">Saving mode enable</option></select></label>
-<label>Overload bypass<select id="set-bypass"><option value="0">Bypass disable</option><option value="1">Bypass enable</option></select></label>
+<h3 data-i18n="ctrl.group.output">Output</h3>
+<label><span data-i18n="ctrl.ac_output">AC output</span><select id="set-output-enable"><option value="0" data-i18n="ctrl.enabled">Enabled</option><option value="256" data-i18n="ctrl.disabled">Disabled</option></select></label>
+<label><span data-i18n="ctrl.out_priority">Output source priority</span><select id="set-output-config"><option value="0" data-i18n="ctrl.sbu">Solar battery utility (SBU)</option><option value="1" data-i18n="ctrl.solar_first">Solar first</option><option value="2" data-i18n="ctrl.utility_first">Utility first</option><option value="3" data-i18n="ctrl.sub">Solar utility battery (SUB)</option></select></label>
+<label><span data-i18n="ctrl.out_start">AC output start hour</span><select id="set-out-start"></select></label>
+<label><span data-i18n="ctrl.out_end">AC output end hour</span><select id="set-out-end"></select></label>
+<label><span data-i18n="ctrl.out_volt">Output voltage</span><select id="set-output-volt"><option value="0">208 V</option><option value="3">220 V</option><option value="1">230 V</option><option value="2">240 V</option></select></label>
+<label><span data-i18n="ctrl.out_freq">Output frequency</span><select id="set-output-freq"><option value="0">50 Hz</option><option value="1">60 Hz</option></select></label>
+<label><span data-i18n="ctrl.power_save">Power saving mode</span><select id="set-power-save"><option value="0" data-i18n="ctrl.save_off">Saving mode disable</option><option value="1" data-i18n="ctrl.save_on">Saving mode enable</option></select></label>
+<label><span data-i18n="ctrl.overload_bypass">Overload bypass</span><select id="set-bypass"><option value="0" data-i18n="ctrl.bypass_off">Bypass disable</option><option value="1" data-i18n="ctrl.bypass_on">Bypass enable</option></select></label>
 </div>
 <div class="settings-group span-all">
-<h3>Charging</h3>
-<label>Charger source priority<select id="set-charge-config"><option value="0">Solar first</option><option value="1">Solar and utility</option><option value="2">Only solar</option></select></label>
-<label>Maximum charging current (A)<input id="set-max-charge" type="number" min="0" max="180" step="1"></label>
-<label>Maximum utility charging current (A)<input id="set-ac-charge" type="number" min="0" max="100" step="1"></label>
-<label>Utility charging start hour<select id="set-chg-start"></select></label>
-<label>Utility charging end hour<select id="set-chg-end"></select></label>
-<label>C.V. charging voltage (V)<input id="set-bulk" type="number" min="50" max="64" step="0.1"></label>
-<label>Floating charging voltage (V)<input id="set-float" type="number" min="50" max="56" step="0.1"></label>
+<h3 data-i18n="ctrl.group.charging">Charging</h3>
+<label><span data-i18n="ctrl.chg_priority">Charger source priority</span><select id="set-charge-config"><option value="0" data-i18n="ctrl.solar_first">Solar first</option><option value="1" data-i18n="ctrl.solar_utility">Solar and utility</option><option value="2" data-i18n="ctrl.only_solar">Only solar</option></select></label>
+<label><span data-i18n="ctrl.max_charge">Maximum charging current (A)</span><input id="set-max-charge" type="number" min="0" max="180" step="1"></label>
+<label><span data-i18n="ctrl.max_ac_charge">Maximum utility charging current (A)</span><input id="set-ac-charge" type="number" min="0" max="100" step="1"></label>
+<label><span data-i18n="ctrl.chg_start">Utility charging start hour</span><select id="set-chg-start"></select></label>
+<label><span data-i18n="ctrl.chg_end">Utility charging end hour</span><select id="set-chg-end"></select></label>
+<label><span data-i18n="ctrl.cv">C.V. charging voltage (V)</span><input id="set-bulk" type="number" min="50" max="64" step="0.1"></label>
+<label><span data-i18n="ctrl.float">Floating charging voltage (V)</span><input id="set-float" type="number" min="50" max="56" step="0.1"></label>
 </div>
 <div class="settings-group span-all">
-<h3>Battery</h3>
-<label>Battery type<select id="set-battery-type"><option value="0">AGM</option><option value="1">Flooded</option><option value="2">User-Defined</option><option value="3">Lithium</option><option value="4">User-Defined 2</option></select></label>
-<label>Number of series batteries<input id="set-batt-count" type="number" min="1" max="16" step="1"></label>
-<label><span class="field-name">Back to utility source <span id="set-bat-low-unit">(V)</span></span><input id="set-bat-low" type="number" step="0.1"></label>
-<label><span class="field-name">Back to battery mode <span id="set-bat-back-unit">(V)</span></span><input id="set-bat-back" type="number" step="0.1"></label>
-<label><span class="field-name">Low DC cut-off <span id="set-cutoff-unit">(V)</span></span><input id="set-cutoff" type="number" step="0.1"></label>
-<label>Communication protocol<select id="set-li-protocol"></select></label>
-<label>Battery equalization<select id="set-eq-enable"><option value="0">Battery equalization disable</option><option value="1">Battery equalization enable</option></select></label>
-<label>Battery equalization voltage (V)<input id="set-eq-volt" type="number" min="48" max="58.4" step="0.1"></label>
-<label>Battery equalized time (min)<input id="set-eq-time" type="number" min="5" max="900" step="1"></label>
-<label>Battery equalized timeout (min)<input id="set-eq-timeout" type="number" min="5" max="900" step="1"></label>
-<label>Equalization interval (days)<input id="set-eq-interval" type="number" min="1" max="90" step="1"></label>
+<h3 data-i18n="ctrl.group.battery">Battery</h3>
+<label><span data-i18n="ctrl.batt_type">Battery type</span><select id="set-battery-type"><option value="0">AGM</option><option value="1" data-i18n="ctrl.flooded">Flooded</option><option value="2" data-i18n="ctrl.user">User-Defined</option><option value="3" data-i18n="ctrl.lithium">Lithium</option><option value="4" data-i18n="ctrl.user2">User-Defined 2</option></select></label>
+<label><span data-i18n="ctrl.series">Number of series batteries</span><input id="set-batt-count" type="number" min="1" max="16" step="1"></label>
+<label><span class="field-name"><span data-i18n="ctrl.back_utility">Back to utility source</span> <span id="set-bat-low-unit">(V)</span></span><input id="set-bat-low" type="number" step="0.1"></label>
+<label><span class="field-name"><span data-i18n="ctrl.back_battery">Back to battery mode</span> <span id="set-bat-back-unit">(V)</span></span><input id="set-bat-back" type="number" step="0.1"></label>
+<label><span class="field-name"><span data-i18n="ctrl.cutoff">Low DC cut-off</span> <span id="set-cutoff-unit">(V)</span></span><input id="set-cutoff" type="number" step="0.1"></label>
+<label><span data-i18n="ctrl.protocol">Communication protocol</span><select id="set-li-protocol"></select></label>
+<label><span data-i18n="ctrl.eq">Battery equalization</span><select id="set-eq-enable"><option value="0" data-i18n="ctrl.eq_off">Battery equalization disable</option><option value="1" data-i18n="ctrl.eq_on">Battery equalization enable</option></select></label>
+<label><span data-i18n="ctrl.eq_volt">Battery equalization voltage (V)</span><input id="set-eq-volt" type="number" min="48" max="58.4" step="0.1"></label>
+<label><span data-i18n="ctrl.eq_time">Battery equalized time (min)</span><input id="set-eq-time" type="number" min="5" max="900" step="1"></label>
+<label><span data-i18n="ctrl.eq_timeout">Battery equalized timeout (min)</span><input id="set-eq-timeout" type="number" min="5" max="900" step="1"></label>
+<label><span data-i18n="ctrl.eq_interval">Equalization interval (days)</span><input id="set-eq-interval" type="number" min="1" max="90" step="1"></label>
 </div>
 <div class="settings-group span-all">
-<h3>Inverter</h3>
-<label>AC input voltage range<select id="set-ac-input"><option value="0">Appliance</option><option value="1">UPS</option><option value="2">Generator</option></select></label>
-<label>PV input mode<select id="set-pv-mode"><option value="0">Independent</option><option value="1">Parallel</option></select></label>
-<label>Auto restart when overload occurs<select id="set-overload-restart"><option value="0">Restart enable</option><option value="1">Restart disable</option><option value="2">Switch to utility</option></select></label>
-<label>Auto restart when over temperature occurs<select id="set-overtemp-restart"><option value="0">Restart enable</option><option value="1">Restart disable</option></select></label>
-<label>Alarm control<select id="set-buzzer"><option value="1">Alarm on</option><option value="0">Alarm off</option></select></label>
-<label>Backlight control<select id="set-backlight"><option value="1">Backlight on</option><option value="0">Backlight off</option></select></label>
-<label>Beeps while primary source is interrupted<select id="set-source-beep"><option value="1">Alarm on</option><option value="0">Alarm off</option></select></label>
-<label>LCD language<select id="set-language"><option value="0">Language 0</option><option value="1">English</option></select></label>
-<label>Address setting<input id="set-address" type="number" min="1" max="247" step="1"></label>
-<label>Year<input id="set-year" type="number" min="2000" max="2099" step="1"></label>
-<label>Month<input id="set-month" type="number" min="1" max="12" step="1"></label>
-<label>Date<input id="set-day" type="number" min="1" max="31" step="1"></label>
-<label>Hour<input id="set-hour" type="number" min="0" max="23" step="1"></label>
-<label>Minute<input id="set-minute" type="number" min="0" max="59" step="1"></label>
-<label>Second<input id="set-second" type="number" min="0" max="59" step="1"></label>
-<label>Weekday<input id="set-weekday" type="number" min="0" max="6" step="1"></label>
+<h3 data-i18n="ctrl.group.inverter">Inverter</h3>
+<label><span data-i18n="ctrl.ac_input">AC input voltage range</span><select id="set-ac-input"><option value="0" data-i18n="ctrl.appliance">Appliance</option><option value="1">UPS</option><option value="2" data-i18n="ctrl.generator">Generator</option></select></label>
+<label><span data-i18n="ctrl.pv_mode">PV input mode</span><select id="set-pv-mode"><option value="0" data-i18n="ctrl.independent">Independent</option><option value="1" data-i18n="ctrl.parallel">Parallel</option></select></label>
+<label><span data-i18n="ctrl.overload_restart">Auto restart when overload occurs</span><select id="set-overload-restart"><option value="0" data-i18n="ctrl.restart_on">Restart enable</option><option value="1" data-i18n="ctrl.restart_off">Restart disable</option><option value="2" data-i18n="ctrl.switch_utility">Switch to utility</option></select></label>
+<label><span data-i18n="ctrl.overtemp_restart">Auto restart when over temperature occurs</span><select id="set-overtemp-restart"><option value="0" data-i18n="ctrl.restart_on">Restart enable</option><option value="1" data-i18n="ctrl.restart_off">Restart disable</option></select></label>
+<label><span data-i18n="ctrl.alarm">Alarm control</span><select id="set-buzzer"><option value="1" data-i18n="ctrl.alarm_on">Alarm on</option><option value="0" data-i18n="ctrl.alarm_off">Alarm off</option></select></label>
+<label><span data-i18n="ctrl.backlight">Backlight control</span><select id="set-backlight"><option value="1" data-i18n="ctrl.backlight_on">Backlight on</option><option value="0" data-i18n="ctrl.backlight_off">Backlight off</option></select></label>
+<label><span data-i18n="ctrl.source_beep">Beeps while primary source is interrupted</span><select id="set-source-beep"><option value="1" data-i18n="ctrl.alarm_on">Alarm on</option><option value="0" data-i18n="ctrl.alarm_off">Alarm off</option></select></label>
+<label><span data-i18n="ctrl.lcd_lang">LCD language</span><select id="set-language"><option value="0" data-i18n="ctrl.lang0">Language 0</option><option value="1" data-i18n="ctrl.english">English</option></select></label>
+<label><span data-i18n="ctrl.address">Address setting</span><input id="set-address" type="number" min="1" max="247" step="1"></label>
+<label><span data-i18n="ctrl.year">Year</span><input id="set-year" type="number" min="2000" max="2099" step="1"></label>
+<label><span data-i18n="ctrl.month">Month</span><input id="set-month" type="number" min="1" max="12" step="1"></label>
+<label><span data-i18n="ctrl.date">Date</span><input id="set-day" type="number" min="1" max="31" step="1"></label>
+<label><span data-i18n="ctrl.hour">Hour</span><input id="set-hour" type="number" min="0" max="23" step="1"></label>
+<label><span data-i18n="ctrl.minute">Minute</span><input id="set-minute" type="number" min="0" max="59" step="1"></label>
+<label><span data-i18n="ctrl.second">Second</span><input id="set-second" type="number" min="0" max="59" step="1"></label>
+<label><span data-i18n="ctrl.weekday">Weekday</span><input id="set-weekday" type="number" min="0" max="6" step="1"></label>
 </div>
-<div class="btn-row span-all"><button type="submit" class="btn primary" id="btn-settings-save">Save changed settings</button></div>
+<div class="btn-row span-all"><button type="submit" class="btn primary" id="btn-settings-save" data-i18n="ctrl.save">Save changed settings</button></div>
 </form>
 <p id="settings-status" class="muted"></p>
 </div>
 <div class="card danger-zone">
-<h2>Device maintenance</h2>
-<p class="small muted">These actions restart the ESP.</p>
-<div class="btn-row"><button class="btn danger" id="btn-reset">Restart ESP</button></div>
-<h3>Firmware update</h3>
+<h2 data-i18n="ctrl.maint">Device maintenance</h2>
+<p class="small muted" data-i18n="ctrl.restart_hint">These actions restart the ESP.</p>
+<div class="btn-row"><button class="btn danger" id="btn-reset" data-i18n="ctrl.restart">Restart ESP</button></div>
+<h3 data-i18n="ctrl.ota">Firmware update</h3>
 <form id="ota-form" class="btn-row">
 <input type="file" id="ota-file" accept=".bin" style="flex:1;min-width:240px">
-<button type="submit" class="btn">Upload firmware</button>
+<button type="submit" class="btn" data-i18n="ctrl.upload">Upload firmware</button>
 </form>
-<p id="ota-status" class="muted">Choose a .bin file, then confirm the upload.</p>
+<p id="ota-status" class="muted" data-i18n="ctrl.ota_hint">Choose a .bin file, then confirm the upload.</p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
 )HTML";
 
 static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt Settings</title>
+<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
+<title data-i18n="title.settings">ESPGrowatt Settings</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
+<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
 <nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/settings">Settings</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
+<a href="/" data-i18n="nav.dashboard">Dashboard</a>
+<a href="/registers" data-i18n="nav.registers">Registers</a>
+<a href="/controls" data-i18n="nav.controls">Controls</a>
+<a href="/settings" data-i18n="nav.settings">Settings</a>
+<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
+<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
+<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
+<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
+<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
+<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
+<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container">
-<h1>Settings</h1>
+<h1 data-i18n="set.title">Settings</h1>
 <div class="card" style="margin-bottom:16px">
-<h2>Device identifier</h2>
-<p class="muted">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
+<h2 data-i18n="set.device_id">Device identifier</h2>
+<p class="muted" data-i18n="set.device_id_hint">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
 <form class="device-form" id="device-id-form">
-<label>Device identifier <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House"></label>
-<button type="submit" class="btn primary">Save identifier</button>
+<label><span data-i18n="set.device_id">Device identifier</span> <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House" data-i18n-placeholder="set.device_id_ph"></label>
+<button type="submit" class="btn primary" data-i18n="set.save_id">Save identifier</button>
 </form>
 <p id="device-id-status" class="muted"></p>
 </div>
 <div class="card" style="margin-bottom:16px">
-<h2>Device PIN</h2>
-<p class="muted">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
-<p>Status: <strong id="pin-status">—</strong></p>
+<h2 data-i18n="set.pin">Device PIN</h2>
+<p class="muted" data-i18n="set.pin_hint">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
+<p><span data-i18n="set.status">Status</span>: <strong id="pin-status">—</strong></p>
 <form class="device-form" id="pin-form">
-<label id="pin-current-wrap" hidden>Current PIN <input id="pin-current" type="password" maxlength="31" autocomplete="current-password"></label>
-<label>New PIN <input id="pin-new" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
-<label>Confirm PIN <input id="pin-confirm" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
-<button type="submit" class="btn primary" id="pin-save">Set PIN</button>
+<label id="pin-current-wrap" hidden><span data-i18n="set.current_pin">Current PIN</span> <input id="pin-current" type="password" maxlength="31" autocomplete="current-password"></label>
+<label><span data-i18n="set.new_pin">New PIN</span> <input id="pin-new" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+<label><span data-i18n="set.confirm_pin">Confirm PIN</span> <input id="pin-confirm" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+<button type="submit" class="btn primary" id="pin-save" data-i18n="set.set_pin">Set PIN</button>
 </form>
 <p id="pin-save-status" class="muted"></p>
 </div>
 <div class="card" style="margin-bottom:16px">
-<h2>MQTT</h2>
+<h2 data-i18n="set.mqtt">MQTT</h2>
 <p id="mqtt-card-status">MQTT: <b>—</b></p>
 <div class="btn-row">
-<button class="btn primary" id="btn-mqtt-save">Save settings</button>
-<button class="btn" id="btn-mqtt-connect">Connect</button>
-<button class="btn" id="btn-mqtt-disconnect" disabled>Disconnect</button>
+<button class="btn primary" id="btn-mqtt-save" data-i18n="set.save_settings">Save settings</button>
+<button class="btn" id="btn-mqtt-connect" data-i18n="set.connect">Connect</button>
+<button class="btn" id="btn-mqtt-disconnect" disabled data-i18n="set.disconnect">Disconnect</button>
 </div>
 <form class="mqtt-form" id="mqtt-form" style="margin-top:16px">
-<label>Broker address <input id="mqtt-host" autocomplete="off"></label>
-<label>Port <input id="mqtt-port" type="number" value="1883"></label>
-<label>Username <input id="mqtt-user" autocomplete="username"></label>
-<label>Password <input id="mqtt-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password"></label>
-<label>Growatt topic prefix <input id="mqtt-topic" value="growatt"></label>
-<label>JK-BMS topic prefix <input id="mqtt-jk-topic" value="jk-bms"></label>
-<label class="check span-all">Use TLS <input type="checkbox" id="mqtt-tls"></label>
+<label><span data-i18n="set.broker">Broker address</span> <input id="mqtt-host" autocomplete="off"></label>
+<label><span data-i18n="set.port">Port</span> <input id="mqtt-port" type="number" value="1883"></label>
+<label><span data-i18n="set.user">Username</span> <input id="mqtt-user" autocomplete="username"></label>
+<label><span data-i18n="set.password">Password</span> <input id="mqtt-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
+<label><span data-i18n="set.growatt_topic">Growatt topic prefix</span> <input id="mqtt-topic" value="growatt"></label>
+<label><span data-i18n="set.jk_topic">JK-BMS topic prefix</span> <input id="mqtt-jk-topic" value="jk-bms"></label>
+<label class="check span-all"><span data-i18n="set.tls">Use TLS</span> <input type="checkbox" id="mqtt-tls"></label>
 </form>
-<p class="small muted" id="mqtt-log">Status: <span id="mqtt-status">—</span></p>
+<p class="small muted" id="mqtt-log"><span data-i18n="set.status">Status</span>: <span id="mqtt-status">—</span></p>
 </div>
 <div class="card" style="margin-bottom:16px">
-<h2>Syslog</h2>
-<p class="muted">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
+<h2 data-i18n="set.syslog">Syslog</h2>
+<p class="muted" data-i18n="set.syslog_hint">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
 <div class="btn-row">
-<button class="btn primary" type="button" id="btn-syslog-save">Save settings</button>
+<button class="btn primary" type="button" id="btn-syslog-save" data-i18n="set.save_settings">Save settings</button>
 </div>
 <form class="syslog-form" id="syslog-form" style="margin-top:16px">
-<label>Host <input id="syslog-host" autocomplete="off"></label>
-<label>Port <input id="syslog-port" type="number" value="5514"></label>
-<label>Tag <input id="syslog-tag" autocomplete="off"></label>
-<label>Level <select id="syslog-level"><option value="0">0 Debug</option><option value="1" selected>1 Info</option><option value="2">2 Warn</option><option value="3">3 Error</option></select></label>
-<label class="check span-all">Enabled <input type="checkbox" id="syslog-enabled"></label>
+<label><span data-i18n="set.host">Host</span> <input id="syslog-host" autocomplete="off"></label>
+<label><span data-i18n="set.port">Port</span> <input id="syslog-port" type="number" value="5514"></label>
+<label><span data-i18n="set.tag">Tag</span> <input id="syslog-tag" autocomplete="off"></label>
+<label><span data-i18n="set.level">Level</span> <select id="syslog-level"><option value="0" data-i18n="set.level0">0 Debug</option><option value="1" selected data-i18n="set.level1">1 Info</option><option value="2" data-i18n="set.level2">2 Warn</option><option value="3" data-i18n="set.level3">3 Error</option></select></label>
+<label class="check span-all"><span data-i18n="set.enabled">Enabled</span> <input type="checkbox" id="syslog-enabled"></label>
 </form>
 <p class="small muted" id="syslog-status"></p>
 </div>
 <div class="card">
-<h2>Wi-Fi</h2>
-<p>Current: <strong id="wifi-current">—</strong></p>
-<p class="small muted">Home Wi-Fi <span id="wifi-sta">—</span></p>
-<p class="note">Saving reboots the device. If the home network join fails, reconnect to <strong>ESPGrowatt-Test</strong> and open <strong>http://192.168.4.1</strong>.</p>
+<h2 data-i18n="set.wifi">Wi-Fi</h2>
+<p><span data-i18n="set.current">Current</span>: <strong id="wifi-current">—</strong></p>
+<p class="small muted"><span data-i18n="set.home_wifi">Home Wi-Fi</span> <span id="wifi-sta">—</span></p>
+<p class="note" data-i18n="set.wifi_note">Saving reboots the device. If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1.</p>
 <div class="btn-row" style="margin-top:12px">
-<button class="btn primary" id="btn-wifi-scan" type="button">Scan networks</button>
-<span class="pill" id="wifi-scan-status">Scan: <b>idle</b></span>
+<button class="btn primary" id="btn-wifi-scan" type="button" data-i18n="set.scan">Scan networks</button>
+<span class="pill" id="wifi-scan-status" data-i18n="set.scan_idle">Scan: idle</span>
 </div>
-<p class="small muted">Scanning can briefly interrupt this page. Choose a network to fill the form, then enter its password.</p>
+<p class="small muted" data-i18n="set.scan_hint">Scanning can briefly interrupt this page. Choose a network to fill the form, then enter its password.</p>
 <div class="table-wrap" style="margin-top:12px">
-<table><thead><tr><th>Network</th><th>Signal</th><th>Channel</th><th>Security</th><th></th></tr></thead>
-<tbody id="wifi-scan-results"><tr><td colspan="5">No scan results yet. Start a scan to list nearby networks.</td></tr></tbody></table>
+<table><thead><tr><th data-i18n="set.network">Network</th><th data-i18n="set.signal">Signal</th><th data-i18n="set.channel">Channel</th><th data-i18n="set.security">Security</th><th></th></tr></thead>
+<tbody id="wifi-scan-results"><tr><td colspan="5" data-i18n="set.no_scan">No scan results yet. Start a scan to list nearby networks.</td></tr></tbody></table>
 </div>
 <form class="wifi-form" id="wifi-form" style="margin-top:12px">
-<label>Home Wi-Fi name <input id="wifi-ssid" autocomplete="off"></label>
-<label>Home Wi-Fi password <input id="wifi-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password"></label>
-<label>Access-point channel <input id="wifi-channel" type="number" value="1" min="1" max="13"></label>
-<label>Access-point client limit <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label>
-<label class="check span-all">Join home Wi-Fi <input type="checkbox" id="wifi-enabled"></label>
-<button type="submit" class="btn primary span-all">Save and reboot</button>
+<label><span data-i18n="set.ssid">Home Wi-Fi name</span> <input id="wifi-ssid" autocomplete="off"></label>
+<label><span data-i18n="set.wifi_pass">Home Wi-Fi password</span> <input id="wifi-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
+<label><span data-i18n="set.ap_channel">Access-point channel</span> <input id="wifi-channel" type="number" value="1" min="1" max="13"></label>
+<label><span data-i18n="set.ap_limit">Access-point client limit</span> <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label>
+<label class="check span-all"><span data-i18n="set.join">Join home Wi-Fi</span> <input type="checkbox" id="wifi-enabled"></label>
+<button type="submit" class="btn primary span-all" data-i18n="set.save_reboot">Save and reboot</button>
 </form>
 <p id="wifi-save-status" class="muted"></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
 )HTML";
 
 static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt JK-BMS</title>
+<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
+<title data-i18n="title.jkbms">ESPGrowatt JK-BMS</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
+<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
 <nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/settings">Settings</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
+<a href="/" data-i18n="nav.dashboard">Dashboard</a>
+<a href="/registers" data-i18n="nav.registers">Registers</a>
+<a href="/controls" data-i18n="nav.controls">Controls</a>
+<a href="/settings" data-i18n="nav.settings">Settings</a>
+<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
+<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
+<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
+<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
+<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
+<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
+<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container stack">
-<h1>JK-BMS</h1>
+<h1 data-i18n="jk.title">JK-BMS</h1>
 <div class="card">
-<p class="muted">Scan nearby Bluetooth batteries, then connect the JK-BMS you want to monitor.</p>
+<p class="muted" data-i18n="jk.hint">Scan nearby Bluetooth batteries, then connect the JK-BMS you want to monitor.</p>
 <div class="btn-row">
-<button class="btn primary" id="btn-jk-scan">Scan</button>
-<button class="btn" id="btn-jk-scan-stop">Stop scan</button>
-<span class="pill" id="jk-scan-status">Scan: <b>idle</b></span>
+<button class="btn primary" id="btn-jk-scan" data-i18n="jk.scan">Scan</button>
+<button class="btn" id="btn-jk-scan-stop" data-i18n="jk.stop">Stop scan</button>
+<span class="pill" id="jk-scan-status" data-i18n="set.scan_idle">Scan: idle</span>
 </div>
 <div class="table-wrap" style="margin-top:12px">
-<table><thead><tr><th>MAC</th><th>Name</th><th>Signal</th><th>JK service</th><th></th></tr></thead>
-<tbody id="jk-scan-devices"><tr><td colspan="5">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr></tbody></table>
+<table><thead><tr><th data-i18n="jk.mac">MAC</th><th data-i18n="jk.name">Name</th><th data-i18n="set.signal">Signal</th><th data-i18n="jk.service">JK service</th><th></th></tr></thead>
+<tbody id="jk-scan-devices"><tr><td colspan="5" data-i18n="jk.no_ble">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr></tbody></table>
 </div>
 <form class="jk-form" id="jk-form" style="margin-top:12px">
-<label>MAC address <input id="jk-mac" placeholder="AA:BB:CC:DD:EE:FF"></label>
-<button type="submit" class="btn primary">Connect by MAC</button>
-<button type="button" class="btn danger" id="btn-jk-disconnect">Disconnect</button>
-<button type="button" class="btn" id="btn-jk-settings">Request settings</button>
-<button type="button" class="btn" id="btn-jk-info">Request device info</button>
-<button type="button" class="btn" id="btn-jk-refresh">Refresh</button>
+<label><span data-i18n="jk.mac_addr">MAC address</span> <input id="jk-mac" placeholder="AA:BB:CC:DD:EE:FF"></label>
+<button type="submit" class="btn primary" data-i18n="jk.connect_mac">Connect by MAC</button>
+<button type="button" class="btn danger" id="btn-jk-disconnect" data-i18n="jk.disconnect">Disconnect</button>
+<button type="button" class="btn" id="btn-jk-settings" data-i18n="jk.req_settings">Request settings</button>
+<button type="button" class="btn" id="btn-jk-info" data-i18n="jk.req_info">Request device info</button>
+<button type="button" class="btn" id="btn-jk-refresh" data-i18n="jk.refresh">Refresh</button>
 </form>
-<p class="small muted" id="jk-action">Disconnect stops JK-BMS monitoring and keeps it off after a reboot. Connect again to turn it back on.</p>
+<p class="small muted" id="jk-action" data-i18n="jk.disconnect_hint">Disconnect stops JK-BMS monitoring and keeps it off after a reboot. Connect again to turn it back on.</p>
 <dl class="kv" style="margin-top:16px">
-<dt>Status</dt><dd id="jk-summary-status">—</dd>
-<dt>MAC</dt><dd id="jk-summary-mac">—</dd>
-<dt>Cells</dt><dd id="jk-summary-cells">—</dd>
-<dt>SOC</dt><dd id="jk-summary-soc">—</dd>
-<dt>Battery</dt><dd id="jk-summary-power">—</dd>
-<dt>Average / delta</dt><dd id="jk-summary-avg">—</dd>
-<dt>Time to full / empty</dt><dd id="jk-eta">—</dd>
-<dt>SOC trend</dt><dd id="jk-eta-slope">—</dd>
-<dt>Trend samples</dt><dd id="jk-eta-samples">—</dd>
-<dt>MOS temperature</dt><dd id="jk-summary-mos">—</dd>
-<dt>Errors</dt><dd id="jk-summary-errors">—</dd>
+<dt data-i18n="jk.status">Status</dt><dd id="jk-summary-status">—</dd>
+<dt data-i18n="jk.mac">MAC</dt><dd id="jk-summary-mac">—</dd>
+<dt data-i18n="jk.cells">Cells</dt><dd id="jk-summary-cells">—</dd>
+<dt data-i18n="bms.soc">SOC</dt><dd id="jk-summary-soc">—</dd>
+<dt data-i18n="jk.battery">Battery</dt><dd id="jk-summary-power">—</dd>
+<dt data-i18n="jk.avg">Average / delta</dt><dd id="jk-summary-avg">—</dd>
+<dt data-i18n="jk.eta">Time to full / empty</dt><dd id="jk-eta">—</dd>
+<dt data-i18n="jk.slope">SOC trend</dt><dd id="jk-eta-slope">—</dd>
+<dt data-i18n="jk.samples">Trend samples</dt><dd id="jk-eta-samples">—</dd>
+<dt data-i18n="jk.mos">MOS temperature</dt><dd id="jk-summary-mos">—</dd>
+<dt data-i18n="jk.errors">Errors</dt><dd id="jk-summary-errors">—</dd>
 </dl>
-<h2>Error log</h2>
-<p class="muted small">Last 5 inverter and JK-BMS errors kept on the device. Device time <span id="device-time">—</span>.</p>
-<ul class="error-log" id="error-log"><li class="muted">No errors recorded.</li></ul>
-<h2>Configuration</h2>
-<p class="muted">Settings are grouped by function and written to the connected JK-BMS. Controls that this BMS does not support stay hidden.</p>
+<h2 data-i18n="error.log">Error log</h2>
+<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and JK-BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
+<ul class="error-log" id="error-log"><li class="muted" data-i18n="error.none">No errors recorded.</li></ul>
+<h2 data-i18n="jk.config">Configuration</h2>
+<p class="muted" data-i18n="jk.config_hint">Settings are grouped by function and written to the connected JK-BMS. Controls that this BMS does not support stay hidden.</p>
 <form class="stack" id="jk-config-form">
 <section class="jk-config-group" data-jk-group="controls">
-<h3>Controls</h3>
+<h3 data-i18n="nav.controls">Controls</h3>
 <div class="settings-form">
-<label class="check"><input type="checkbox" id="jk-cfg-charge"> Charging</label>
-<label class="check"><input type="checkbox" id="jk-cfg-discharge"> Discharging</label>
-<label class="check"><input type="checkbox" id="jk-cfg-balancer"> Balancer</label>
-<label class="check" data-jk-cmd="0x27"><input type="checkbox" id="jk-cfg-heating"> Heating</label>
-<label class="check" data-jk-cmd="0x28"><input type="checkbox" id="jk-cfg-temp-sensors"> Disable temperature sensors</label>
-<label class="check" data-jk-cmd="0x2B"><input type="checkbox" id="jk-cfg-display"> Display always on</label>
-<label class="check" data-jk-cmd="0x2D"><input type="checkbox" id="jk-cfg-sleep"> Smart sleep</label>
-<label class="check" data-jk-cmd="0x2E"><input type="checkbox" id="jk-cfg-pcl"> Disable precharge module</label>
-<label class="check" data-jk-cmd="0x2F"><input type="checkbox" id="jk-cfg-stored"> Timed stored data</label>
-<label class="check" data-jk-cmd="0x30"><input type="checkbox" id="jk-cfg-float-mode"> Charging float mode</label>
-<label class="check" data-jk-cmd="0x31"><input type="checkbox" id="jk-cfg-emerg-btn"> Emergency button trigger</label>
-<label class="check" data-jk-cmd="0x32"><input type="checkbox" id="jk-cfg-dry"> Dry contact alarm intermittent</label>
-<label class="check" data-jk-cmd="0x33"><input type="checkbox" id="jk-cfg-ocp2"> Discharge overcurrent protection II</label>
-<label class="check" data-jk-cmd="0x34"><input type="checkbox" id="jk-cfg-ocp3"> Discharge overcurrent protection III</label>
-<label class="check" data-jk-cmd="0x35"><input type="checkbox" id="jk-cfg-gps-chg"> GPS lock charging</label>
-<label class="check" data-jk-cmd="0x36"><input type="checkbox" id="jk-cfg-gps-dis"> GPS lock discharging</label>
-<label class="check" data-jk-cmd="0x6B"><input type="checkbox" id="jk-cfg-emergency"> Emergency mode</label>
+<label class="check"><input type="checkbox" id="jk-cfg-charge"> <span data-i18n="jk.charging">Charging</span></label>
+<label class="check"><input type="checkbox" id="jk-cfg-discharge"> <span data-i18n="jk.discharging">Discharging</span></label>
+<label class="check"><input type="checkbox" id="jk-cfg-balancer"> <span data-i18n="jk.balancer">Balancer</span></label>
+<label class="check" data-jk-cmd="0x27"><input type="checkbox" id="jk-cfg-heating"> <span data-i18n="jk.heating">Heating</span></label>
+<label class="check" data-jk-cmd="0x28"><input type="checkbox" id="jk-cfg-temp-sensors"> <span data-i18n="jk.temp_off">Disable temperature sensors</span></label>
+<label class="check" data-jk-cmd="0x2B"><input type="checkbox" id="jk-cfg-display"> <span data-i18n="jk.display">Display always on</span></label>
+<label class="check" data-jk-cmd="0x2D"><input type="checkbox" id="jk-cfg-sleep"> <span data-i18n="jk.sleep">Smart sleep</span></label>
+<label class="check" data-jk-cmd="0x2E"><input type="checkbox" id="jk-cfg-pcl"> <span data-i18n="jk.pcl">Disable precharge module</span></label>
+<label class="check" data-jk-cmd="0x2F"><input type="checkbox" id="jk-cfg-stored"> <span data-i18n="jk.stored">Timed stored data</span></label>
+<label class="check" data-jk-cmd="0x30"><input type="checkbox" id="jk-cfg-float-mode"> <span data-i18n="jk.float_mode">Charging float mode</span></label>
+<label class="check" data-jk-cmd="0x31"><input type="checkbox" id="jk-cfg-emerg-btn"> <span data-i18n="jk.emerg_btn">Emergency button trigger</span></label>
+<label class="check" data-jk-cmd="0x32"><input type="checkbox" id="jk-cfg-dry"> <span data-i18n="jk.dry">Dry contact alarm intermittent</span></label>
+<label class="check" data-jk-cmd="0x33"><input type="checkbox" id="jk-cfg-ocp2"> <span data-i18n="jk.ocp2">Discharge overcurrent protection II</span></label>
+<label class="check" data-jk-cmd="0x34"><input type="checkbox" id="jk-cfg-ocp3"> <span data-i18n="jk.ocp3">Discharge overcurrent protection III</span></label>
+<label class="check" data-jk-cmd="0x35"><input type="checkbox" id="jk-cfg-gps-chg"> <span data-i18n="jk.gps_chg">GPS lock charging</span></label>
+<label class="check" data-jk-cmd="0x36"><input type="checkbox" id="jk-cfg-gps-dis"> <span data-i18n="jk.gps_dis">GPS lock discharging</span></label>
+<label class="check" data-jk-cmd="0x6B"><input type="checkbox" id="jk-cfg-emergency"> <span data-i18n="jk.emergency">Emergency mode</span></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Battery</h3>
+<h3 data-i18n="ctrl.group.battery">Battery</h3>
 <div class="settings-form">
-<label>Cell count <input type="number" id="jk-cfg-cells" min="2" max="32" step="1"></label>
-<label>Capacity (Ah) <input type="number" id="jk-cfg-capacity" min="1" max="2000" step="0.1"></label>
-<label>Power-off voltage (V) <input type="number" id="jk-cfg-poff" min="1.2" max="4.5" step="0.001"></label>
-<label data-jk-cmd="0x25">Discharge precharge time (s) <input type="number" id="jk-cfg-precharge" min="0" max="255" step="1"></label>
-<label data-jk-cmd="0xB7">Re-bulk SOC (%) <input type="number" id="jk-cfg-rebulk" min="0" max="100" step="1"></label>
+<label><span data-i18n="jk.cell_count">Cell count</span> <input type="number" id="jk-cfg-cells" min="2" max="32" step="1"></label>
+<label><span data-i18n="jk.capacity">Capacity (Ah)</span> <input type="number" id="jk-cfg-capacity" min="1" max="2000" step="0.1"></label>
+<label><span data-i18n="jk.poff">Power-off voltage (V)</span> <input type="number" id="jk-cfg-poff" min="1.2" max="4.5" step="0.001"></label>
+<label data-jk-cmd="0x25"><span data-i18n="jk.precharge">Discharge precharge time (s)</span> <input type="number" id="jk-cfg-precharge" min="0" max="255" step="1"></label>
+<label data-jk-cmd="0xB7"><span data-i18n="jk.rebulk">Re-bulk SOC (%)</span> <input type="number" id="jk-cfg-rebulk" min="0" max="100" step="1"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Cell voltage protection</h3>
+<h3 data-i18n="jk.uv">Cell voltage protection</h3>
 <div class="settings-form">
-<label>Undervoltage protection (V) <input type="number" id="jk-cfg-uvp" min="1.2" max="4.5" step="0.001"></label>
-<label>Undervoltage recovery (V) <input type="number" id="jk-cfg-uvpr" min="1.2" max="4.5" step="0.001"></label>
-<label>Overvoltage protection (V) <input type="number" id="jk-cfg-ovp" min="1.2" max="4.5" step="0.001"></label>
-<label>Overvoltage recovery (V) <input type="number" id="jk-cfg-ovpr" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.uvp">Undervoltage protection (V)</span> <input type="number" id="jk-cfg-uvp" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.uvpr">Undervoltage recovery (V)</span> <input type="number" id="jk-cfg-uvpr" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.ovp">Overvoltage protection (V)</span> <input type="number" id="jk-cfg-ovp" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.ovpr">Overvoltage recovery (V)</span> <input type="number" id="jk-cfg-ovpr" min="1.2" max="4.5" step="0.001"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Charge requests</h3>
+<h3 data-i18n="jk.requests">Charge requests</h3>
 <div class="settings-form">
-<label>SOC 100% voltage (V) <input type="number" id="jk-cfg-soc100" min="1.2" max="4.5" step="0.001"></label>
-<label>SOC 0% voltage (V) <input type="number" id="jk-cfg-soc0" min="1.2" max="4.5" step="0.001"></label>
-<label>Request charge voltage (V) <input type="number" id="jk-cfg-rcv" min="1.2" max="4.5" step="0.001"></label>
-<label>Request float voltage (V) <input type="number" id="jk-cfg-rfv" min="1.2" max="4.5" step="0.001"></label>
-<label data-jk-cmd="0xB3">Request charge time (h) <input type="number" id="jk-cfg-rcv-time" min="0" max="25.5" step="0.1"></label>
-<label data-jk-cmd="0xB4">Request float time (h) <input type="number" id="jk-cfg-rfv-time" min="0" max="25.5" step="0.1"></label>
+<label><span data-i18n="jk.soc100">SOC 100% voltage (V)</span> <input type="number" id="jk-cfg-soc100" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.soc0">SOC 0% voltage (V)</span> <input type="number" id="jk-cfg-soc0" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.rcv">Request charge voltage (V)</span> <input type="number" id="jk-cfg-rcv" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.rfv">Request float voltage (V)</span> <input type="number" id="jk-cfg-rfv" min="1.2" max="4.5" step="0.001"></label>
+<label data-jk-cmd="0xB3"><span data-i18n="jk.rcv_time">Request charge time (h)</span> <input type="number" id="jk-cfg-rcv-time" min="0" max="25.5" step="0.1"></label>
+<label data-jk-cmd="0xB4"><span data-i18n="jk.rfv_time">Request float time (h)</span> <input type="number" id="jk-cfg-rfv-time" min="0" max="25.5" step="0.1"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Current limits</h3>
+<h3 data-i18n="jk.limits">Current limits</h3>
 <div class="settings-form">
-<label>Max charge current (A) <input type="number" id="jk-cfg-chg-a" min="1" max="600" step="0.1"></label>
-<label>Max discharge current (A) <input type="number" id="jk-cfg-dis-a" min="1" max="1200" step="0.1"></label>
-<label>Max balance current (A) <input type="number" id="jk-cfg-bal-a" min="0.1" max="15" step="0.1"></label>
+<label><span data-i18n="jk.max_chg">Max charge current (A)</span> <input type="number" id="jk-cfg-chg-a" min="1" max="600" step="0.1"></label>
+<label><span data-i18n="jk.max_dis">Max discharge current (A)</span> <input type="number" id="jk-cfg-dis-a" min="1" max="1200" step="0.1"></label>
+<label><span data-i18n="jk.max_bal">Max balance current (A)</span> <input type="number" id="jk-cfg-bal-a" min="0.1" max="15" step="0.1"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Balancing</h3>
+<h3 data-i18n="jk.balancing">Balancing</h3>
 <div class="settings-form">
-<label>Balance trigger (V) <input type="number" id="jk-cfg-bal-trig" min="0.001" max="1" step="0.001"></label>
-<label>Balance start voltage (V) <input type="number" id="jk-cfg-bal-start" min="1.2" max="4.5" step="0.001"></label>
+<label><span data-i18n="jk.bal_trig">Balance trigger (V)</span> <input type="number" id="jk-cfg-bal-trig" min="0.001" max="1" step="0.001"></label>
+<label><span data-i18n="jk.bal_start">Balance start voltage (V)</span> <input type="number" id="jk-cfg-bal-start" min="1.2" max="4.5" step="0.001"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Temperature protection</h3>
+<h3 data-i18n="jk.temp_prot">Temperature protection</h3>
 <div class="settings-form">
-<label>Charge overtemperature (°C) <input type="number" id="jk-cfg-cotp" min="30" max="80" step="0.1"></label>
-<label>Charge overtemperature recovery (°C) <input type="number" id="jk-cfg-cotpr" min="30" max="80" step="0.1"></label>
-<label>Discharge overtemperature (°C) <input type="number" id="jk-cfg-dotp" min="30" max="80" step="0.1"></label>
-<label>Discharge overtemperature recovery (°C) <input type="number" id="jk-cfg-dotpr" min="30" max="80" step="0.1"></label>
-<label>Charge undertemperature (°C) <input type="number" id="jk-cfg-cutp" min="-45" max="20" step="0.1"></label>
-<label>Charge undertemperature recovery (°C) <input type="number" id="jk-cfg-cutpr" min="-45" max="20" step="0.1"></label>
-<label data-jk-cmd="0x3A">Discharge undertemperature (°C) <input type="number" id="jk-cfg-dutp" min="-45" max="20" step="1"></label>
-<label data-jk-cmd="0x3B">Discharge undertemperature recovery (°C) <input type="number" id="jk-cfg-dutpr" min="-45" max="20" step="1"></label>
-<label>MOSFET overtemperature (°C) <input type="number" id="jk-cfg-motp" min="50" max="110" step="0.1"></label>
-<label>MOSFET overtemperature recovery (°C) <input type="number" id="jk-cfg-motpr" min="50" max="110" step="0.1"></label>
+<label><span data-i18n="jk.cotp">Charge overtemperature (°C)</span> <input type="number" id="jk-cfg-cotp" min="30" max="80" step="0.1"></label>
+<label><span data-i18n="jk.cotpr">Charge overtemperature recovery (°C)</span> <input type="number" id="jk-cfg-cotpr" min="30" max="80" step="0.1"></label>
+<label><span data-i18n="jk.dotp">Discharge overtemperature (°C)</span> <input type="number" id="jk-cfg-dotp" min="30" max="80" step="0.1"></label>
+<label><span data-i18n="jk.dotpr">Discharge overtemperature recovery (°C)</span> <input type="number" id="jk-cfg-dotpr" min="30" max="80" step="0.1"></label>
+<label><span data-i18n="jk.cutp">Charge undertemperature (°C)</span> <input type="number" id="jk-cfg-cutp" min="-45" max="20" step="0.1"></label>
+<label><span data-i18n="jk.cutpr">Charge undertemperature recovery (°C)</span> <input type="number" id="jk-cfg-cutpr" min="-45" max="20" step="0.1"></label>
+<label data-jk-cmd="0x3A"><span data-i18n="jk.dutp">Discharge undertemperature (°C)</span> <input type="number" id="jk-cfg-dutp" min="-45" max="20" step="1"></label>
+<label data-jk-cmd="0x3B"><span data-i18n="jk.dutpr">Discharge undertemperature recovery (°C)</span> <input type="number" id="jk-cfg-dutpr" min="-45" max="20" step="1"></label>
+<label><span data-i18n="jk.motp">MOSFET overtemperature (°C)</span> <input type="number" id="jk-cfg-motp" min="50" max="110" step="0.1"></label>
+<label><span data-i18n="jk.motpr">MOSFET overtemperature recovery (°C)</span> <input type="number" id="jk-cfg-motpr" min="50" max="110" step="0.1"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Current protection</h3>
+<h3 data-i18n="jk.current_prot">Current protection</h3>
 <div class="settings-form">
-<label>Charge overcurrent delay (s) <input type="number" id="jk-cfg-cocp-delay" min="2" max="600" step="1"></label>
-<label>Charge overcurrent recovery (s) <input type="number" id="jk-cfg-cocp-rec" min="2" max="600" step="1"></label>
-<label>Discharge overcurrent delay (s) <input type="number" id="jk-cfg-docp-delay" min="2" max="600" step="1"></label>
-<label>Discharge overcurrent recovery (s) <input type="number" id="jk-cfg-docp-rec" min="2" max="600" step="1"></label>
-<label>Short-circuit delay (µs) <input type="number" id="jk-cfg-scp-delay" min="0" max="1000000" step="1"></label>
-<label>Short-circuit recovery (s) <input type="number" id="jk-cfg-scp-rec" min="2" max="600" step="1"></label>
+<label><span data-i18n="jk.cocp_d">Charge overcurrent delay (s)</span> <input type="number" id="jk-cfg-cocp-delay" min="2" max="600" step="1"></label>
+<label><span data-i18n="jk.cocp_r">Charge overcurrent recovery (s)</span> <input type="number" id="jk-cfg-cocp-rec" min="2" max="600" step="1"></label>
+<label><span data-i18n="jk.docp_d">Discharge overcurrent delay (s)</span> <input type="number" id="jk-cfg-docp-delay" min="2" max="600" step="1"></label>
+<label><span data-i18n="jk.docp_r">Discharge overcurrent recovery (s)</span> <input type="number" id="jk-cfg-docp-rec" min="2" max="600" step="1"></label>
+<label><span data-i18n="jk.scp_d">Short-circuit delay (µs)</span> <input type="number" id="jk-cfg-scp-delay" min="0" max="1000000" step="1"></label>
+<label><span data-i18n="jk.scp_r">Short-circuit recovery (s)</span> <input type="number" id="jk-cfg-scp-rec" min="2" max="600" step="1"></label>
 </div>
 </section>
 <section class="jk-config-group">
-<h3>Heating and sleep</h3>
+<h3 data-i18n="jk.heat_sleep">Heating and sleep</h3>
 <div class="settings-form">
-<label data-jk-cmd="0x37">Heating start (°C) <input type="number" id="jk-cfg-heat-start" min="-40" max="100" step="1"></label>
-<label data-jk-cmd="0x38">Heating stop (°C) <input type="number" id="jk-cfg-heat-stop" min="-40" max="100" step="1"></label>
-<label>Smart sleep voltage (V) <input type="number" id="jk-cfg-sleep-v" min="0.003" max="4.5" step="0.001"></label>
-<label data-jk-cmd="0x39">Smart sleep delay (h) <input type="number" id="jk-cfg-sleep-h" min="1" max="100" step="1"></label>
+<label data-jk-cmd="0x37"><span data-i18n="jk.heat_start">Heating start (°C)</span> <input type="number" id="jk-cfg-heat-start" min="-40" max="100" step="1"></label>
+<label data-jk-cmd="0x38"><span data-i18n="jk.heat_stop">Heating stop (°C)</span> <input type="number" id="jk-cfg-heat-stop" min="-40" max="100" step="1"></label>
+<label><span data-i18n="jk.sleep_v">Smart sleep voltage (V)</span> <input type="number" id="jk-cfg-sleep-v" min="0.003" max="4.5" step="0.001"></label>
+<label data-jk-cmd="0x39"><span data-i18n="jk.sleep_h">Smart sleep delay (h)</span> <input type="number" id="jk-cfg-sleep-h" min="1" max="100" step="1"></label>
 </div>
 </section>
 <section class="jk-config-group" data-jk-cmd="0x6B">
-<h3>Emergency</h3>
+<h3 data-i18n="jk.emerg">Emergency</h3>
 <div class="settings-form">
-<label data-jk-cmd="0xB5">Emergency duration (min) <input type="number" id="jk-cfg-emerg-min" min="1" max="255" step="1"></label>
+<label data-jk-cmd="0xB5"><span data-i18n="jk.emerg_min">Emergency duration (min)</span> <input type="number" id="jk-cfg-emerg-min" min="1" max="255" step="1"></label>
 </div>
 </section>
 <div class="btn-row">
-<button type="submit" class="btn primary" id="btn-jk-config-save">Save configuration</button>
+<button type="submit" class="btn primary" id="btn-jk-config-save" data-i18n="jk.save_cfg">Save configuration</button>
 </div>
 </form>
-<p class="small muted" id="jk-config-status">Configuration appears after the BMS settings and device info are read.</p>
-<h2>Cells</h2>
-<div class="table-wrap"><table><thead><tr><th>#</th><th>Voltage</th><th>Resistance</th><th>Max/Min</th><th>Charge / discharge</th><th>UVP / OVP</th></tr></thead>
-<tbody id="jk-cells"><tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
-<p class="small muted">Settings: <span id="jk-settings">—</span></p>
+<p class="small muted" id="jk-config-status" data-i18n="jk.cfg_wait">Configuration appears after the BMS settings and device info are read.</p>
+<h2 data-i18n="jk.cells_h">Cells</h2>
+<div class="table-wrap"><table><thead><tr><th>#</th><th data-i18n="jk.voltage">Voltage</th><th data-i18n="jk.resistance">Resistance</th><th data-i18n="jk.maxmin">Max/Min</th><th data-i18n="jk.chg_dis">Charge / discharge</th><th>UVP / OVP</th></tr></thead>
+<tbody id="jk-cells"><tr><td colspan="6" data-i18n="jk.no_data">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
+<p class="small muted"><span data-i18n="jk.settings_label">Settings</span>: <span id="jk-settings">—</span></p>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
 )HTML";
 
 static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPGrowatt Diagnostics</title>
+<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
+<title data-i18n="title.diagnostics">ESPGrowatt Diagnostics</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge">Connecting</span>
+<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
 <nav>
-<a href="/">Dashboard</a>
-<a href="/registers">Registers</a>
-<a href="/controls">Controls</a>
-<a href="/settings">Settings</a>
-<a href="/jk-bms">JK-BMS</a>
-<a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
+<a href="/" data-i18n="nav.dashboard">Dashboard</a>
+<a href="/registers" data-i18n="nav.registers">Registers</a>
+<a href="/controls" data-i18n="nav.controls">Controls</a>
+<a href="/settings" data-i18n="nav.settings">Settings</a>
+<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
+<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
-<strong id="banner-title">Waiting for inverter data</strong>
-<span class="pill">Last good read <b id="stat-last-poll">never</b></span>
-<span class="pill">Successful reads <b id="stat-polls">0</b></span>
-<span class="pill">Failed reads <b id="stat-failures">0</b></span>
-<span class="pill">Wi-Fi <b id="wifi-mode">—</b></span>
+<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
+<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
+<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
+<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
+<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container stack">
-<h1>Diagnostics</h1>
+<h1 data-i18n="diag.title">Diagnostics</h1>
 <div class="card">
-<h2>Link</h2>
+<h2 data-i18n="diag.link">Link</h2>
 <dl class="kv">
-<dt>Firmware</dt><dd id="diag-version">—</dd>
-<dt>Last error</dt><dd id="diag-error">—</dd>
-<dt>Last request</dt><dd id="diag-req">—</dd>
-<dt>Last response</dt><dd id="diag-resp">—</dd>
-<dt>Serial</dt><dd>UART1, TX GPIO 17, RX GPIO 18, 9600 8N1, slave 1</dd>
-<dt>TCP debug</dt><dd id="diag-tcp">—</dd>
+<dt data-i18n="diag.firmware">Firmware</dt><dd id="diag-version">—</dd>
+<dt data-i18n="diag.last_error">Last error</dt><dd id="diag-error">—</dd>
+<dt data-i18n="diag.last_req">Last request</dt><dd id="diag-req">—</dd>
+<dt data-i18n="diag.last_resp">Last response</dt><dd id="diag-resp">—</dd>
+<dt data-i18n="diag.serial">Serial</dt><dd data-i18n="diag.serial_val">UART1, TX GPIO 17, RX GPIO 18, 9600 8N1, slave 1</dd>
+<dt data-i18n="diag.tcp">TCP debug</dt><dd id="diag-tcp">—</dd>
 </dl>
 </div>
 <div class="card">
-<h2>Raw capture</h2>
-<p class="small muted">Use these only when the dashboard shows no inverter data. Longer scans pause polling.</p>
+<h2 data-i18n="diag.raw">Raw capture</h2>
+<p class="small muted" data-i18n="diag.raw_hint">Use these only when the dashboard shows no inverter data. Longer scans pause polling.</p>
 <div class="btn-row">
-<button class="btn" id="btn-raw">Capture raw bytes</button>
-<button class="btn" id="btn-raw-all">Raw scan</button>
-<button class="btn" id="btn-raw-baud">Baud sweep</button>
+<button class="btn" id="btn-raw" data-i18n="diag.capture">Capture raw bytes</button>
+<button class="btn" id="btn-raw-all" data-i18n="diag.raw_scan">Raw scan</button>
+<button class="btn" id="btn-raw-baud" data-i18n="diag.baud">Baud sweep</button>
 </div>
 <p id="diag-action" class="muted"></p>
 </div>
 <div class="card danger-zone">
-<h2>Device</h2>
-<p class="small muted">Reboot restarts the ESP. If a home Wi-Fi is configured and the join failed, the recovery access point also reboots every 30 minutes to try that network again.</p>
-<div class="btn-row"><button class="btn danger" id="btn-reboot">Reboot</button></div>
+<h2 data-i18n="diag.device">Device</h2>
+<p class="small muted" data-i18n="diag.device_hint">Reboot restarts the ESP. If a home Wi-Fi is configured and the join failed, the recovery access point also reboots every 30 minutes to try that network again.</p>
+<div class="btn-row"><button class="btn danger" id="btn-reboot" data-i18n="diag.reboot">Reboot</button></div>
 <p id="reboot-status" class="muted"></p>
 </div>
 <div class="card">
-<h2>Error log</h2>
-<p class="muted small">Last 5 inverter and JK-BMS errors kept on the device. Device time <span id="device-time">—</span>.</p>
-<ul class="error-log" id="error-log"><li class="muted">No errors recorded.</li></ul>
+<h2 data-i18n="error.log">Error log</h2>
+<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and JK-BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
+<ul class="error-log" id="error-log"><li class="muted" data-i18n="error.none">No errors recorded.</li></ul>
 </div>
 <div class="card">
-<h2>Recent log</h2>
-<div class="log-stream" id="log-stream">No log lines yet.</div>
+<h2 data-i18n="diag.recent">Recent log</h2>
+<div class="log-stream" id="log-stream" data-i18n="diag.no_log">No log lines yet.</div>
 </div></section>
-<footer class="container"><p class="footer-row"><span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
@@ -706,6 +720,11 @@ static esp_err_t app_css_handler(httpd_req_t *req)
 static esp_err_t app_js_handler(httpd_req_t *req)
 {
     return send_embedded(req, "application/javascript", app_js_start, app_js_end);
+}
+
+static esp_err_t i18n_js_handler(httpd_req_t *req)
+{
+    return send_embedded(req, "application/javascript", i18n_js_start, i18n_js_end);
 }
 
 static esp_err_t root_handler(httpd_req_t *req)
@@ -2517,6 +2536,8 @@ void web_ui_register_handlers(void)
     httpd_register_uri_handler(s_server, &app_css);
     httpd_uri_t app_js = { .uri = "/app.js", .method = HTTP_GET, .handler = app_js_handler };
     httpd_register_uri_handler(s_server, &app_js);
+    httpd_uri_t i18n_js = { .uri = "/i18n.js", .method = HTTP_GET, .handler = i18n_js_handler };
+    httpd_register_uri_handler(s_server, &i18n_js);
     httpd_uri_t root = { .uri = "/", .method = HTTP_GET, .handler = root_handler };
     httpd_uri_t metrics_page = { .uri = "/metrics", .method = HTTP_GET, .handler = metrics_page_handler };
     httpd_register_uri_handler(s_server, &metrics_page);

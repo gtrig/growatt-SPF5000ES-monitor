@@ -1,6 +1,14 @@
 <!DOCTYPE html>
 <!-- ESPGrowatt — INVERTER STATE MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
-     Updated: 2026-12-29 (v1.3.2: header/footer version bump only —
+     Updated: 2026-12-29 (v1.3.3-rc5: header language selector has no
+     visible Language label; v1.3.3-rc4: connection banner moved under the
+     Inverter power flow card, above the Dashboard heading;
+     v1.3.3-rc3: dashboard metric cards two columns
+     on mobile; v1.3.3-rc2: dashboard power-flow graph first;
+     answer cards at the bottom of the Inverter power flow card;
+     v1.3.3-rc1: header language selector preview
+     for English/Greek; cookie persistence is live firmware only;
+     v1.3.2: header/footer version bump only —
      final promotion of verified 1.3.2-rc10; no inverter mockup layout
      change; v1.3.2-rc10: header/footer version bump only —
      no inverter mockup layout change; provisional ETA now requires
@@ -34,15 +42,19 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .header nav{display:flex;gap:6px;flex-wrap:wrap}
 .header nav a{padding:8px 10px;border-radius:6px;min-height:44px;display:inline-flex;align-items:center}
 .header nav a:hover,.header nav a[aria-current="page"]{background:var(--card);color:var(--text)}
+.header .lang-select{display:inline-flex;align-items:center;min-height:44px}
+.header .lang-select select{min-height:36px;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 8px}
 .badge{border:1px solid var(--muted);color:var(--muted);border-radius:999px;padding:2px 10px;font-size:.75rem;font-weight:700}
 .badge.ok{border-color:var(--ok);color:var(--ok)}
 .badge.bad{border-color:var(--bad);color:var(--bad)}
 .badge.warn{border-color:var(--warn);color:var(--warn)}
 .container{max-width:1200px;margin:0 auto;padding:0 16px}
 .grid{display:grid;gap:var(--gap);grid-template-columns:1fr}
-@media(min-width:640px){.grid.metrics{grid-template-columns:repeat(2,1fr)} .grid.two{grid-template-columns:repeat(2,1fr)}}
-@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(3,1fr)}}
-@media(min-width:1280px){.grid.metrics{grid-template-columns:repeat(4,1fr)}}
+.grid.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid.metrics>.card{min-width:0}
+@media(min-width:640px){.grid.two{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1280px){.grid.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
 .banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:16px 0}
 .banner.online{border-color:var(--ok)} .banner.offline{border-color:var(--bad)} .banner.stale{border-color:var(--warn)}
@@ -50,8 +62,8 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .banner .dot.online{background:var(--ok)} .banner .dot.stale{background:var(--warn)}
 .banner .pill{display:flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--bg)}
 .banner .error{flex:1 1 100%;color:var(--bad);font-size:.9rem}
-.metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-.metric .value{font-size:2rem;font-weight:700} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted)}
+.metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;overflow-wrap:anywhere}
+.metric .value{font-size:2rem;font-weight:700;overflow-wrap:anywhere} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}
 .metric .value.eta-text{font-size:1.35rem;line-height:1.3}
 .metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
 .metric.is-empty .value{color:var(--muted);font-size:1.35rem}
@@ -82,6 +94,10 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 .chip.alert[aria-pressed="true"]{border-color:var(--bad);color:var(--bad);background:rgba(244,67,54,.12)}
 .chip.warnish[aria-pressed="true"]{border-color:var(--warn);color:var(--warn);background:rgba(255,152,0,.12)}
 
+.page-dash .banner{margin:10px 0}
+.dash .flow-card{margin-top:10px}
+.dash h1{font-size:1.2rem;margin:14px 0 4px}
+#metrics-note:empty{display:none}
 .flow-card{margin:0 0 16px;overflow:hidden}
 .flow-head{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between}
 .flow-kicker{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
@@ -96,10 +112,28 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 .flow-answer{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}
 .flow-answer .k{display:block;font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .flow-answer .v{font-weight:700;overflow-wrap:anywhere}
-.flow-stage{margin-top:8px;padding:8px 0 4px;background:
+.flow-stage{margin-top:6px;padding:8px 0 4px;background:
   radial-gradient(ellipse at 50% 46%, rgba(255,204,0,.07), transparent 42%),
   radial-gradient(ellipse at 50% 100%, rgba(0,210,170,.05), transparent 40%);
   border-radius:12px}
+@media(max-width:719px){
+  .page-dash .banner{padding:8px 10px;gap:6px;margin:8px 0}
+  .dash .flow-card{margin-top:8px;padding:12px}
+  .dash .flow-head h2{font-size:1.1rem}
+}
+@media(max-width:639px){
+  .page-dash .grid.metrics{gap:8px}
+  .page-dash .grid.metrics .card{padding:10px}
+  .page-dash .grid.metrics .metric .label{font-size:.7rem;letter-spacing:.04em;line-height:1.3}
+  .page-dash .grid.metrics .metric .value{font-size:1.3rem;line-height:1.25}
+  .page-dash .grid.metrics .metric .value.eta-text{font-size:1.05rem}
+  .page-dash .grid.metrics .metric .value.error-text{font-size:.95rem}
+  .page-dash .grid.metrics .metric .unit{font-size:.85rem}
+  .page-dash .grid.metrics .metric .sub{font-size:.72rem;line-height:1.35}
+  .page-dash .grid.metrics .status-badge{padding:3px 8px;font-size:.82rem}
+  .page-dash .grid.metrics .batt-gauge{width:84px;height:84px}
+  .page-dash .grid.metrics .metric.is-empty .value{font-size:1.05rem}
+}
 .flow-map{position:relative;max-width:760px;margin:0 auto}
 .flow-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:0}
 .flow-svg path.track{fill:none;stroke:#243140;stroke-width:2.5;stroke-linecap:round}
@@ -168,7 +202,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 .card.metric{min-width:0}
 </style>
 </head>
-<body>
+<body class="page-dash">
 <header class="header">
   <a class="logo" href="#top">ESPGrowatt</a>
   <span class="device-id" id="device-id">· Γιώργης</span>
@@ -178,6 +212,12 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
     <a href="#metrics">Metrics</a>
     <a href="#dash-bms">JK-BMS</a>
   </nav>
+  <label class="lang-select">
+    <select id="ui-language" aria-label="Language">
+      <option value="en">English</option>
+      <option value="el">Ελληνικά</option>
+    </select>
+  </label>
 </header>
 
 <div class="container" id="top">
@@ -206,22 +246,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
   </div>
 </div>
 
-<div class="container">
-  <div class="banner online" id="banner">
-    <span class="dot online" id="banner-dot"></span>
-    <strong id="banner-title">Battery Discharging · Inverter online</strong>
-    <span class="pill">Last good read <b id="stat-last-poll">8 s ago</b></span>
-    <span class="pill">Successful reads <b id="stat-polls">4860</b></span>
-    <span class="pill">Failed reads <b id="stat-failures">0</b></span>
-    <span class="pill">Wi-Fi <b id="wifi-mode">STA</b></span>
-    <span class="error" id="banner-error"></span>
-  </div>
-</div>
-
-<section class="container">
-  <h1>Dashboard</h1>
-  <p class="muted" id="metrics-note"></p>
-
+<section class="container dash">
   <div class="card flow-card" id="flow-card">
     <div class="flow-head">
       <div>
@@ -230,21 +255,6 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
       </div>
       <span class="status-badge ok" id="flow-badge">Running</span>
     </div>
-    <div class="flow-picker">
-      <button type="button" class="chip" id="state-prev">Previous state</button>
-      <label>Preview state
-        <select id="state-select" aria-label="Preview state"></select>
-      </label>
-      <button type="button" class="chip" id="state-next">Next state</button>
-    </div>
-    <p class="muted small" style="margin:6px 0 0">Preview only. Choose a state to see how the diagram changes.</p>
-    <p class="flow-story" id="flow-story">Battery is feeding the load.</p>
-    <div class="flow-answers">
-      <div class="flow-answer"><span class="k">What the inverter is doing</span><span class="v" id="ans-doing">—</span></div>
-      <div class="flow-answer"><span class="k">What is feeding the load</span><span class="v" id="ans-load">—</span></div>
-      <div class="flow-answer"><span class="k">Battery</span><span class="v" id="ans-batt">—</span></div>
-    </div>
-
     <div class="flow-stage">
       <div class="flow-map" id="flow-map">
         <svg class="flow-svg" id="flow-svg" aria-hidden="true"></svg>
@@ -301,8 +311,33 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
       <span><i></i>Dim line = idle path</span>
       <span>Blue load path = grid bypass</span>
     </div>
+    <p class="flow-story" id="flow-story">Battery is feeding the load.</p>
+    <div class="flow-answers">
+      <div class="flow-answer"><span class="k">What the inverter is doing</span><span class="v" id="ans-doing">—</span></div>
+      <div class="flow-answer"><span class="k">What is feeding the load</span><span class="v" id="ans-load">—</span></div>
+      <div class="flow-answer"><span class="k">Battery</span><span class="v" id="ans-batt">—</span></div>
+    </div>
     <p class="muted small flow-stale" id="flow-note"></p>
+    <div class="flow-picker">
+      <button type="button" class="chip" id="state-prev">Previous state</button>
+      <label>Preview state
+        <select id="state-select" aria-label="Preview state"></select>
+      </label>
+      <button type="button" class="chip" id="state-next">Next state</button>
+    </div>
+    <p class="muted small" style="margin:6px 0 0">Preview only. Choose a state to see how the diagram changes.</p>
   </div>
+  <div class="banner online" id="banner">
+    <span class="dot online" id="banner-dot"></span>
+    <strong id="banner-title">Battery Discharging · Inverter online</strong>
+    <span class="pill">Last good read <b id="stat-last-poll">8 s ago</b></span>
+    <span class="pill">Successful reads <b id="stat-polls">4860</b></span>
+    <span class="pill">Failed reads <b id="stat-failures">0</b></span>
+    <span class="pill">Wi-Fi <b id="wifi-mode">STA</b></span>
+    <span class="error" id="banner-error"></span>
+  </div>
+  <h1>Dashboard</h1>
+  <p class="muted" id="metrics-note"></p>
 
   <div class="grid metrics" id="metrics">
     <div class="card metric"><div class="label">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
@@ -339,7 +374,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 <footer class="container">
   <p class="footer-row">
     <span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1 · Mockup, not live firmware.</span>
-    <span class="footer-version">Version <span class="fw-version">1.3.2</span></span>
+    <span class="footer-version">Version <span class="fw-version">1.3.3-rc5</span></span>
   </p>
 </footer>
 

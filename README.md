@@ -3,29 +3,39 @@
 ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
 readings on the LAN, MQTT, and the JK-BMS over BLE. Current source
-version: `1.3.2` (`ESPGROWATT_VERSION` in `main/config.h`). Final
-promotion of verified `1.3.2-rc10`. The 1.3.2 tree is committed
-as `c1f3e3d`; `git describe` is `v1.1.14-18-gc1f3e3d`. Not
-pushed. Live `.231` currently runs inverter `1.3.2`. Current
-`GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count`
-2537, `ota_state` 2, `health_ok` true, `last_panic_count` 0.
-`/status.json`: Modbus online, `poll_failures` 0. A 60 s watch
-held `boot_count` 2537. After the final OTA, `.231` first showed
-boot 2536; the extra reboot 2536 → 2537 is unexplained here.
-Live inverter `GET /version` `version` is still
-`v1.1.14-17-g2eddae7-dirty` because the devices were flashed
-from the dirty tree before commit `c1f3e3d`.
+version: `1.3.3-rc5` (`ESPGROWATT_VERSION` in `main/config.h`).
+RC for web UI English/Greek language selection stored in cookie
+`espgrowatt_lang`, Greek UI that keeps the English word inverter,
+a header language select with no visible Language label, dashboard
+layout that puts the power-flow graph first with the connection
+banner under that card, and dashboard metric cards in two columns
+on mobile. Source `1.3.3-rc5` is built locally and remains
+undeployed. Live `.231` `GET /version` (2026-12-29 ~14:54):
+`version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`,
+`partition` `ota_1`, `offset` 3211264, `size` 3145728,
+`boot_count` 2546, `rollback_count` 3, `ota_state` 2,
+`health_ok` true, `health_reason`
+`first successful poll + MQTT connected`,
+`last_panic_count` 0. After the rc4 OTA the first rc4 boot
+was 2544; during a 120 s hold `boot_count` rose to 2545.
+As of 14:50 it was still 2545 and healthy. A later recheck
+found `boot_count` 2546 at 14:53; a 70 s hold kept 2546,
+with Modbus online and `poll_failures` 0. The extra reboot
+2545 → 2546 is unexplained here. The `.231`
+dashboard HTML is rc4: it still contains `lang-label` and a
+visible Language label. rc5 Greek inverter wording and the
+unlabeled selector remain in source only.
 HTTP `last_panic_count` stays 0 because IWDT does not persist the
-NVS panic record. Source `1.3.2` requires `|slope| >= 0.1` %/h
+NVS panic record. Current source still requires `|slope| >= 0.1` %/h
 and rejects non-finite / `> 1000` h values. Historical IWDT
 reboots remain a known open issue; the stuck path is not proven.
 `.232` currently runs `1.3.2`: `GET /version` `ui` `1.3.2`,
-`partition` `ota_1`, `boot_count` 26, `rollback_count` 0,
-`ota_state` 0, `health_ok` true, `last_panic_count` 0. Pre-OTA
-it was `1.3.0` boot 25. `.232` was updated only after `.231`
-verification passed. Display source is `1.3.2`. Live display
-`.230` currently reports `ui` `1.3.2`, `ota_0`, `boot_count`
-707, `health_ok` true. LCD layout was not visually confirmed.
+`partition` `ota_1`, `boot_count` 30, `health_ok` true,
+`version` `v1.1.14-17-g2eddae7-dirty`. Display source is
+`1.3.3-rc5`. Live display `.230` currently reports `ui`
+`1.3.2`, `ota_0`, `boot_count` 707, `health_ok` true,
+`version` `v1.1.14-17-g2eddae7`. The display was not
+updated in this deploy. LCD layout was not visually confirmed.
 
 ## What it does
 
@@ -39,6 +49,13 @@ verification passed. Display source is `1.3.2`. Live display
   `POST /poll_stop` (or buttons on the dashboard); stopping halts
   UART/Modbus activity, e.g. during OTA.
 - Shows raw request/response hex, decoded values, and a log in the browser.
+  The web UI is English or Greek. The header language select has no
+  visible Language label and stores cookie `espgrowatt_lang` so the
+  choice persists across page loads. Greek UI strings keep the
+  English word inverter.
+  The dashboard shows the Inverter power flow graph first after the
+  header; the connection banner sits under that card; the three
+  summary cards sit at the bottom of the flow card.
 - State-changing HTTP, MQTT, and TCP commands require the device PIN.
   The first PIN is set with `POST /pin`. Later mutations send
   `X-ESPGrowatt-Pin`. Until a PIN is set, other mutations return 401.
@@ -90,11 +107,12 @@ verification passed. Display source is `1.3.2`. Live display
   The web dashboard and `/jk-bms` page show only
   the relevant direction (full while charging, empty while
   discharging) and do not require `estimate_valid`. Current source
-  is `1.3.2`. Live `.231` currently runs `1.3.2`. Current
-  `GET /jk_bms` on `.231`: online, SOC 37, current 28.4,
+  is `1.3.3-rc5`. Live `.231` currently runs `1.3.3-rc4`.
+  Live `.232` currently runs `1.3.2`. Last recorded
+  `GET /jk_bms` snapshots from the 1.3.2 verification remain
+  historical: `.231` online, SOC 37, current 28.4,
   `time_to_full_h` 6.68, `time_to_empty_h` -1,
-  `estimate_valid` true. Live `.232` currently runs `1.3.2`.
-  Current `GET /jk_bms` on `.232`: online, SOC 40, current
+  `estimate_valid` true; `.232` online, SOC 40, current
   33.31, `time_to_full_h` 3.0, `time_to_empty_h` -1,
   `estimate_valid` false. After the
   `.231` OTA of `1.3.2-rc5`, `GET /jk_bms`
@@ -199,5 +217,5 @@ Live log lines (`Input poll ...`, `Holding poll ...`, `TX: ...`, `RX: ...`)
 are also streamed to any connected TCP client as they happen.
 1.3.2-rc8: each accepted client sets `SO_RCVTIMEO` to 60 s and an
 idle or stuck debug client is closed. The command set is unchanged.
-Live `.231` currently runs `1.3.2`. This final distribution
-snapshot did not re-read TCP debug.
+Live `.231` currently runs `1.3.3-rc4`. This documentation
+pass did not re-read TCP debug.

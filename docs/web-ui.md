@@ -6,18 +6,18 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 5 s, skips polling while the page is hidden, and fetches `/version` once. Shows an inverter power-flow diagram, inverter metrics including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. JK data is treated as stale after 15 s without an update. |
+| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 5 s, skips polling while the page is hidden, and fetches `/version` once. After the header, the Inverter power flow card is the first content: heading, flow graph, legend, story, then the three summary cards (what the inverter is doing, what is feeding the load, battery), then the flow note. The connection banner sits immediately under that card. The compact Dashboard heading and metrics note follow the banner. Then inverter metric cards and JK-BMS metric cards in two columns on phone widths below 640 px (2 columns from 640 px, 3 from 1024 px, 4 from 1280 px), including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. JK data is treated as stale after 15 s without an update. |
 | `/registers` | GET | Input 0-97 and holding 0-112 tables. The last input block is labeled 90-97. Energy high words are shown as kWh. Input 40, 41, and 42 are decoded as the fault code and warning bits. Input 42 is named Warning bit high and input 44 is named DTC. |
 | `/controls` | GET | Controls page. Groups the SPF 5000 ES settings and uses the manual names, including Solar battery utility (SBU) and Solar utility battery (SUB). Loads holding values from `/controls.json`. |
 | `/settings` `/jk-bms` `/diagnostics` `/metrics` | GET | Settings, JK-BMS, Diagnostics, and Metrics pages. Settings holds the device identifier, device PIN, MQTT, Syslog, and Wi-Fi forms. `/wifi` and `/mqtt` redirect to `/settings`. |
-| `/app.css` `/app.js` | GET | Shared UI assets |
+| `/app.css` `/app.js` `/i18n.js` | GET | Shared UI assets. `/i18n.js` holds English and Greek strings and the language cookie helpers. |
 | `/ping` | GET | `pong` |
 | `/status.json` | GET | Polling state, input 0-97, holding 0-112, `holding_ext_valid`, `device_id`, status/charge/battery text, last request/response, log, `device_time`, `error_log` with the last 5 inverter and JK-BMS errors, and (1.3.0-rc9) `boot_count`, `rollback_count`, `ota_state`, `mark_valid_done`, `health_ok`, `health_reason`, `last_panic_*`. Returns 500 if the JSON would truncate. |
 | `/poll` | POST | Request one poll cycle (async) |
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). `ENABLE_WRITE_TEST=1` — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.3.2", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.2 source). Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`. Live `.231` currently runs inverter `1.3.2`. Current `GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2537, `ota_state` 2, `health_ok` true, `last_panic_count` 0. Live `version` is still `v1.1.14-17-g2eddae7-dirty` because the devices were flashed from the dirty tree before that commit. `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 26. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
+| `/version` | GET | `{"version": ..., "ui": "1.3.3-rc5", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.3-rc5 source). Source `1.3.3-rc5` is built locally and remains undeployed. Live `.231` `GET /version` (2026-12-29 ~14:54): `version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`, `partition` `ota_1`, `boot_count` 2546, `rollback_count` 3, `ota_state` 2, `health_ok` true, `health_reason` `first successful poll + MQTT connected`, `last_panic_count` 0. After the rc4 OTA the first rc4 boot was 2544; during a 120 s hold `boot_count` rose to 2545. As of 14:50 it was still 2545 and healthy. A later recheck found `boot_count` 2546 at 14:53 and it held through 14:54. The extra reboot 2545 → 2546 is unexplained here. `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 30, `health_ok` true, `version` `v1.1.14-17-g2eddae7-dirty`. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -57,8 +57,9 @@ have it, store it in `sessionStorage`, and send it on mutations.
 `max_open_sockets=10` and `lru_purge_enable=true`. 120 s OTA
 recv/send timeouts are unchanged. The httpd stack remains 32768
 bytes in internal DRAM. `sdkconfig.defaults` sets
-`CONFIG_LWIP_MAX_SOCKETS=20`. Live `.231` and `.232` currently run
-`1.3.2`, which includes this socket budget.
+`CONFIG_LWIP_MAX_SOCKETS=20`. Live `.231` currently runs
+`1.3.3-rc4`; live `.232` currently runs `1.3.2`. Both include
+this socket budget.
 
 `/status.json` also returns `poll_successes`, `poll_failures`, and
 `last_poll_duration_ms` alongside existing `poll_count` / `failure_count`.
@@ -71,6 +72,25 @@ first), so `last_poll_ms` reports the age since the last poll start,
 `last_poll_duration_ms` reports the last poll duration. The pre-fix
 build emitted literal `%s` strings and shifted values between these
 fields (e.g. `last_panic_count` receiving a pointer address).
+
+## Language
+
+All six pages share a header language select (`#ui-language`) with
+English and Ελληνικά. The select has no visible Language/Γλώσσα
+label. Its accessible name is `aria-label` / `data-i18n-aria="lang.label"`
+(`Language` or `Γλώσσα` for assistive tech only). `main/web/i18n.js`
+applies `data-i18n` labels and Greek register/status/fault names.
+Greek UI strings keep the English word inverter (or Inverter /
+inverters when the English source is a label or plural). The
+selection is stored in cookie
+`espgrowatt_lang=en|el` with `path=/`, `max-age=31536000`, and
+`SameSite=Lax`, so a later visit to any page restores the same language.
+Without that cookie the UI stays English. This is independent of inverter
+LCD language holding register 15 on Controls. Source `1.3.3-rc5` keeps
+the unlabeled select and the English word inverter in Greek strings.
+Live `.231` currently runs `1.3.3-rc4`: the dashboard HTML still
+contains `lang-label` and a visible Language label. rc5 Greek
+inverter wording and the unlabeled selector remain in source only.
 
 ## Dashboard BMS ETA
 
@@ -88,11 +108,11 @@ require `estimate_valid`; provisional hours from `GET /jk_bms` are
 enough. If the pack is charging or discharging but the matching hour
 field is still `-1` (fewer than 2 samples, or slope not yet in that
 direction), `—` is shown. Hours `> 1000` or non-finite also show
-`—`. Current source is `1.3.2`. Final promotion of verified
-`1.3.2-rc10`; committed as `c1f3e3d`. Live `.231` currently runs `1.3.2`.
-Current `.231` `GET /jk_bms`: online, SOC 37, current 28.4,
-`time_to_full_h` 6.68, `estimate_valid` true. Live `.232`
-currently runs `1.3.2`. Current `.232` `GET /jk_bms`: online,
+`—`. Current source is `1.3.3-rc5`. Live `.231` currently runs
+`1.3.3-rc4`. Live `.232` currently runs `1.3.2`. Last recorded
+`GET /jk_bms` snapshots from the 1.3.2 verification remain
+historical: `.231` online, SOC 37, current 28.4,
+`time_to_full_h` 6.68, `estimate_valid` true; `.232` online,
 SOC 40, current 33.31, `time_to_full_h` 3.0, `estimate_valid`
 false.
 
@@ -116,9 +136,9 @@ shown as `trend_slope_pct_per_h` in `% /h` and the sample count as
 even if `estimate_valid` is false. When the data is stale or the BMS
 is offline, `jk-eta` shows `—` and `jk-eta-slope` / `jk-eta-samples`
 are cleared to `—`. Introduced in `1.3.2-rc1`; current source is
-`1.3.2`. Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`.
-Live `.231` currently runs `1.3.2`; current HTTP succeeds.
-`.232` currently runs `1.3.2`. The card still does not require
+`1.3.3-rc5`.
+Live `.231` currently runs `1.3.3-rc4`. Live `.232` currently
+runs `1.3.2`. The card still does not require
 `estimate_valid`. Absurd hours show `—`.
 
 ## Dashboard mockup
@@ -126,7 +146,14 @@ Live `.231` currently runs `1.3.2`; current HTTP succeeds.
 `ui/inverter_state_mockup.html` mirrors the dashboard BMS ETA direction
 rule: charging shows Full, discharging shows Empty, idle/offline show
 `—`, and a provisional hour value is shown even when `estimate_valid`
-is false. `ui/dashboard_design.html` is a self-contained approval-gate mockup,
+is false. The mockup header also previews the language select
+with no visible Language label.
+The mockup matches the live dashboard order: power-flow graph first
+inside the Inverter power flow card, with the three summary cards
+below the graph, then the connection banner, then the Dashboard
+heading and metric cards. Dashboard metric cards, including the JK-BMS
+metric grid, are two columns on mobile widths below 640 px.
+`ui/dashboard_design.html` is a self-contained approval-gate mockup,
 not live firmware. It previews: status banner, metric cards, input/holding
 tables, controls (poll, toggle holding 0 confirm disabled, reset, OTA),
 MQTT section (broker config, topic-prefix preview, publish preview,

@@ -21,7 +21,8 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/growatt_decode.c/.h` | `growatt_state_t`, status text, output/charge config, battery type text |
 | `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`). 1.3.2-rc6: `jk_bms_trend_update()` fills provisional `time_to_full_h` / `time_to_empty_h` from ≥2 samples when a slope exists and data is fresh; `trend_valid` remains the strict confidence flag (≥10 samples, ≥300 s, \|slope\| ≥ 0.1 %/h). 1.3.2-rc9: MQTT publishes those hour fields whenever JK is fresh. 1.3.2-rc10: provisional hours require \|slope\| ≥ 0.1 %/h; non-finite or > 1000 h results stay -1 |
 | `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands). 1.3.2-rc9: ETA topics publish provisional or strict hours whenever JK is fresh; `-1` / `-1` when there is no estimate. 1.3.2-rc10: MQTT publish rejects non-finite / > 1000 h values |
-| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA). 1.3.2-rc8: `max_open_sockets=10`, `lru_purge_enable=true`; 120 s OTA timeouts unchanged; httpd stack 32768 internal |
+| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA). Serves `/app.css`, `/app.js`, and `/i18n.js`. Dashboard HTML puts the Inverter power flow graph first after the header; the connection banner sits under that card; the three summary cards sit at the bottom of the flow card. 1.3.2-rc8: `max_open_sockets=10`, `lru_purge_enable=true`; 120 s OTA timeouts unchanged; httpd stack 32768 internal |
+| `main/web/i18n.js` | Web UI English/Greek strings. Header language select has no visible Language label and persists `espgrowatt_lang` in a cookie. Greek strings keep the English word inverter |
 | `main/tcp_debug.c/.h` | TCP debug server on port 1234. 1.3.2-rc8: client `SO_RCVTIMEO` 60 s; idle/stuck client is closed. Command set unchanged |
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
 | `sdkconfig.defaults` | Custom dual-OTA partition table, NimBLE BLE-only. 1.3.2-rc8: `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096` |
@@ -114,26 +115,34 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      `1.3.2-rc8`, `partition` `ota_1`, `boot_count` 2527. This
      PM session did not run that OTA. Shortly after,
      `/version` timed out once, then the device was on
-     `boot_count` 2528. Current `GET /version` succeeds: `ui`
+     `boot_count` 2528. That rc8 snapshot `GET /version` succeeded: `ui`
      `1.3.2-rc8`, `partition` `ota_1`, `boot_count` 2528,
      `health_ok` true. Concurrent 8× `GET /version` all returned
      HTTP 200. A long soak of the socket fix was not run. The
      extra reboot 2527 → 2528 was later identified from syslog as
      `reset=interrupt watchdog(5)`. Current source
-     is `1.3.2`. After rc10 verification on `.231` (`ui`
+     is `1.3.3-rc5`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
-     was deployed. Live `.231` currently runs `ui` `1.3.2`,
-     `partition` `ota_0`, `boot_count` 2537, `ota_state` 2,
-     `health_ok` true, `last_panic_count` 0. A 60 s watch held
-     boot 2537. The extra reboot 2536 → 2537 is unexplained here.
-     `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 26.
+     was deployed. Source `1.3.3-rc5` is built locally and remains
+     undeployed. Live `.231` `GET /version` (2026-12-29 ~14:54):
+     `version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`,
+     `partition` `ota_1`, `boot_count` 2546, `rollback_count` 3,
+     `ota_state` 2, `health_ok` true, `health_reason`
+     `first successful poll + MQTT connected`,
+     `last_panic_count` 0. After the rc4 OTA the first rc4 boot
+     was 2544; during a 120 s hold `boot_count` rose to 2545.
+     As of 14:50 it was still 2545 and healthy. A later recheck
+     found `boot_count` 2546 at 14:53 and it held through 14:54.
+     The extra reboot 2545 → 2546 is unexplained here.
+     `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 30,
+     `health_ok` true, `version`
+     `v1.1.14-17-g2eddae7-dirty`.
      After the earlier rc9 OTA, boots 2530–2534 were
      interrupt-watchdog resets. Historical IWDT reboots remain a
      known open issue; the interrupt-off path is not proven.
      HTTP `last_panic_count` stays 0 because IWDT does not persist
      the NVS panic record. The 1.3.2 tree is committed as
-     `c1f3e3d`. Live inverter `version` is still the pre-commit
-     dirty describe.
+     `c1f3e3d`.
      The rc8 panic loop was a lock-held `ESP_LOG` in
      `mqtt_client_service()`, fixed by unlocking
      before logging (see `docs/mqtt.md`); no other `portENTER_CRITICAL`/
@@ -168,14 +177,17 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 5. `net_task` (16384 bytes, PSRAM via `xTaskCreateWithCaps`) —
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
 6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
-   health marking), `LCD monitor v1.3.2 ready`. Source
-   `DISPLAY_VERSION` is `1.3.2`. Live display `.230` currently
+   health marking). Source boot log is
+   `LCD monitor v1.3.3-rc5 ready`. Source
+   `DISPLAY_VERSION` is `1.3.3-rc5`. Live display `.230` currently
    reports `ui` `1.3.2`, `ota_0`, `boot_count` 707,
-   `health_ok` true. LCD layout was not visually confirmed.
+   `health_ok` true, `version` `v1.1.14-17-g2eddae7`.
+   The display was not updated in this deploy.
+   LCD layout was not visually confirmed.
    View 1 shows load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
    `estimate_valid` gate; views 2/3 keep `soc_sub`. Inverter
-   source `1.3.2` publishes those topics whenever JK is
+   source `1.3.3-rc5` publishes those topics whenever JK is
    fresh, including provisional hours, and rejects absurd hours.
    Display `battery_estimate_minutes()` rejects non-finite /
    `> 1000` h MQTT values.

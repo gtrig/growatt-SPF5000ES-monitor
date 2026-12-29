@@ -2,6 +2,70 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.3-rc5 (RC, under development — not verified or deployed) — 2026-12-29
+
+- Web UI Greek: the word inverter is not translated. Greek strings in
+  `main/web/i18n.js` keep `inverter`, `Inverter`, or `inverters` to
+  match the English source, and leave the rest of each sentence in
+  Greek. Header language selector on all six pages and the inverter
+  mockup: the visible Language/Γλώσσα label is removed. The select
+  stays, with English and Ελληνικά, and keeps an accessible name via
+  `aria-label` / `data-i18n-aria`.
+- Version bumped to `1.3.3-rc5` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  This rc5 is not deployed. Live `.231` currently runs
+  `1.3.3-rc4`; live `.232` still runs `1.3.2`.
+  Not committed.
+
+## 1.3.3-rc4 (RC, under development — not verified or deployed) — 2026-12-29
+
+- Web UI dashboard: after the shared header, the Inverter power flow
+  card is the first content. The connection/status banner (`#banner`)
+  now sits immediately under that card, still above the Dashboard
+  heading and metric cards. Banner IDs, pills, error line, and i18n
+  attributes are unchanged. Other pages keep the banner under the
+  header. The inverter mockup matches this dashboard order.
+- Version bumped to `1.3.3-rc4` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  Live devices still run `1.3.2`. Not committed. Not deployed.
+
+## 1.3.3-rc3 (RC, under development — not verified or deployed) — 2026-12-29
+
+- Web UI dashboard: inverter metric cards and JK-BMS metric cards lay
+  out in two columns on phone widths below 640 px. From 640 px the
+  existing wider layout remains (2 columns, then 3 at 1024 px and 4
+  at 1280 px). Mobile card padding, gap, value size, and wrapping are
+  tightened so half-width cards stay readable, including the inverter
+  status badge. Power-flow graph layout is unchanged.
+- Version bumped to `1.3.3-rc3` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  Live devices still run `1.3.2`. Not committed. Not deployed.
+
+## 1.3.3-rc2 (RC, under development — not verified or deployed) — 2026-12-29
+
+- Web UI dashboard: after the shared header and connection banner, the
+  Inverter power flow card is the first substantial content. Inside the
+  card the order is heading, flow graph, legend, story, then the three
+  summary cards ("What the inverter is doing", "What is feeding the
+  load", "Battery"), then the flow note. The compact Dashboard heading
+  and metrics note sit below the flow card so the graph loads first,
+  especially on mobile. Element IDs and i18n attributes are unchanged.
+- Version bumped to `1.3.3-rc2` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  Live devices still run `1.3.2`. Not committed. Not deployed.
+
+## 1.3.3-rc1 (RC, under development — not verified or deployed) — 2026-12-29
+
+- Web UI language: English and Greek. A header language selector on all
+  six inverter pages stores the choice in cookie `espgrowatt_lang`
+  (`en` or `el`, path `/`, 1 year, SameSite=Lax) so it persists across
+  loads. Static labels, JS status/fault strings, and register names
+  follow the selected language. Default without a cookie is English.
+  This is the browser UI language, not inverter LCD holding 15.
+- Version bumped to `1.3.3-rc1` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  Live devices still run `1.3.2`. Not committed. Not deployed.
+
 ## 1.3.2 (final — deployed to `.231`, `.232`, and display `.230`; committed as `c1f3e3d`) — 2026-12-29
 
 - Final promotion only (no `-rcN` suffix, no major/minor/patch change

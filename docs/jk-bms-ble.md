@@ -111,13 +111,16 @@ accepted for software 11 and newer.
   PSRAM is unavailable. 1.3.2-rc9: `jk_bms_ble_init()` sets the hour
   fields to `-1.0` so a fresh JK session before the first cell-info
   trend update does not publish `0.00`. Current source is
-  `1.3.2`. Live `.231` currently runs `1.3.2`. Current
-  `GET /jk_bms` on `.231`: online, SOC 37, current 28.4,
+  `1.3.3-rc5`. Source `1.3.3-rc5` is built locally and remains
+  undeployed. Live `.231` currently runs `1.3.3-rc4`
+  (`ota_1`, `boot_count` 2546, `health_ok` true). Live `.232`
+  currently runs `1.3.2` (`boot_count` 30). Last recorded
+  `GET /jk_bms` snapshots from the 1.3.2 verification remain
+  historical: `.231` online, SOC 37, current 28.4,
   `time_to_full_h` 6.68, `time_to_empty_h` -1,
-  `estimate_valid` true. Live `.232` currently runs `1.3.2`.
-  Current `GET /jk_bms` on `.232`: online, SOC 40, current
+  `estimate_valid` true; `.232` online, SOC 40, current
   33.31, `time_to_full_h` 3.0, `time_to_empty_h` -1,
-  `estimate_valid` false. Source tree committed as `c1f3e3d`. Shortly
+  `estimate_valid` false. Shortly
   after the `.231` boot of `1.3.2-rc5`, `GET /jk_bms` reported
   connected/online, 16 cells, SOC 30 then 29–30, ~53.4 V, `errors` 0,
   `settings_valid` true, `trend_sample_count` 6, and `estimate_valid`
@@ -135,10 +138,10 @@ accepted for software 11 and newer.
   not parse remaining/nominal capacity for the estimate. View 1 shows
   the same estimate as an ETA FULL / ETA EMPTY / ETA block via
   `battery_eta_block()`; views 2/3 keep the combined `soc_sub` line.
-  Source inverter `1.3.2` publishes those MQTT topics whenever JK
+  Source inverter `1.3.3-rc5` publishes those MQTT topics whenever JK
   is fresh, including provisional hours with `|slope| >= 0.1` %/h;
-  `trend_valid` is not the MQTT publish gate. Live `.231` and
-  `.232` currently run `1.3.2`.
+  `trend_valid` is not the MQTT publish gate. Live `.231`
+  currently runs `1.3.3-rc4`; live `.232` currently runs `1.3.2`.
 - `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register
   and requests the settings frame again. The `/jk-bms` page edits those
   values.

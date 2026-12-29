@@ -1,3 +1,4 @@
+function tt(key, vars){ return (typeof t === 'function') ? t(key, vars) : key; }
 let state = {polling_enabled:true,modbus_online:false,poll_count:0,failure_count:0,last_poll_ms:0,last_error:'',input:[],holding:[],log:[],wifi_mode:'AP',jk:{},mqtt:{},syslog:{}};
 let currentTab = 'input';
 let pollBusy = false;
@@ -24,33 +25,33 @@ const FLOW_W = 15;
 const FLOW_COLOR = {pv:'#ffb74d', grid:'#2196f3', batt:'#00d2aa', load:'#4caf50', bypass:'#2196f3'};
 const SOC_CIRC = 2 * Math.PI * 38;
 
-function statusText(c){ return STATUS_TEXT[c] ?? 'Unknown'; }
+function statusText(c){ return STATUS_TEXT[c] ?? tt('err.unknown'); }
 function hex32(v){ return '0x' + (Number(v || 0) >>> 0).toString(16).toUpperCase().padStart(8, '0'); }
 function bitNames(mask, names){
   const value = Number(mask || 0) >>> 0;
-  if (!value) return 'None';
+  if (!value) return tt('err.none');
   const parts = [];
   for (let bit = 0; bit < 32; bit++) {
     if ((value & (1 << bit)) === 0) continue;
-    parts.push(names[bit] || ('Bit ' + bit));
+    parts.push(names[bit] || tt('err.bit', {n: bit}));
   }
   return parts.join(', ');
 }
 function jkErrorText(mask){ return bitNames(mask, JK_ERROR_NAMES); }
 function growattFaultText(code){
   const n = Number(code || 0);
-  if (!n) return 'None';
-  return (GROWATT_FAULTS[n] || 'Unknown fault') + ' (' + String(n).padStart(2, '0') + ')';
+  if (!n) return tt('err.none');
+  return (GROWATT_FAULTS[n] || tt('err.unknown_fault')) + ' (' + String(n).padStart(2, '0') + ')';
 }
 function growattWarningText(low, high){
   const names = [];
   const lo = Number(low || 0) & 0xFFFF;
   const hi = Number(high || 0) & 0xFFFF;
   for (let bit = 0; bit < 16; bit++) {
-    if (lo & (1 << bit)) names.push(GROWATT_WARN_LOW[bit] || ('Warning bit ' + bit));
-    if (hi & (1 << bit)) names.push(GROWATT_WARN_HIGH[bit] || ('Warning bit high ' + bit));
+    if (lo & (1 << bit)) names.push(GROWATT_WARN_LOW[bit] || tt('err.warn_bit', {n: bit}));
+    if (hi & (1 << bit)) names.push(GROWATT_WARN_HIGH[bit] || tt('err.warn_high', {n: bit}));
   }
-  return names.length ? names.join(', ') : 'None';
+  return names.length ? names.join(', ') : tt('err.none');
 }
 function $(id){ return document.getElementById(id); }
 function setText(id, val){ const e = $(id); if (e) e.textContent = val; }
@@ -72,12 +73,12 @@ function editing(formId){
 }
 function ageText(ms){
   if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms < 1000) return 'just now';
+  if (ms < 1000) return tt('age.now');
   const s = Math.round(ms / 1000);
-  if (s < 60) return s + ' s ago';
+  if (s < 60) return tt('age.s', {n: s});
   const m = Math.round(s / 60);
-  if (m < 60) return m + ' min ago';
-  return Math.round(m / 60) + ' h ago';
+  if (m < 60) return tt('age.min', {n: m});
+  return tt('age.h', {n: Math.round(m / 60)});
 }
 function hasGoodRead(){ return (state.poll_count || 0) > 0; }
 function isOnline(){ return !!(state.modbus_online ?? state.online); }
@@ -95,43 +96,43 @@ function lithiumType(type){ return Number(type) === 3; }
 function switchPointText(raw, lithium){ return lithium ? String(raw) + '%' : fmt(raw / 10, 1) + ' V'; }
 function plainError(err){
   const text = err || '';
-  if (/raw=0 bytes/.test(text) || text === 'Response timeout') return 'The inverter did not reply. Check the RS-232 cable and that the inverter is switched on.';
-  if (/Response timeout/.test(text)) return 'The inverter reply was incomplete. Check the cable and UART wiring.';
-  if (/CRC mismatch/.test(text)) return 'The inverter reply failed its checksum. Check the cable and baud rate.';
-  if (/Bad slave/.test(text)) return 'A reply arrived from the wrong Modbus address.';
-  if (/UART write failed/.test(text)) return 'The ESP could not send a Modbus request.';
+  if (/raw=0 bytes/.test(text) || text === 'Response timeout') return tt('err.timeout');
+  if (/Response timeout/.test(text)) return tt('err.incomplete');
+  if (/CRC mismatch/.test(text)) return tt('err.crc');
+  if (/Bad slave/.test(text)) return tt('err.slave');
+  if (/UART write failed/.test(text)) return tt('err.uart');
   return text;
 }
 
 function decodeValue(i, v, holding){
   if (holding) {
     const lithium = lithiumType((state.holding || [])[39]);
-    if (i === 0) return v === 0 ? 'Enabled' : 'Disabled';
-    if (i === 1) return OUTPUT_CFG[v] || 'Unknown';
-    if (i === 2) return CHARGE_CFG[v] || 'Unknown';
-    if (i === 7) return v === 1 ? 'Parallel' : 'Independent';
-    if (i === 8) return AC_INPUT[v] || 'Unknown';
-    if (i === 15) return v === 1 ? 'English' : 'Language ' + v;
+    if (i === 0) return v === 0 ? tt('ctrl.enabled') : tt('ctrl.disabled');
+    if (i === 1) return OUTPUT_CFG[v] || tt('err.unknown');
+    if (i === 2) return CHARGE_CFG[v] || tt('err.unknown');
+    if (i === 7) return v === 1 ? tt('ctrl.parallel') : tt('ctrl.independent');
+    if (i === 8) return AC_INPUT[v] || tt('err.unknown');
+    if (i === 15) return v === 1 ? tt('ctrl.english') : tt('ctrl.lang0').replace('0', String(v));
     if (i === 18) return OUTPUT_VOLT[v] || String(v);
     if (i === 19) return v === 1 ? '60 Hz' : '50 Hz';
-    if (i === 20) return v === 2 ? 'Switch to utility' : (v === 1 ? 'Restart disable' : 'Restart enable');
-    if (i === 21) return v === 1 ? 'Restart disable' : 'Restart enable';
-    if (i === 22 || i === 107) return v ? 'Alarm on' : 'Alarm off';
+    if (i === 20) return v === 2 ? tt('ctrl.switch_utility') : (v === 1 ? tt('ctrl.restart_off') : tt('ctrl.restart_on'));
+    if (i === 21) return v === 1 ? tt('ctrl.restart_off') : tt('ctrl.restart_on');
+    if (i === 22 || i === 107) return v ? tt('ctrl.alarm_on') : tt('ctrl.alarm_off');
     if (i === 35 || i === 36 || i === 109) return fmt(v / 10, 1) + ' V';
     if (i === 37 || i === 82 || i === 95) return switchPointText(v, lithium);
-    if (i === 39) return BATT_TYPE[v] || 'Unknown';
+    if (i === 39) return BATT_TYPE[v] || tt('err.unknown');
     if (i === 45) return String(v >= 100 ? v : 2000 + v);
-    if (i === 81 && v === 65535) return 'Not reported';
+    if (i === 81 && v === 65535) return tt('err.not_reported');
     if (i === 109 && (v < 480 || v > 584)) return String(v);
-    if (i === 96) return v ? 'Bypass enable' : 'Bypass disable';
-    if (i === 97) return v ? 'Saving mode enable' : 'Saving mode disable';
-    if (i === 104) return v ? 'Backlight on' : 'Backlight off';
+    if (i === 96) return v ? tt('ctrl.bypass_on') : tt('ctrl.bypass_off');
+    if (i === 97) return v ? tt('ctrl.save_on') : tt('ctrl.save_off');
+    if (i === 104) return v ? tt('ctrl.backlight_on') : tt('ctrl.backlight_off');
     if (i === 106) return 'L' + String(v).padStart(2, '0');
-    if (i === 108) return v ? 'Battery equalization enable' : 'Battery equalization disable';
+    if (i === 108) return v ? tt('ctrl.eq_on') : tt('ctrl.eq_off');
     return String(v);
   }
   if (i === 0) return statusText(v);
-  if (i === 40) return v ? growattFaultText(v) : 'None';
+  if (i === 40) return v ? growattFaultText(v) : tt('err.none');
   if (i === 41) return growattWarningText(v, 0);
   if (i === 42) return growattWarningText(0, v);
   if (i === 44) return String(v);
@@ -170,15 +171,15 @@ async function ensurePin(){
     if (!status) return false;
     if (!status.set) {
       if ($('pin-form')) {
-        setText('pin-save-status', 'Set the device PIN here first.');
+        setText('pin-save-status', tt('set.pin_first'));
         $('pin-new') && $('pin-new').focus();
       } else {
-        alert('Set the device PIN on the Settings page first.');
+        alert(tt('set.pin_page'));
       }
       return false;
     }
     if (!pinValue()) {
-      const entered = prompt('Enter the device PIN');
+      const entered = prompt(tt('set.pin_prompt'));
       if (entered) sessionStorage.setItem('espgrowatt-pin', entered);
     }
     return !!pinValue();
@@ -191,13 +192,13 @@ async function renderPin(){
   const status = await fetchJson('/pin_status');
   if (!status) return;
   state.pinSet = !!status.set;
-  setText('pin-status', status.set ? 'Set' : 'Not set');
+  setText('pin-status', status.set ? tt('set.pin_set') : tt('set.pin_unset'));
   const wrap = $('pin-current-wrap');
   if (wrap) wrap.hidden = !status.set;
   const current = $('pin-current');
   if (current) current.required = !!status.set;
   const btn = $('pin-save');
-  if (btn) btn.textContent = status.set ? 'Change PIN' : 'Set PIN';
+  if (btn) btn.textContent = status.set ? tt('set.change_pin') : tt('set.set_pin');
 }
 async function post(url){
   try {
@@ -244,28 +245,28 @@ function renderBanner(){
   const badge = $('live-badge');
   if (badge) {
     badge.className = 'badge ' + (mode === 'live' ? 'ok' : mode === 'stale' ? 'warn' : 'bad');
-    badge.textContent = mode === 'live' ? 'ONLINE' : mode === 'stale' ? 'STALE' : 'OFFLINE';
+    badge.textContent = mode === 'live' ? tt('badge.online') : mode === 'stale' ? tt('badge.stale') : tt('badge.offline');
   }
   const b = $('banner');
   if (!b) return;
   b.className = 'banner ' + (mode === 'live' ? 'online' : mode === 'stale' ? 'stale' : 'offline');
   const dot = $('banner-dot');
   if (dot) dot.className = 'dot' + (mode === 'live' ? ' online' : mode === 'stale' ? ' stale' : '');
-  let title = 'No inverter data';
-  if (fetchFailed) title = 'Dashboard cannot reach the device';
-  else if (mode === 'live') title = statusText((state.input || [])[0]) + ' · Inverter online';
-  else if (mode === 'stale') title = 'Inverter offline · showing last good reading';
-  else if (!polling) title = 'Polling stopped · no inverter data';
-  else title = 'Waiting for inverter data';
+  let title = tt('banner.no_data');
+  if (fetchFailed) title = tt('banner.unreachable');
+  else if (mode === 'live') title = statusText((state.input || [])[0]) + ' · ' + tt('banner.online');
+  else if (mode === 'stale') title = tt('banner.stale');
+  else if (!polling) title = tt('banner.poll_stopped');
+  else title = tt('banner.waiting');
   setText('banner-title', title);
   setText('stat-polls', state.poll_count ?? 0);
   setText('stat-failures', state.failure_count ?? 0);
-  setText('stat-last-poll', hasGoodRead() ? ageText(state.last_poll_ms) : 'never');
+  setText('stat-last-poll', hasGoodRead() ? ageText(state.last_poll_ms) : tt('banner.never'));
   setText('wifi-mode', state.wifi?.mode || state.wifi_mode || '—');
   const err = $('banner-error');
   if (err) {
-    if (fetchFailed) err.textContent = 'Lost contact with the device. Reload http://' + location.host + '/';
-    else if (!online) err.textContent = plainError(state.last_error) || (polling ? 'The inverter is not answering Modbus polls.' : 'Polling is stopped.');
+    if (fetchFailed) err.textContent = tt('banner.lost', {host: location.host});
+    else if (!online) err.textContent = plainError(state.last_error) || (polling ? tt('banner.not_answering') : tt('banner.polling_stopped'));
     else err.textContent = '';
   }
 }
@@ -277,13 +278,13 @@ function bmsPower(){
   return Number(j.battery_voltage || 0) * Number(j.battery_current || 0);
 }
 function bmsFlowText(){
-  if (!state.jk) return 'Waiting for JK-BMS';
-  if (state.jk.enabled === false) return 'JK-BMS off';
-  if (!state.jk.online) return 'JK-BMS offline';
+  if (!state.jk) return tt('bms.wait_flow');
+  if (state.jk.enabled === false) return tt('bms.off_flow');
+  if (!state.jk.online) return tt('bms.offline_flow');
   const amps = Number(state.jk.battery_current || 0);
-  if (amps > 0.2) return 'Charging';
-  if (amps < -0.2) return 'Discharging';
-  return 'Idle';
+  if (amps > 0.2) return tt('bms.charging');
+  if (amps < -0.2) return tt('bms.discharging');
+  return tt('bms.idle');
 }
 function renderBatteryCard(){
   if (!$('m-batt-v')) return;
@@ -315,10 +316,10 @@ function renderMetrics(){
   });
   renderBatteryCard();
   if (mode === 'empty' || mode === 'offline') {
-    setText('m-status', 'No inverter data');
+    setText('m-status', tt('metric.no_data'));
     if ($('m-status')) $('m-status').className = 'status-badge warn';
     setMetricEmpty();
-    setText('metrics-note', fetchFailed ? 'The dashboard lost contact with the device.' : 'Values appear after the first successful inverter read.');
+    setText('metrics-note', fetchFailed ? tt('metric.lost') : tt('metric.wait_first'));
     return;
   }
   const in_ = state.input || [];
@@ -327,10 +328,10 @@ function renderMetrics(){
   const fault = in_[0] === 3 || faultCode !== 0;
   const warnings = growattWarningText(in_[41], in_[42]);
   setText('m-status', statusText(in_[0]));
-  if ($('m-status')) $('m-status').className = 'status-badge ' + (fault ? 'bad' : (warnings !== 'None' ? 'warn' : 'ok'));
-  if (fault) setText('m-status-code', growattFaultText(faultCode) + (warnings !== 'None' ? ' · ' + warnings : ''));
-  else if (warnings !== 'None') setText('m-status-code', warnings);
-  else setText('m-status-code', in_[41] ? 'Warning present' : 'Running');
+  if ($('m-status')) $('m-status').className = 'status-badge ' + (fault ? 'bad' : (warnings !== tt('err.none') ? 'warn' : 'ok'));
+  if (fault) setText('m-status-code', growattFaultText(faultCode) + (warnings !== tt('err.none') ? ' · ' + warnings : ''));
+  else if (warnings !== tt('err.none')) setText('m-status-code', warnings);
+  else setText('m-status-code', in_[41] ? tt('metric.warning_present') : tt('metric.running'));
   setText('m-pv-v', fmt((in_[1] || 0) * 0.1, 1));
   setText('m-pv-w', fmt(watts(3), 0));
   setText('m-pv-a', fmt((in_[7] || 0) * 0.1, 1));
@@ -347,9 +348,9 @@ function renderMetrics(){
   setText('m-temp', fmt((in_[25] || 0) * 0.1, 1));
   setText('m-temp-dcdc', fmt((in_[26] || 0) * 0.1, 1));
   setText('m-temp-buck', fmt((in_[32] || 0) * 0.1, 1));
-  setText('m-output-config', OUTPUT_CFG[hd[1]] ?? 'Unknown');
-  setText('m-charge-config', CHARGE_CFG[hd[2]] ?? 'Unknown');
-  setText('metrics-note', mode === 'stale' ? 'These values are from the last successful read and may be out of date.' : '');
+  setText('m-output-config', OUTPUT_CFG[hd[1]] ?? tt('err.unknown'));
+  setText('m-charge-config', CHARGE_CFG[hd[2]] ?? tt('err.unknown'));
+  setText('metrics-note', mode === 'stale' ? tt('metric.stale') : '');
 }
 
 function liveFlowScene(){
@@ -373,18 +374,18 @@ function liveFlowScene(){
 }
 
 function flowsFor(s){
-  const empty = {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'None', batt:'Idle', doing: statusText(s.status), story:'No inverter data, so power flow is unknown.'};
+  const empty = {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:tt('flow.none'), batt:tt('bms.idle'), doing: statusText(s.status), story:tt('flow.story_unknown')};
   if (s.mode === 'offline' || s.status == null) {
-    empty.doing = 'No inverter data';
-    empty.loadFrom = 'Unknown';
+    empty.doing = tt('banner.no_data');
+    empty.loadFrom = tt('flow.unknown');
     empty.batt = bmsFlowText();
     return empty;
   }
   if (s.status === 3) {
-    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:bmsFlowText(), doing:'Fault — power flow stopped', story:'The inverter is in fault. Power flow is stopped.'};
+    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:tt('flow.stopped'), batt:bmsFlowText(), doing:tt('flow.story_fault'), story:tt('flow.story_fault_long')};
   }
   if (s.status === 4) {
-    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:'Stopped', batt:bmsFlowText(), doing:'Flash — firmware update', story:'The inverter is in flash mode. Power flow is paused.'};
+    return {pv:false, grid:false, battToInv:false, invToBatt:false, load:false, bypass:false, loadFrom:tt('flow.stopped'), batt:bmsFlowText(), doing:tt('flow.story_flash'), story:tt('flow.story_flash_long')};
   }
   const st = s.status;
   const pvOn = s.pvW >= FLOW_W && [1,5,7,8,9,12].includes(st);
@@ -393,30 +394,30 @@ function flowsFor(s){
   const gridSupport = st === 1 && (s.acIn >= FLOW_W || s.gridV > 50);
   const gridOn = (gridCharge || bypass || gridSupport) && s.gridV > 50;
   const loadOn = s.loadW >= FLOW_W || (bypass && s.outV > 50);
-  let loadFrom = 'No load';
-  if (st === 0 && !loadOn) loadFrom = 'No load (standby)';
-  else if (bypass) loadFrom = pvOn && st !== 11 ? 'Grid bypass, with solar charging' : 'Grid (bypass)';
-  else if (st === 1) loadFrom = pvOn && gridOn ? 'Solar and grid' : (pvOn ? 'Solar' : 'Grid');
-  else if (st === 2) loadFrom = 'Battery';
-  else if (st === 12) loadFrom = pvOn ? 'Solar and battery' : 'Battery';
-  else if (loadOn) loadFrom = 'Inverter';
+  let loadFrom = tt('flow.no_load');
+  if (st === 0 && !loadOn) loadFrom = tt('flow.no_load_standby');
+  else if (bypass) loadFrom = pvOn && st !== 11 ? tt('flow.grid_bypass_solar') : tt('flow.grid_bypass');
+  else if (st === 1) loadFrom = pvOn && gridOn ? tt('flow.solar_and_grid') : (pvOn ? tt('flow.solar') : tt('flow.grid'));
+  else if (st === 2) loadFrom = tt('flow.battery');
+  else if (st === 12) loadFrom = pvOn ? tt('flow.solar_and_battery') : tt('flow.battery');
+  else if (loadOn) loadFrom = tt('flow.inverter');
   let story = statusText(st) + '.';
-  if (st === 0) story = 'The inverter is in standby. Nothing is feeding a load.';
-  else if (st === 2) story = 'The battery is feeding the ' + fmt(s.loadW,0) + ' W load.';
-  else if (st === 8) story = 'Solar and grid are charging the battery, and the load is fed through bypass.';
-  else if (st === 9) story = 'Solar is charging the battery, and the grid is feeding the load through bypass.';
-  else if (st === 10) story = 'The grid is charging the battery and feeding the load through bypass.';
-  else if (st === 11) story = 'The grid is feeding the load through bypass. The battery is idle.';
-  else if (st === 1) story = 'Solar and grid are supporting the load together.';
-  else if ([5,6,7].includes(st) && !loadOn) story = 'The inverter is charging the battery. The load is idle.';
-  else if (st === 12) story = 'Solar is charging the battery while the battery helps feed the load.';
-  else if (loadOn) story = loadFrom + ' is feeding the load.';
-  if (s.mode === 'stale') story = 'Last good reading: ' + story;
+  if (st === 0) story = tt('flow.story_standby');
+  else if (st === 2) story = tt('flow.story_batt_load', {w: fmt(s.loadW,0)});
+  else if (st === 8) story = tt('flow.story_pv_grid_bypass');
+  else if (st === 9) story = tt('flow.story_pv_bypass');
+  else if (st === 10) story = tt('flow.story_grid_bypass');
+  else if (st === 11) story = tt('flow.story_bypass_idle');
+  else if (st === 1) story = tt('flow.story_pv_grid');
+  else if ([5,6,7].includes(st) && !loadOn) story = tt('flow.story_charging');
+  else if (st === 12) story = tt('flow.story_pv_help');
+  else if (loadOn) story = tt('flow.story_feeding', {source: loadFrom});
+  if (s.mode === 'stale') story = tt('flow.story_last', {story: story});
   const battFlow = bmsFlowText();
   return {
     pv: pvOn, grid: gridOn,
-    battToInv: battFlow === 'Discharging',
-    invToBatt: battFlow === 'Charging',
+    battToInv: battFlow === tt('bms.discharging'),
+    invToBatt: battFlow === tt('bms.charging'),
     load: loadOn, bypass, loadFrom, batt: battFlow, doing: statusText(st), story
   };
 }
@@ -447,19 +448,19 @@ function renderFlow(){
   if (s.mode === 'stale') hub.classList.add('stale');
   if (empty) hub.classList.add('offline');
 
-  setText('flow-title', empty ? 'No inverter data' : statusText(s.status));
+  setText('flow-title', empty ? tt('banner.no_data') : statusText(s.status));
   setText('flow-story', f.story);
   const badge = $('flow-badge');
-  if (empty) { badge.className = 'status-badge warn'; badge.textContent = 'Offline'; }
-  else if (s.mode === 'stale') { badge.className = 'status-badge warn'; badge.textContent = 'Stale'; }
+  if (empty) { badge.className = 'status-badge warn'; badge.textContent = tt('flow.offline'); }
+  else if (s.mode === 'stale') { badge.className = 'status-badge warn'; badge.textContent = tt('flow.stale'); }
   else if (s.status === 3 || s.fault) {
     const warnings = growattWarningText(s.warnLow, s.warnHigh);
     badge.className = 'status-badge bad';
-    badge.textContent = (s.fault ? growattFaultText(s.fault) : 'Fault') + (warnings !== 'None' ? ' · ' + warnings : '');
+    badge.textContent = (s.fault ? growattFaultText(s.fault) : tt('flow.fault')) + (warnings !== tt('err.none') ? ' · ' + warnings : '');
   }
-  else if (s.status === 4) { badge.className = 'status-badge info'; badge.textContent = 'Flash'; }
-  else if (growattWarningText(s.warnLow, s.warnHigh) !== 'None') { badge.className = 'status-badge warn'; badge.textContent = growattWarningText(s.warnLow, s.warnHigh); }
-  else { badge.className = 'status-badge ok'; badge.textContent = 'Running'; }
+  else if (s.status === 4) { badge.className = 'status-badge info'; badge.textContent = tt('flow.flash'); }
+  else if (growattWarningText(s.warnLow, s.warnHigh) !== tt('err.none')) { badge.className = 'status-badge warn'; badge.textContent = growattWarningText(s.warnLow, s.warnHigh); }
+  else { badge.className = 'status-badge ok'; badge.textContent = tt('flow.running'); }
 
   setText('ans-doing', f.doing);
   setText('ans-load', f.loadFrom);
@@ -467,19 +468,19 @@ function renderFlow(){
   if ($('bypass-pill')) $('bypass-pill').classList.toggle('on', !!f.bypass && !empty);
 
   if (empty) {
-    setText('n-pv-w', '—'); setText('n-pv-hint', 'No data');
-    setText('n-grid-w', '—'); setText('n-grid-hint', 'No data');
-    setText('n-inv', 'Waiting'); setText('n-inv-hint', 'No data');
-    setText('n-load-w', '—'); setText('n-load-hint', 'No data');
+    setText('n-pv-w', '—'); setText('n-pv-hint', tt('flow.no_data'));
+    setText('n-grid-w', '—'); setText('n-grid-hint', tt('flow.no_data'));
+    setText('n-inv', tt('flow.waiting')); setText('n-inv-hint', tt('flow.no_data'));
+    setText('n-load-w', '—'); setText('n-load-hint', tt('flow.no_data'));
   } else {
     setText('n-pv-w', fmt(s.pvW,0) + ' W');
-    setText('n-pv-hint', fmt(s.pvV,1) + ' V · ' + (f.pv ? 'feeding' : (s.pvV > 20 ? 'not producing' : 'idle')));
+    setText('n-pv-hint', fmt(s.pvV,1) + ' V · ' + (f.pv ? tt('flow.feeding_now') : (s.pvV > 20 ? tt('flow.not_producing') : tt('flow.idle'))));
     setText('n-grid-w', fmt(s.acIn,0) + ' W');
-    setText('n-grid-hint', fmt(s.gridV,1) + ' V · charge ' + fmt(s.acChg,0) + ' W');
+    setText('n-grid-hint', fmt(s.gridV,1) + ' V · ' + tt('flow.charge') + ' ' + fmt(s.acChg,0) + ' W');
     setText('n-inv', statusText(s.status));
-    setText('n-inv-hint', 'Out ' + fmt(s.outV,1) + ' V');
+    setText('n-inv-hint', tt('flow.out') + ' ' + fmt(s.outV,1) + ' V');
     setText('n-load-w', fmt(s.loadW,0) + ' W');
-    setText('n-load-hint', fmt(s.loadPct,1) + '% · ' + (f.load ? f.loadFrom : 'idle'));
+    setText('n-load-hint', fmt(s.loadPct,1) + '% · ' + (f.load ? f.loadFrom : tt('flow.idle')));
   }
 
   if (!bmsOnline()) {
@@ -490,7 +491,7 @@ function renderFlow(){
     const soc = Number(state.jk.soc || 0);
     const battW = Math.abs(bmsPower());
     setText('n-batt-w', soc + '%');
-    setText('n-batt-hint', (battW >= FLOW_W ? fmt(battW,0) + ' W' : 'Idle') + ' · ' + fmt(state.jk.battery_voltage || 0, 2) + ' V · ' + f.batt);
+    setText('n-batt-hint', (battW >= FLOW_W ? fmt(battW,0) + ' W' : tt('flow.idle')) + ' · ' + fmt(state.jk.battery_voltage || 0, 2) + ' V · ' + f.batt);
     setSocRing(soc, false);
   }
 
@@ -499,8 +500,8 @@ function renderFlow(){
   nodeState($('node-batt'), f.battToInv || f.invToBatt, 'battn');
   nodeState($('node-load'), f.load, 'loadn');
   setText('flow-note', s.mode === 'stale'
-    ? 'Last good flows stay visible, without live motion, so they are not read as current.'
-    : (empty ? 'No successful inverter read. Paths stay idle and values stay blank.' : 'Battery voltage, charge, and power come from the JK-BMS.'));
+    ? tt('flow.note_stale')
+    : (empty ? tt('flow.note_empty') : tt('flow.note_bms')));
   requestAnimationFrame(() => requestAnimationFrame(() => drawFlowPaths(f, s)));
 }
 
@@ -574,8 +575,8 @@ function drawFlowPaths(f, s){
 function renderControls(){
   if (!$('btn-start') && !$('ctrl-poll-state')) return;
   const polling = isPolling();
-  setText('ctrl-poll-state', polling ? 'Polling is on' : 'Polling is stopped');
-  setText('ctrl-modbus-state', isOnline() ? 'Inverter is answering' : 'Inverter is not answering');
+  setText('ctrl-poll-state', polling ? tt('ctrl.poll_on') : tt('ctrl.poll_off'));
+  setText('ctrl-modbus-state', isOnline() ? tt('ctrl.answering') : tt('ctrl.not_answering'));
   if ($('btn-start')) $('btn-start').disabled = polling;
   if ($('btn-stop')) $('btn-stop').disabled = !polling;
   if ($('btn-poll-now')) $('btn-poll-now').disabled = !polling;
@@ -606,7 +607,7 @@ function fillProtocolSelect(){
   if (!el || el.options.length) return;
   const none = document.createElement('option');
   none.value = '0';
-  none.textContent = 'Not set';
+  none.textContent = tt('ctrl.not_set');
   el.appendChild(none);
   for (let n = 1; n <= 99; n++) {
     const opt = document.createElement('option');
@@ -623,7 +624,7 @@ function setSelectValue(id, value){
   if (![...el.options].some(opt => opt.value === text)) {
     const opt = document.createElement('option');
     opt.value = text;
-    opt.textContent = id === 'set-li-protocol' && text === '0' ? 'Not set' : 'Value ' + text;
+    opt.textContent = id === 'set-li-protocol' && text === '0' ? tt('ctrl.not_set') : tt('ctrl.value', {v: text});
     el.appendChild(opt);
   }
   el.value = text;
@@ -652,57 +653,57 @@ function switchPointValue(id, lithium){
 function settingsPayload(){
   const lithium = Number($('set-battery-type').value) === 3;
   const items = [
-    {addr:0, value:Number($('set-output-enable').value), label:'AC output'},
-    {addr:1, value:Number($('set-output-config').value), label:'Output source priority'},
-    {addr:2, value:Number($('set-charge-config').value), label:'Charger source priority'},
-    {addr:3, value:Number($('set-out-start').value), label:'AC output start hour'},
-    {addr:4, value:Number($('set-out-end').value), label:'AC output end hour'},
-    {addr:5, value:Number($('set-chg-start').value), label:'Utility charging start hour'},
-    {addr:6, value:Number($('set-chg-end').value), label:'Utility charging end hour'},
-    {addr:7, value:Number($('set-pv-mode').value), label:'PV input mode'},
-    {addr:8, value:Number($('set-ac-input').value), label:'AC input voltage range'},
-    {addr:15, value:Number($('set-language').value), label:'LCD language'},
-    {addr:18, value:Number($('set-output-volt').value), label:'Output voltage'},
-    {addr:19, value:Number($('set-output-freq').value), label:'Output frequency'},
-    {addr:20, value:Number($('set-overload-restart').value), label:'Auto restart when overload occurs'},
-    {addr:21, value:Number($('set-overtemp-restart').value), label:'Auto restart when over temperature occurs'},
-    {addr:22, value:Number($('set-buzzer').value), label:'Alarm control'},
-    {addr:30, value:Number($('set-address').value), label:'Address setting'},
-    {addr:38, value:Number($('set-ac-charge').value), label:'Maximum utility charging current'},
-    {addr:39, value:Number($('set-battery-type').value), label:'Battery type'},
-    {addr:35, value:Math.round(Number($('set-bulk').value) * 10), label:'C.V. charging voltage'},
-    {addr:36, value:Math.round(Number($('set-float').value) * 10), label:'Floating charging voltage'},
-    {addr:37, value:switchPointValue('set-bat-low', lithium), label:'Back to utility source'}
+    {addr:0, value:Number($('set-output-enable').value), label:tt('ctrl.ac_output')},
+    {addr:1, value:Number($('set-output-config').value), label:tt('ctrl.out_priority')},
+    {addr:2, value:Number($('set-charge-config').value), label:tt('ctrl.chg_priority')},
+    {addr:3, value:Number($('set-out-start').value), label:tt('ctrl.out_start')},
+    {addr:4, value:Number($('set-out-end').value), label:tt('ctrl.out_end')},
+    {addr:5, value:Number($('set-chg-start').value), label:tt('ctrl.chg_start')},
+    {addr:6, value:Number($('set-chg-end').value), label:tt('ctrl.chg_end')},
+    {addr:7, value:Number($('set-pv-mode').value), label:tt('ctrl.pv_mode')},
+    {addr:8, value:Number($('set-ac-input').value), label:tt('ctrl.ac_input')},
+    {addr:15, value:Number($('set-language').value), label:tt('ctrl.lcd_lang')},
+    {addr:18, value:Number($('set-output-volt').value), label:tt('ctrl.out_volt')},
+    {addr:19, value:Number($('set-output-freq').value), label:tt('ctrl.out_freq')},
+    {addr:20, value:Number($('set-overload-restart').value), label:tt('ctrl.overload_restart')},
+    {addr:21, value:Number($('set-overtemp-restart').value), label:tt('ctrl.overtemp_restart')},
+    {addr:22, value:Number($('set-buzzer').value), label:tt('ctrl.alarm')},
+    {addr:30, value:Number($('set-address').value), label:tt('ctrl.address')},
+    {addr:38, value:Number($('set-ac-charge').value), label:tt('ctrl.max_ac_charge')},
+    {addr:39, value:Number($('set-battery-type').value), label:tt('ctrl.batt_type')},
+    {addr:35, value:Math.round(Number($('set-bulk').value) * 10), label:tt('ctrl.cv')},
+    {addr:36, value:Math.round(Number($('set-float').value) * 10), label:tt('ctrl.float')},
+    {addr:37, value:switchPointValue('set-bat-low', lithium), label:tt('ctrl.back_utility')}
   ];
-  if (!lithium) items.splice(17, 0, {addr:34, value:Number($('set-max-charge').value), label:'Maximum charging current'});
+  if (!lithium) items.splice(17, 0, {addr:34, value:Number($('set-max-charge').value), label:tt('ctrl.max_charge')});
   if (state.holding_ext_valid) {
     items.push(
-      {addr:45, value:Number($('set-year').value), label:'Year'},
-      {addr:46, value:Number($('set-month').value), label:'Month'},
-      {addr:47, value:Number($('set-day').value), label:'Date'},
-      {addr:48, value:Number($('set-hour').value), label:'Hour'},
-      {addr:49, value:Number($('set-minute').value), label:'Minute'},
-      {addr:50, value:Number($('set-second').value), label:'Second'},
-      {addr:72, value:Number($('set-weekday').value), label:'Weekday'},
-      {addr:82, value:switchPointValue('set-cutoff', lithium), label:'Low DC cut-off'},
-      {addr:95, value:switchPointValue('set-bat-back', lithium), label:'Back to battery mode'},
-      {addr:96, value:Number($('set-bypass').value), label:'Overload bypass'},
-      {addr:97, value:Number($('set-power-save').value), label:'Power saving mode'},
-      {addr:104, value:Number($('set-backlight').value), label:'Backlight control'},
-      {addr:106, value:Number($('set-li-protocol').value), label:'Communication protocol'},
-      {addr:107, value:Number($('set-source-beep').value), label:'Beeps while primary source is interrupted'}
+      {addr:45, value:Number($('set-year').value), label:tt('ctrl.year')},
+      {addr:46, value:Number($('set-month').value), label:tt('ctrl.month')},
+      {addr:47, value:Number($('set-day').value), label:tt('ctrl.date')},
+      {addr:48, value:Number($('set-hour').value), label:tt('ctrl.hour')},
+      {addr:49, value:Number($('set-minute').value), label:tt('ctrl.minute')},
+      {addr:50, value:Number($('set-second').value), label:tt('ctrl.second')},
+      {addr:72, value:Number($('set-weekday').value), label:tt('ctrl.weekday')},
+      {addr:82, value:switchPointValue('set-cutoff', lithium), label:tt('ctrl.cutoff')},
+      {addr:95, value:switchPointValue('set-bat-back', lithium), label:tt('ctrl.back_battery')},
+      {addr:96, value:Number($('set-bypass').value), label:tt('ctrl.overload_bypass')},
+      {addr:97, value:Number($('set-power-save').value), label:tt('ctrl.power_save')},
+      {addr:104, value:Number($('set-backlight').value), label:tt('ctrl.backlight')},
+      {addr:106, value:Number($('set-li-protocol').value), label:tt('ctrl.protocol')},
+      {addr:107, value:Number($('set-source-beep').value), label:tt('ctrl.source_beep')}
     );
     const hd = state.holding || [];
     if ((hd[81] ?? 65535) !== 65535) {
-      items.push({addr:81, value:Number($('set-batt-count').value), label:'Number of series batteries'});
+      items.push({addr:81, value:Number($('set-batt-count').value), label:tt('ctrl.series')});
     }
     if (equalizationReady(hd)) {
       items.push(
-        {addr:108, value:Number($('set-eq-enable').value), label:'Battery equalization'},
-        {addr:109, value:Math.round(Number($('set-eq-volt').value) * 10), label:'Battery equalization voltage'},
-        {addr:110, value:Number($('set-eq-time').value), label:'Battery equalized time'},
-        {addr:111, value:Number($('set-eq-timeout').value), label:'Battery equalized timeout'},
-        {addr:112, value:Number($('set-eq-interval').value), label:'Equalization interval'}
+        {addr:108, value:Number($('set-eq-enable').value), label:tt('ctrl.eq')},
+        {addr:109, value:Math.round(Number($('set-eq-volt').value) * 10), label:tt('ctrl.eq_volt')},
+        {addr:110, value:Number($('set-eq-time').value), label:tt('ctrl.eq_time')},
+        {addr:111, value:Number($('set-eq-timeout').value), label:tt('ctrl.eq_timeout')},
+        {addr:112, value:Number($('set-eq-interval').value), label:tt('ctrl.eq_interval')}
       );
     }
   }
@@ -716,11 +717,11 @@ function renderSettings(){
   const form = $('settings-form');
   form.querySelectorAll('input,select,button').forEach(el => { el.disabled = !ready || !polling || settingsBusy; });
   if (!ready) {
-    setText('settings-note', 'Settings stay locked until the inverter returns its current holding registers.');
+    setText('settings-note', tt('ctrl.settings_locked'));
     return;
   }
   if (!polling) {
-    setText('settings-note', 'Start polling before changing inverter settings.');
+    setText('settings-note', tt('ctrl.settings_poll'));
     return;
   }
   const hd = state.holding || [];
@@ -752,7 +753,7 @@ function renderSettings(){
     $(id).max = lithium ? (id === 'set-cutoff' ? '50' : id === 'set-bat-low' ? '95' : '100') : (id === 'set-cutoff' ? '48' : id === 'set-bat-back' ? '58' : '51.2');
   });
   if (settingsDirty || editing('settings-form') || settingsBusy) {
-    setText('settings-note', 'Unsaved changes are not overwritten by live reads.');
+    setText('settings-note', tt('ctrl.unsaved'));
     return;
   }
   setSelectValue('set-output-enable', hd[0] === 0x0100 ? 256 : 0);
@@ -802,15 +803,15 @@ function renderSettings(){
   }
   const userDefined = hd[39] === 2 || hd[39] === 4;
   setText('settings-note', (userDefined
-    ? 'C.V. and floating voltages apply to User-Defined battery types. '
-    : 'C.V. and floating voltages are used when the battery type is User-Defined. ')
-    + 'Battery type, output voltage, and output frequency can be changed only in standby. '
-    + 'AC output time and utility charging time use 00:00 to 00:00 for all day. '
-    + 'The monitor talks to address 1, so changing the address setting disconnects this inverter from the monitor.'
-    + (lithium ? ' Maximum charging current cannot be changed while the battery type is Lithium.' : '')
-    + (ext ? '' : ' Extended settings stay locked until the inverter returns holding registers 45-112.')
-    + (ext && !battCountReady ? ' The inverter did not report the number of series batteries.' : '')
-    + (ext && !eqReady ? ' The inverter did not report battery equalization voltage, time, timeout, and interval.' : ''));
+    ? tt('ctrl.note_user')
+    : tt('ctrl.note_not_user'))
+    + tt('ctrl.note_standby')
+    + tt('ctrl.note_all_day')
+    + tt('ctrl.note_addr')
+    + (lithium ? tt('ctrl.note_lithium') : '')
+    + (ext ? '' : tt('ctrl.note_ext'))
+    + (ext && !battCountReady ? tt('ctrl.note_batt_count') : '')
+    + (ext && !eqReady ? tt('ctrl.note_eq') : ''));
 }
 
 async function saveSettings(){
@@ -829,25 +830,25 @@ async function saveSettings(){
     changes.sort((a, b) => (a.addr === 95 ? -1 : b.addr === 95 ? 1 : 0));
   }
   if (!changes.length) {
-    setText('settings-status', 'No settings changed.');
+    setText('settings-status', tt('ctrl.no_change'));
     return;
   }
   const summary = changes.map(item => item.label).join(', ');
-  if (!confirm('Write these inverter settings now?\n' + summary)) return;
+  if (!confirm(tt('ctrl.confirm', {summary: summary}))) return;
   settingsBusy = true;
   renderSettings();
   const failed = [];
   for (const item of changes) {
-    setText('settings-status', 'Writing ' + item.label + '…');
+    setText('settings-status', tt('ctrl.writing', {label: item.label}));
     try {
       const r = await postFetch('/write?addr=' + item.addr + '&value=' + item.value);
       const body = await r.json().catch(() => null);
       if (!r.ok || !body || !body.ok) {
-        failed.push(item.label + ': ' + ((body && body.error) || 'write failed'));
+        failed.push(item.label + ': ' + ((body && body.error) || tt('ctrl.write_failed')));
         break;
       }
     } catch (e) {
-      failed.push(item.label + ': dashboard lost contact with the device');
+      failed.push(item.label + ': ' + tt('ctrl.lost'));
       break;
     }
   }
@@ -856,7 +857,7 @@ async function saveSettings(){
     setText('settings-status', failed[0]);
   } else {
     settingsDirty = false;
-    setText('settings-status', 'Settings written. Waiting for the inverter to confirm them.');
+    setText('settings-status', tt('ctrl.written'));
   }
   await pollAll();
 }
@@ -871,7 +872,7 @@ function renderTables(){
   let html = '', count = 0;
   for (let i = 0; i < max; i++) {
     const raw = arr[i] ?? 0;
-    const name = currentTab === 'input' ? (NAMES[i] || ('Input ' + i)) : (HOLD_NAMES[i] || ('Holding ' + i));
+    const name = currentTab === 'input' ? (NAMES[i] || tt('reg.input_n', {n: i})) : (HOLD_NAMES[i] || tt('reg.holding_n', {n: i}));
     const decoded = decodeValue(i, raw, currentTab === 'holding');
     const unit = currentTab === 'input' ? (UNITS[i] || '') : '';
     const row = [String(i), chunkOf(i), String(raw), name, decoded].join(' ').toLowerCase();
@@ -879,9 +880,9 @@ function renderTables(){
     count++;
     html += `<tr><td><b>${i}</b></td><td>${chunkOf(i)}</td><td>${raw}</td>${showDecoded ? `<td>${decoded}</td>` : '<td>—</td>'}<td>${unit}</td><td>${name}</td></tr>`;
   }
-  tbody.innerHTML = html || '<tr><td colspan="6">No registers match.</td></tr>';
+  tbody.innerHTML = html || '<tr><td colspan="6">' + tt('reg.no_match') + '</td></tr>';
   const mode = dataMode();
-  setText('register-count', `${count} rows` + (mode === 'empty' || mode === 'offline' ? ' · no successful inverter read yet' : mode === 'stale' ? ' · last good reading' : ''));
+  setText('register-count', tt('reg.rows', {n: count}) + (mode === 'empty' || mode === 'offline' ? tt('reg.no_read') : mode === 'stale' ? tt('reg.last_good') : ''));
 }
 
 function bmsEtaText(j){
@@ -894,10 +895,10 @@ function bmsEtaText(j){
   const fullH = Number(j.time_to_full_h);
   const emptyH = Number(j.time_to_empty_h);
   if (current > 0.2 && Number.isFinite(fullH) && fullH >= 0 && fullH <= 1000) {
-    return 'ETA full ' + formatEtaHours(fullH);
+    return tt('jk.eta_full', {t: formatEtaHours(fullH)});
   }
   if (current < -0.2 && Number.isFinite(emptyH) && emptyH >= 0 && emptyH <= 1000) {
-    return 'ETA empty ' + formatEtaHours(emptyH);
+    return tt('jk.eta_empty', {t: formatEtaHours(emptyH)});
   }
   return '—';
 }
@@ -927,18 +928,18 @@ function renderDashBmsEta(j){
 function renderDashBms(){
   if (!$('dash-bms-status')) return;
   const j = state.jk || {};
-  const status = j.enabled === false ? 'Disabled' : (j.online ? 'Connected' : (j.connected ? 'Connecting' : 'Not connected'));
+  const status = j.enabled === false ? tt('bms.disabled') : (j.online ? tt('bms.connected') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected')));
   setText('dash-bms-status', status);
   if ($('dash-bms-status')) {
     $('dash-bms-status').className = 'status-badge ' + (j.online ? 'ok' : (j.enabled === false ? 'warn' : 'bad'));
   }
-  setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
+  setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : tt('bms.no_selected'));
   const grid = $('dash-bms-cell-grid');
   if (!j.online) {
     ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta-full','dash-bms-eta-empty','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
     if ($('dash-bms-flow')) $('dash-bms-flow').className = 'status-badge';
-    setText('dash-bms-note', j.enabled === false ? 'JK-BMS monitoring is off. Connect a battery on the JK-BMS page.' : 'The JK-BMS is not sending live data.');
-    if (grid) grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
+    setText('dash-bms-note', j.enabled === false ? tt('bms.off_note') : tt('bms.offline_note'));
+    if (grid) grid.innerHTML = '<span class="muted">' + tt('bms.no_cells') + '</span>';
     return;
   }
   const count = Math.min(Number(j.cell_count) || 0, (j.cell_voltages || []).length);
@@ -962,13 +963,13 @@ function renderDashBms(){
   setText('dash-bms-flow-w', Number(packW).toFixed(0));
   const flow = $('dash-bms-flow');
   if (amps > 0.2) {
-    setText('dash-bms-flow', 'Charging');
+    setText('dash-bms-flow', tt('bms.charging'));
     if (flow) flow.className = 'status-badge ok';
   } else if (amps < -0.2) {
-    setText('dash-bms-flow', 'Discharging');
+    setText('dash-bms-flow', tt('bms.discharging'));
     if (flow) flow.className = 'status-badge warn';
   } else {
-    setText('dash-bms-flow', 'Idle');
+    setText('dash-bms-flow', tt('bms.idle'));
     if (flow) flow.className = 'status-badge';
   }
   renderDashBmsEta(j);
@@ -977,23 +978,23 @@ function renderDashBms(){
   setText('dash-bms-min', cells.length ? ((minI + 1) + ' · ' + cells[minI].toFixed(3) + ' V') : '—');
   setText('dash-bms-max', cells.length ? ((maxI + 1) + ' · ' + cells[maxI].toFixed(3) + ' V') : '—');
   setText('dash-bms-mos', Number(j.mos_temp || 0).toFixed(1));
-  setText('dash-bms-charge', j.charge_mosfet ? 'on' : 'off');
-  setText('dash-bms-discharge', j.discharge_mosfet ? 'on' : 'off');
+  setText('dash-bms-charge', j.charge_mosfet ? tt('bms.on') : tt('bms.off'));
+  setText('dash-bms-discharge', j.discharge_mosfet ? tt('bms.on') : tt('bms.off'));
   setText('dash-bms-errors', jkErrorText(j.errors));
   setText('dash-bms-errors-hex', hex32(j.errors));
   setText('dash-bms-age', ageText(j.last_update_ms));
   setText('dash-bms-note', '');
   if (grid) {
     grid.innerHTML = cells.length
-      ? cells.map((v, i) => `<div class="bms-cell${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}"><span class="n">Cell ${i + 1}${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}</span><span class="v">${Number(v).toFixed(3)} V</span></div>`).join('')
-      : '<span class="muted">No cell voltages yet.</span>';
+      ? cells.map((v, i) => `<div class="bms-cell${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}"><span class="n">${tt('bms.cell')} ${i + 1}${i === minI ? ' ' + tt('bms.min') : ''}${i === maxI ? ' ' + tt('bms.max') : ''}</span><span class="v">${Number(v).toFixed(3)} V</span></div>`).join('')
+      : '<span class="muted">' + tt('bms.no_cells') + '</span>';
   }
 }
 
 function renderJk(){
   const j = state.jk || {};
   if (!$('jk-summary-status')) return;
-  const jkStatus = j.enabled === false ? 'Disabled' : (j.online ? 'Connected' : (j.connected ? 'Connecting' : 'Not connected'));
+  const jkStatus = j.enabled === false ? tt('bms.disabled') : (j.online ? tt('bms.connected') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected')));
   setText('jk-summary-status', jkStatus);
   setText('jk-summary-mac', j.mac || '—');
   const disconnectBtn = $('btn-jk-disconnect');
@@ -1028,8 +1029,8 @@ function renderJk(){
   if (tbody) {
     if (!j.online || !cells.length) {
       tbody.innerHTML = j.enabled === false
-        ? '<tr><td colspan="6">JK-BMS monitoring is disabled. Connect a BMS to turn it back on.</td></tr>'
-        : '<tr><td colspan="6">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr>';
+        ? '<tr><td colspan="6">' + tt('jk.disabled_cells') + '</td></tr>'
+        : '<tr><td colspan="6">' + tt('jk.no_data') + '</td></tr>';
     } else {
       let minC = cells[0], maxC = cells[0];
       cells.forEach(c => { if (c.voltage < minC.voltage) minC = c; if (c.voltage > maxC.voltage) maxC = c; });
@@ -1037,7 +1038,7 @@ function renderJk(){
       tbody.innerHTML = cells.map((c, idx) => `<tr><td>${idx + 1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${idx + 1 === maxIdx ? 'MAX' : idx + 1 === minIdx ? 'MIN' : ''}</td><td>${j.charge_mosfet ? 'ON' : 'OFF'} / ${j.discharge_mosfet ? 'ON' : 'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`).join('');
     }
   }
-  if (j.online) setText('jk-settings', `Cells ${j.cell_count}, max charge ${j.max_charge_current} A, max discharge ${j.max_discharge_current} A`);
+  if (j.online) setText('jk-settings', tt('jk.settings_line', {n: j.cell_count, chg: j.max_charge_current, dis: j.max_discharge_current}));
   renderJkConfig(j);
 }
 
@@ -1133,13 +1134,13 @@ function renderJkConfig(j){
   form.querySelectorAll('input,button').forEach(el => { el.disabled = !ready || jkConfigBusy; });
   if (!ready) {
     jkConfigDirty = false;
-    if (j.enabled === false) setText('jk-config-status', 'Connect the JK-BMS to change its configuration.');
-    else if (j.online && j.settings_valid && j.sw && jkSoftwareMajor(j) < 11) setText('jk-config-status', 'Configuration writes need JK-BMS software 11 or newer.');
-    else setText('jk-config-status', 'Configuration appears after the BMS settings and device info are read.');
+    if (j.enabled === false) setText('jk-config-status', tt('jk.cfg_connect'));
+    else if (j.online && j.settings_valid && j.sw && jkSoftwareMajor(j) < 11) setText('jk-config-status', tt('jk.cfg_sw'));
+    else setText('jk-config-status', tt('jk.cfg_wait'));
     return;
   }
   if (jkConfigDirty || editing('jk-config-form') || jkConfigBusy) {
-    if (!jkConfigBusy) setText('jk-config-status', 'Unsaved changes are not overwritten by live reads.');
+    if (!jkConfigBusy) setText('jk-config-status', tt('ctrl.unsaved'));
     return;
   }
   JK_CONFIG_FIELDS.forEach(([key, id, prop, kind]) => {
@@ -1148,7 +1149,7 @@ function renderJkConfig(j){
     if (kind === 'switch') el.checked = !!j[prop];
     else if (j[prop] != null) el.value = j[prop];
   });
-  setText('jk-config-status', 'Loaded from the BMS. Save writes only the values you change.');
+  setText('jk-config-status', tt('jk.cfg_loaded'));
 }
 
 let jkConfigBusy = false;
@@ -1166,11 +1167,11 @@ async function saveJkConfig(event){
     const next = isSwitch ? (el.checked ? 1 : 0) : Number(el.value);
     const prev = isSwitch ? (j[prop] ? 1 : 0) : Number(j[prop]);
     if (!Number.isFinite(next)) {
-      setText('jk-config-status', 'Enter a valid number for every setting.');
+      setText('jk-config-status', tt('jk.cfg_number'));
       return;
     }
     if (kind === 'int' && !Number.isInteger(next)) {
-      setText('jk-config-status', 'Whole-number settings cannot include a fraction.');
+      setText('jk-config-status', tt('jk.cfg_int'));
       return;
     }
     const tolerance = kind === 'int' || isSwitch ? 0 : 0.0005;
@@ -1178,11 +1179,11 @@ async function saveJkConfig(event){
   }
   if (!changes.length) {
     jkConfigDirty = false;
-    setText('jk-config-status', 'No configuration changes to save.');
+    setText('jk-config-status', tt('jk.cfg_none'));
     return;
   }
   const risky = changes.some(([key, next]) => ((key === 'charging' || key === 'discharging') && next === 0) || key === 'cell_count' || key === 'capacity_ah' || key === 'emergency' || key === 'disable_temp_sensors' || key === 'disable_pcl' || key === 'gps_lock_charging' || key === 'gps_lock_discharging');
-  if (risky && !confirm('This changes JK-BMS protection, power switches, or emergency mode. Continue?')) return;
+  if (risky && !confirm(tt('jk.cfg_risky'))) return;
   jkConfigBusy = true;
   renderJkConfig(j);
   let error = '';
@@ -1191,7 +1192,7 @@ async function saveJkConfig(event){
       const response = await postFetch('/jk_bms_config?key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(next));
       const body = await response.json().catch(() => null);
       if (!response.ok || !body || !body.ok) {
-        error = (body && body.error) || 'The BMS did not accept that setting.';
+        error = (body && body.error) || tt('jk.cfg_reject');
         return;
       }
       await new Promise(resolve => setTimeout(resolve, 250));
@@ -1202,18 +1203,18 @@ async function saveJkConfig(event){
     await new Promise(resolve => setTimeout(resolve, 800));
     for (let i = 0; i < 8 && pollBusy; i++) await new Promise(resolve => setTimeout(resolve, 150));
     await pollAll();
-    setText('jk-config-status', error || 'Configuration written. Waiting for the BMS to report the new values.');
+    setText('jk-config-status', error || tt('jk.cfg_written'));
   }
 }
 
 function renderMqtt(){
   const m = state.mqtt || {};
   if (!$('mqtt-host')) return;
-  const mqttLabel = m.connected ? 'Connected' : (m.enabled ? 'Connecting' : 'Not configured');
+  const mqttLabel = m.connected ? tt('set.mqtt_connected') : (m.enabled ? tt('set.mqtt_connecting') : tt('set.mqtt_none'));
   setText('mqtt-status', mqttLabel);
   setHtml('mqtt-card-status', 'MQTT: <b>' + mqttLabel + '</b>');
   if ($('mqtt-log') && !mqttLogHold) {
-    setText('mqtt-log', m.connected ? 'Connected to the broker.' : (m.enabled ? 'Connecting to the broker…' : 'MQTT is disconnected.'));
+    setText('mqtt-log', m.connected ? tt('set.mqtt_broker_ok') : (m.enabled ? tt('set.mqtt_broker_wait') : tt('set.mqtt_off')));
   }
   if (!editing('mqtt-form')) {
     if (m.host) $('mqtt-host').value = m.host;
@@ -1229,10 +1230,10 @@ function renderMqtt(){
 function renderSyslog(){
   const s = state.syslog || {};
   if (!$('syslog-host')) return;
-  const levelNames = ['Debug', 'Info', 'Warn', 'Error'];
-  const level = (s.level != null && levelNames[s.level] !== undefined) ? levelNames[s.level] : (s.level != null ? 'Level ' + s.level : '—');
-  const statusText = (s.host || '—') + (s.port ? ':' + s.port : '') + ' · ' + (s.tag || '—') + ' · ' + level + ' · sent ' + (s.sent ?? 0) + ' / dropped ' + (s.dropped ?? 0) + (s.queued != null ? ' · queued ' + s.queued : '');
-  setText('syslog-status', (s.enabled ? 'Enabled' : 'Disabled') + ': ' + statusText + (s.compile_enabled === false ? ' (not compiled in)' : ''));
+  const levelNames = [tt('set.debug'), tt('set.info'), tt('set.warn'), tt('set.error')];
+  const level = (s.level != null && levelNames[s.level] !== undefined) ? levelNames[s.level] : (s.level != null ? tt('set.level_n', {n: s.level}) : '—');
+  const syslogLine = (s.host || '—') + (s.port ? ':' + s.port : '') + ' · ' + (s.tag || '—') + ' · ' + level + ' · ' + tt('set.syslog_sent') + ' ' + (s.sent ?? 0) + ' / ' + tt('set.syslog_dropped') + ' ' + (s.dropped ?? 0) + (s.queued != null ? ' · ' + tt('set.syslog_queued') + ' ' + s.queued : '');
+  setText('syslog-status', (s.enabled ? tt('set.syslog_on') : tt('set.syslog_off')) + ': ' + syslogLine + (s.compile_enabled === false ? tt('set.syslog_not_compiled') : ''));
   if (!editing('syslog-form')) {
     if (s.host) $('syslog-host').value = s.host;
     if (s.port) $('syslog-port').value = s.port;
@@ -1252,8 +1253,8 @@ function renderWifi(){
   const w = state.wifi || {};
   if (!$('wifi-current')) return;
   setText('wifi-mode', w.mode || '—');
-  setText('wifi-sta', w.sta_connected ? ('Connected ' + w.sta_ip) : 'Not connected');
-  setText('wifi-current', w.sta_ssid ? (w.sta_connected && w.sta_ip ? `Home Wi-Fi: ${w.sta_ssid} · ${w.sta_ip}` : `Home Wi-Fi: ${w.sta_ssid}`) : `Access point: ${w.ap_ssid || 'ESPGrowatt-Test'} · 192.168.4.1`);
+  setText('wifi-sta', w.sta_connected ? tt('set.wifi_connected', {ip: w.sta_ip}) : tt('set.wifi_off'));
+  setText('wifi-current', w.sta_ssid ? (w.sta_connected && w.sta_ip ? tt('set.home_ip', {ssid: w.sta_ssid, ip: w.sta_ip}) : tt('set.home_ssid', {ssid: w.sta_ssid})) : tt('set.ap', {ssid: w.ap_ssid || 'ESPGrowatt-Test'}));
   if (!editing('wifi-form')) {
     if (w.sta_ssid && $('wifi-ssid')) $('wifi-ssid').value = w.sta_ssid;
     const e = $('wifi-enabled'); if (e) e.checked = !!w.sta_enabled;
@@ -1268,19 +1269,19 @@ function renderErrorLog(){
   setText('device-time', state.device_time || '—');
   const rows = state.error_log || [];
   if (!rows.length) {
-    list.innerHTML = '<li class="muted">No errors recorded.</li>';
+    list.innerHTML = '<li class="muted">' + tt('error.none') + '</li>';
     return;
   }
-  list.innerHTML = rows.map(row => `<li><span class="when">${esc(row.when || 'Clock not set')} · ${esc(row.source || '')}</span>${esc(row.text || '')}</li>`).join('');
+  list.innerHTML = rows.map(row => `<li><span class="when">${esc(row.when || tt('error.clock'))} · ${esc(row.source || '')}</span>${esc(row.text || '')}</li>`).join('');
 }
 
 function renderDiag(){
   if (!$('diag-req')) return;
-  setText('diag-error', plainError(state.last_error) || 'None');
+  setText('diag-error', plainError(state.last_error) || tt('err.none'));
   setText('diag-tcp', location.hostname + ':1234');
   setText('diag-req', state.last_request_hex || '—');
   setText('diag-resp', state.last_response_hex || '—');
-  setText('log-stream', (state.log || []).slice(0, 12).join('\n') || 'No log lines yet.');
+  setText('log-stream', (state.log || []).slice(0, 12).join('\n') || tt('diag.no_log'));
 }
 
 function renderAll(){
@@ -1345,8 +1346,8 @@ async function renderWifiScan(){
   if (!j) return;
   const scanning = !!j.scanning;
   const count = j.count || 0;
-  const detail = scanning ? 'running' : (count ? (count + ' found') : (j.error || 'idle'));
-  setHtml('wifi-scan-status', 'Scan: <b>' + esc(detail) + '</b>');
+  const detail = scanning ? tt('set.scan_run') : (count ? tt('set.scan_found', {n: count}) : (j.error || tt('set.scan_idle_word')));
+  setHtml('wifi-scan-status', tt('jk.scan') + ': <b>' + esc(detail) + '</b>');
   const btn = $('btn-wifi-scan');
   if (btn) btn.disabled = scanning;
   const tb = $('wifi-scan-results');
@@ -1356,10 +1357,10 @@ async function renderWifiScan(){
   if (key === wifiScanKey) return;
   wifiScanKey = key;
   tb.innerHTML = networks.map((n, i) => {
-    const name = n.ssid ? n.ssid : '(hidden)';
-    const use = n.ssid ? `<button class="btn" data-wifi-use="${i}">Use</button>` : '';
+    const name = n.ssid ? n.ssid : tt('set.hidden');
+    const use = n.ssid ? `<button class="btn" data-wifi-use="${i}">${tt('set.use')}</button>` : '';
     return `<tr><td>${esc(name)}</td><td>${n.rssi} dBm</td><td>${n.channel}</td><td>${esc(n.auth || '—')}</td><td>${use}</td></tr>`;
-  }).join('') || '<tr><td colspan="5">No scan results yet. Start a scan to list nearby networks.</td></tr>';
+  }).join('') || '<tr><td colspan="5">' + tt('set.no_scan') + '</td></tr>';
   tb.querySelectorAll('[data-wifi-use]').forEach(b => b.addEventListener('click', () => {
     const match = networks[+b.dataset.wifiUse];
     if (!match || !match.ssid || !$('wifi-ssid')) return;
@@ -1369,7 +1370,7 @@ async function renderWifiScan(){
     const pass = $('wifi-password');
     if (pass) {
       pass.value = '';
-      pass.placeholder = wifiOpenNetwork ? 'Open network, no password needed' : 'Enter the network password';
+      pass.placeholder = wifiOpenNetwork ? tt('set.open_net') : tt('set.enter_pass');
       if (!wifiOpenNetwork) pass.focus();
     }
   }));
@@ -1378,10 +1379,10 @@ async function renderWifiScan(){
 async function renderScan(){
   const j = await fetchJson('/jk_bms_scan');
   if (!j) return;
-  setHtml('jk-scan-status', 'Scan: <b>' + (j.scanning ? 'running' : 'idle') + '</b> · ' + j.count + ' found');
+  setHtml('jk-scan-status', tt('jk.scan') + ': <b>' + (j.scanning ? tt('set.scan_run') : tt('set.scan_idle_word')) + '</b> · ' + tt('set.scan_found', {n: j.count}));
   const tb = $('jk-scan-devices');
   if (!tb) return;
-  tb.innerHTML = (j.devices || []).sort((a, b) => b.rssi - a.rssi).map(d => `<tr><td>${esc(d.mac)}</td><td>${esc(d.name || '—')}</td><td>${d.rssi} dBm</td><td>${d.has_ffe0 ? 'yes' : 'no'}</td><td><button class="btn" data-connect="${d.index}">Connect</button></td></tr>`).join('') || '<tr><td colspan="5">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr>';
+  tb.innerHTML = (j.devices || []).sort((a, b) => b.rssi - a.rssi).map(d => `<tr><td>${esc(d.mac)}</td><td>${esc(d.name || '—')}</td><td>${d.rssi} dBm</td><td>${d.has_ffe0 ? tt('jk.yes') : tt('jk.no')}</td><td><button class="btn" data-connect="${d.index}">${tt('jk.connect')}</button></td></tr>`).join('') || '<tr><td colspan="5">' + tt('jk.no_ble') + '</td></tr>';
   tb.querySelectorAll('[data-connect]').forEach(b => b.addEventListener('click', async () => {
     await postFetch('/jk_bms_scan_connect?index=' + b.dataset.connect);
     const match = (j.devices || []).find(d => d.index === +b.dataset.connect);
@@ -1403,15 +1404,15 @@ if ($('register-search')) $('register-search').addEventListener('input', renderT
 if ($('btn-decoded')) $('btn-decoded').addEventListener('click', e => {
   const on = e.target.getAttribute('aria-pressed') === 'true';
   e.target.setAttribute('aria-pressed', String(!on));
-  e.target.textContent = `Show decoded: ${!on ? 'on' : 'off'}`;
+  e.target.textContent = !on ? tt('reg.decoded_on') : tt('reg.decoded_off');
   renderTables();
 });
 if ($('btn-export-input')) $('btn-export-input').addEventListener('click', () => {
-  const csv = ['index,raw,decoded,unit,name'].concat((state.input || []).map((v, i) => `${i},${v},${decodeValue(i, v)},${UNITS[i] || ''},${NAMES[i] || 'Input ' + i}`)).join('\n');
+  const csv = ['index,raw,decoded,unit,name'].concat((state.input || []).map((v, i) => `${i},${v},${decodeValue(i, v)},${UNITS[i] || ''},${NAMES[i] || tt('reg.input_n', {n: i})}`)).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = 'growatt-input.csv'; a.click();
 });
 if ($('btn-export-holding')) $('btn-export-holding').addEventListener('click', () => {
-  const csv = ['index,raw,decoded,name'].concat((state.holding || []).map((v, i) => `${i},${v},${decodeValue(i, v, true)},${HOLD_NAMES[i] || 'Holding ' + i}`)).join('\n');
+  const csv = ['index,raw,decoded,name'].concat((state.holding || []).map((v, i) => `${i},${v},${decodeValue(i, v, true)},${HOLD_NAMES[i] || tt('reg.holding_n', {n: i})}`)).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = 'growatt-holding.csv'; a.click();
 });
 
@@ -1425,8 +1426,8 @@ if ($('btn-start')) $('btn-start').addEventListener('click', async () => { await
 if ($('btn-stop')) $('btn-stop').addEventListener('click', async () => { await post('/poll_stop'); pollAll(); });
 if ($('poll-interval')) $('poll-interval').addEventListener('change', async e => { await post('/poll_interval?interval=' + e.target.value); pollAll(); });
 async function rebootDevice(statusId){
-  if (!confirm('Reboot the ESP? The dashboard will drop for a few seconds.')) return;
-  if (statusId) setText(statusId, 'Rebooting…');
+  if (!confirm(tt('ctrl.reboot_confirm'))) return;
+  if (statusId) setText(statusId, tt('ctrl.rebooting'));
   await post('/reset');
 }
 if ($('btn-reset')) $('btn-reset').addEventListener('click', async () => { await rebootDevice(); });
@@ -1434,31 +1435,31 @@ if ($('btn-reboot')) $('btn-reboot').addEventListener('click', async () => { awa
 if ($('ota-form')) $('ota-form').addEventListener('submit', async e => {
   e.preventDefault();
   const f = $('ota-file').files[0];
-  if (!f) { setText('ota-status', 'Choose a .bin firmware file first.'); return; }
-  if (!confirm('Upload firmware and reboot the device?')) return;
-  setText('ota-status', 'Uploading… keep this page open.');
+  if (!f) { setText('ota-status', tt('ctrl.ota_choose')); return; }
+  if (!confirm(tt('ctrl.ota_confirm'))) return;
+  setText('ota-status', tt('ctrl.ota_uploading'));
   const buf = await f.arrayBuffer();
   try {
     const r = await postFetch('/ota', {body:buf});
-    setText('ota-status', r.ok ? 'Upload finished. The device is rebooting.' : 'Upload failed.');
+    setText('ota-status', r.ok ? tt('ctrl.ota_ok') : tt('ctrl.ota_fail'));
   } catch (err) {
-    setText('ota-status', 'Upload failed. Reconnect to the device and check Diagnostics.');
+    setText('ota-status', tt('ctrl.ota_fail_reconnect'));
   }
 });
-if ($('btn-raw')) $('btn-raw').addEventListener('click', async () => { setText('diag-action', 'Capturing raw bytes…'); await post('/raw'); await pollAll(); setText('diag-action', 'Raw capture finished.'); });
+if ($('btn-raw')) $('btn-raw').addEventListener('click', async () => { setText('diag-action', tt('diag.capturing')); await post('/raw'); await pollAll(); setText('diag-action', tt('diag.captured')); });
 if ($('btn-raw-all')) $('btn-raw-all').addEventListener('click', async () => {
-  if (!confirm('Run a longer raw scan? Polling pauses until it finishes.')) return;
-  setText('diag-action', 'Running raw scan…');
+  if (!confirm(tt('diag.raw_confirm'))) return;
+  setText('diag-action', tt('diag.raw_running'));
   await post('/raw_all');
   await pollAll();
-  setText('diag-action', 'Raw scan finished.');
+  setText('diag-action', tt('diag.raw_done'));
 });
 if ($('btn-raw-baud')) $('btn-raw-baud').addEventListener('click', async () => {
-  if (!confirm('Run the baud sweep? This takes a while and pauses inverter polling.')) return;
-  setText('diag-action', 'Running baud sweep…');
+  if (!confirm(tt('diag.baud_confirm'))) return;
+  setText('diag-action', tt('diag.baud_running'));
   await post('/raw_baud_all');
   await pollAll();
-  setText('diag-action', 'Baud sweep finished.');
+  setText('diag-action', tt('diag.baud_done'));
 });
 
 async function saveMqtt(){
@@ -1474,7 +1475,7 @@ async function saveMqtt(){
   if ($('mqtt-pass').value) params.password = $('mqtt-pass').value;
   await postFetch('/mqtt_config?' + new URLSearchParams(params));
   mqttLogHold = true;
-  setText('mqtt-log', 'MQTT settings saved.');
+  setText('mqtt-log', tt('set.mqtt_saved'));
   pollAll();
   setTimeout(() => { mqttLogHold = false; }, 4000);
 }
@@ -1492,9 +1493,9 @@ async function saveSyslog(){
   };
   const response = await postFetch('/syslog_config?' + new URLSearchParams(params));
   if (response && response.ok) {
-    setText('syslog-status', 'Syslog settings saved.');
+    setText('syslog-status', tt('set.syslog_saved'));
   } else if (response) {
-    setText('syslog-status', 'Syslog settings not saved. Check the PIN and port.');
+    setText('syslog-status', tt('set.syslog_fail'));
   }
   pollAll();
 }
@@ -1502,15 +1503,15 @@ if ($('syslog-form')) $('syslog-form').addEventListener('submit', e => { e.preve
 if ($('btn-syslog-save')) $('btn-syslog-save').addEventListener('click', saveSyslog);
 if ($('btn-mqtt-connect')) $('btn-mqtt-connect').addEventListener('click', async () => {
   mqttLogHold = false;
-  setText('mqtt-log', 'Connecting to the broker…');
+  setText('mqtt-log', tt('set.mqtt_broker_wait'));
   const ok = await post('/mqtt_connect');
-  if (!ok) setText('mqtt-log', 'Could not start the MQTT connection.');
+  if (!ok) setText('mqtt-log', tt('set.mqtt_start_fail'));
   pollAll();
 });
 if ($('btn-mqtt-disconnect')) $('btn-mqtt-disconnect').addEventListener('click', async () => {
   await post('/mqtt_disconnect');
   mqttLogHold = true;
-  setText('mqtt-log', 'MQTT disconnected.');
+  setText('mqtt-log', tt('set.mqtt_disconnected'));
   pollAll();
   setTimeout(() => { mqttLogHold = false; }, 4000);
 });
@@ -1521,28 +1522,28 @@ if ($('pin-form')) $('pin-form').addEventListener('submit', async e => {
   const confirmPin = ($('pin-confirm').value || '').trim();
   const current = ($('pin-current') && $('pin-current').value) || '';
   if (next.length < 4 || next.length > 31) {
-    setText('pin-save-status', 'PIN must be 4-31 characters.');
+    setText('pin-save-status', tt('set.pin_len'));
     return;
   }
   if (next !== confirmPin) {
-    setText('pin-save-status', 'The new PIN and confirmation do not match.');
+    setText('pin-save-status', tt('set.pin_mismatch'));
     return;
   }
   const status = await fetchJson('/pin_status');
   if (!status) {
-    setText('pin-save-status', 'Could not read the PIN status.');
+    setText('pin-save-status', tt('set.pin_status_fail'));
     return;
   }
   if (status.set && !current) {
-    setText('pin-save-status', 'Enter the current PIN to change it.');
+    setText('pin-save-status', tt('set.pin_need_current'));
     return;
   }
-  setText('pin-save-status', 'Saving…');
+  setText('pin-save-status', tt('set.saving'));
   const headers = {};
   if (status.set) headers['X-ESPGrowatt-Pin'] = current;
   const r = await fetch('/pin?pin=' + encodeURIComponent(next), {method:'POST', headers});
   if (!r.ok) {
-    setText('pin-save-status', status.set ? 'Could not change the PIN. Check the current PIN.' : 'Could not save the PIN.');
+    setText('pin-save-status', status.set ? tt('set.pin_change_fail') : tt('set.pin_save_fail'));
     return;
   }
   sessionStorage.setItem('espgrowatt-pin', next);
@@ -1550,30 +1551,30 @@ if ($('pin-form')) $('pin-form').addEventListener('submit', async e => {
   $('pin-confirm').value = '';
   if ($('pin-current')) $('pin-current').value = '';
   await renderPin();
-  setText('pin-save-status', status.set ? 'PIN changed.' : 'PIN saved.');
+  setText('pin-save-status', status.set ? tt('set.pin_changed') : tt('set.pin_saved'));
 });
 
 if ($('device-id-form')) $('device-id-form').addEventListener('submit', async e => {
   e.preventDefault();
   const id = ($('device-id-input').value || '').trim();
-  setText('device-id-status', 'Saving…');
+  setText('device-id-status', tt('set.saving'));
   const ok = await post('/device_id?id=' + encodeURIComponent(id));
   if (!ok) {
-    setText('device-id-status', 'Could not save the device identifier.');
+    setText('device-id-status', tt('set.id_fail'));
     return;
   }
   state.device_id = id;
   $('device-id-input').value = id;
   renderDeviceId();
-  setText('device-id-status', id ? 'Device identifier saved.' : 'Device identifier cleared.');
+  setText('device-id-status', id ? tt('set.id_saved') : tt('set.id_cleared'));
 });
 
 if ($('wifi-form')) $('wifi-form').addEventListener('submit', async e => {
   e.preventDefault();
   const sta = $('wifi-enabled').checked;
   const msg = sta
-    ? 'Save Wi-Fi and reboot? If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1'
-    : 'Save access-point settings and reboot? Reconnect to ESPGrowatt-Test and open http://192.168.4.1';
+    ? tt('set.wifi_confirm_sta')
+    : tt('set.wifi_confirm_ap');
   if (!confirm(msg)) return;
   const params = {
     ssid: $('wifi-ssid').value,
@@ -1583,12 +1584,12 @@ if ($('wifi-form')) $('wifi-form').addEventListener('submit', async e => {
   };
   if (wifiOpenNetwork) params.open = '1';
   else if ($('wifi-password').value) params.password = $('wifi-password').value;
-  setText('wifi-save-status', 'Saving and rebooting…');
+  setText('wifi-save-status', tt('set.wifi_saving'));
   await postFetch('/wifi_config?' + new URLSearchParams(params));
 });
 
 if ($('btn-wifi-scan')) $('btn-wifi-scan').addEventListener('click', async () => {
-  setHtml('wifi-scan-status', 'Scan: <b>running</b>');
+  setHtml('wifi-scan-status', tt('jk.scan') + ': <b>' + tt('set.scan_run') + '</b>');
   const btn = $('btn-wifi-scan');
   if (btn) btn.disabled = true;
   try {
@@ -1609,7 +1610,7 @@ if ($('jk-form')) $('jk-form').addEventListener('submit', async e => {
 });
 if ($('btn-jk-disconnect')) $('btn-jk-disconnect').addEventListener('click', async () => {
   await post('/jk_bms_disconnect');
-  setText('jk-action', 'JK-BMS disconnected and disabled. Connect again to turn monitoring back on.');
+  setText('jk-action', tt('jk.disconnected'));
   pollAll();
 });
 if ($('btn-jk-settings')) $('btn-jk-settings').addEventListener('click', async () => { await post('/jk_settings'); pollAll(); });
@@ -1621,6 +1622,36 @@ if ($('jk-config-form')) {
   $('jk-config-form').addEventListener('submit', saveJkConfig);
 }
 
+function refreshLanguageUi(){
+  if (typeof applyI18n === 'function') applyI18n();
+  const decoded = $('btn-decoded');
+  if (decoded) decoded.textContent = decoded.getAttribute('aria-pressed') === 'false' ? tt('reg.decoded_off') : tt('reg.decoded_on');
+  const proto = $('set-li-protocol');
+  if (proto) {
+    const none = proto.querySelector('option[value="0"]');
+    if (none) none.textContent = tt('ctrl.not_set');
+  }
+  wifiScanKey = '';
+  renderAll();
+  if ($('wifi-scan-results')) renderWifiScan();
+  if ($('jk-scan-devices')) renderScan();
+  if ($('pin-form')) renderPin();
+}
+
+document.addEventListener('espgrowatt-lang', refreshLanguageUi);
+window.STATUS_TEXT = STATUS_TEXT;
+window.OUTPUT_CFG = OUTPUT_CFG;
+window.CHARGE_CFG = CHARGE_CFG;
+window.BATT_TYPE = BATT_TYPE;
+window.AC_INPUT = AC_INPUT;
+window.JK_ERROR_NAMES = JK_ERROR_NAMES;
+window.GROWATT_WARN_LOW = GROWATT_WARN_LOW;
+window.GROWATT_WARN_HIGH = GROWATT_WARN_HIGH;
+window.GROWATT_FAULTS = GROWATT_FAULTS;
+window.NAMES = NAMES;
+window.HOLD_NAMES = HOLD_NAMES;
+if (typeof applyI18n === 'function') applyI18n();
+document.documentElement.classList.remove('i18n-pending');
 markNav();
 pollAll();
 setInterval(pollAll, 5000);

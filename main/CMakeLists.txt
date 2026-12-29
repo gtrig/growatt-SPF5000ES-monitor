@@ -20,6 +20,7 @@ idf_component_register(
     EMBED_TXTFILES
         "web/app.css"
         "web/app.js"
+        "web/i18n.js"
     REQUIRES
         esp_wifi
         esp_http_server
