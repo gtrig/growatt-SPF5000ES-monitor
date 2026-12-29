@@ -98,18 +98,25 @@ writes, commits, closes). `settings_load()` is the only reader of
 
 ## Boot / panic keys
 
-The same NVS namespace `settings` also stores boot diagnostics, separate
-from `persisted_settings_t`: `boot_count`, `rollback_count`,
-`last_running`, `last_mark_valid`, `health_ok`, `health_reason`,
-`last_mark_valid_ms`, and `last_panic_*` (count, generation, reason,
-description, task, core, pc, sp, exception, uptime, heap, largest,
-ota/wifi/mqtt/paused/poll flags). `boot_diag_init()` loads and updates
-the boot-count / last-running / panic keys on boot and persists a RAM
-panic record; `boot_diag_mark_valid()` persists health. `GET /version`
-and `GET /status.json` read the stored panic record via
-`boot_diag_get_last_panic()`, which reopens NVS (inverter). The
-1.3.2-rc5 RTC `.rtc_noinit` breadcrumb is RAM-only and is not written
-to NVS.
+The inverter stores boot diagnostics in `settings`, separate from
+`persisted_settings_t`: `boot_count`, `rollback_count`, `last_running`,
+`last_mark_valid`, `health_ok`, `health_reason` and `panic_v1`.
+The separate health timestamp key `last_mark_valid_ms` exceeds the
+15-character NVS key limit; do not rely on it surviving a reboot.
+
+`panic_v1` is one 152-byte blob containing the count, RTC generation,
+PC, SP, core, exception, reason and description. Legacy `last_panic_*`
+keys are ignored, not merged: some names (including `last_panic_count`)
+exceed the NVS limit, so a partial record is not reliable history.
+
+At boot `boot_diag_init()` validates and caches the blob. A pending
+RTC capture is committed against a fixed baseline count plus the RTC
+generation, so retrying an interrupted save does not count it twice.
+Multiple captures retain only the latest details. A missing blob starts
+at zero; a read or validation error does not authorize overwriting it.
+`GET /version` and `GET /status.json` read the boot cache, not NVS.
+The previous-boot breadcrumb is RTC-only and is not part of the panic
+record. See [boot diagnostics](web-ui.md#boot-diagnostics).
 
 ## Caveats
 

@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). `ENABLE_WRITE_TEST=1` — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.3.3", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.3 source). Final `1.3.3` was OTA'd to `.231`, then `.232`. Live `.231` `GET /version` (2026-12-29 15:29): `version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`, `partition` `ota_0`, `boot_count` 2554, `rollback_count` 3, `ota_state` 2, `health_ok` true, `health_reason` `first successful poll + MQTT connected`, `last_panic_count` 0. First final boot was 2551. During the 120 s hold `boot_count` rose 2551 → 2552; later rechecks found 2553, then 2554 between 15:26 and 15:27. From 15:27 through 15:29 `boot_count` stayed 2554. Extra reboots 2551 → 2554 are unexplained; `last_panic_count` stayed 0. The dashboard showed version `1.3.3` and `ETA BMS` / `Κενή —` while discharging. `.232` `GET /version`: `ui` `1.3.3`, `partition` `ota_0`, `boot_count` 32, `health_ok` true, `version` `v1.1.14-20-g3e58de0`. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
+| `/version` | GET | `version` (build), `ui` (`1.3.4` in source), `partition`, `offset`, `size` and [boot diagnostics](#boot-diagnostics). Returns 500 on truncation. The six HTML headers use `ESPGROWATT_VERSION` from `main/config.h`. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -34,7 +34,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/controls.json` | GET | Holding 0-112 JSON, plus output/charge config, charge currents, battery type, and Modbus address |
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start. Empty topic prefixes and Growatt/JK collisions are rejected with `400 Bad Request`; bare defaults (`growatt`/`jk-bms`) are warned (not rejected) and the response warns when both are bare defaults. The default MQTT password `test1234` is flagged in the log when set — change it on first setup. |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
-| `/mqtt_status` | GET | MQTT config, connected state, `use_tls`, JK MAC/enabled. Also returns `default_growatt_topic`, `default_jk_topic`, `both_default_topics`, `default_mqtt_password`, `suggested_growatt_topic`, `suggested_jk_topic` (device-unique suggestion: `growatt-<device_id>` or `growatt-<STA MAC hex>`), and `warnings` (advisory only — bare defaults / default password do not change published topics), plus diagnostic counters: `publish_attempts`, `publish_success`, `publish_failed`, `publish_dropped_disconnected`, `reconnect_attempts`, `disconnects`, `errors`, `last_connect_ms`, `last_disconnect_ms`, `last_publish_ms`, `next_retry_ms`, `started`, `pending`, and (1.3.0-rc9) OTA pause diagnostics: `ota_paused`, `last_ota_pause_ms`, `last_ota_resume_ms`, `publish_attempts_during_ota`. |
+| `/mqtt_status` | GET | MQTT config, connected state, `use_tls`, JK MAC/enabled. Also returns `default_growatt_topic`, `default_jk_topic`, `both_default_topics`, `default_mqtt_password`, `suggested_growatt_topic`, `suggested_jk_topic` (device-unique suggestion: `growatt-<device_id>` or `growatt-<STA MAC hex>`), and `warnings` (advisory only — bare defaults / default password do not change published topics), plus diagnostic counters: `publish_attempts`, `publish_success` ([queued, not acknowledged](mqtt.md#publishing-and-locking)), `publish_failed`, `publish_dropped_disconnected`, `reconnect_attempts`, `disconnects`, `errors`, `last_connect_ms`, `last_disconnect_ms`, `last_publish_ms`, `next_retry_ms`, `started`, `pending`, and (1.3.0-rc9) OTA pause diagnostics: `ota_paused`, `last_ota_pause_ms`, `last_ota_resume_ms`, `publish_attempts_during_ota`. |
 | `/syslog_config` | POST | `?host=&port=&tag=&enabled=&level=` — persist syslog config (defaults `10.0.0.2:5514`, tag `ESPGrowatt`, level INFO=1; `level=0` DEBUG, `1` INFO, `2` WARN, `3` ERROR). PIN-protected; no reboot; calls `syslog_client_update_config()`. The Settings Syslog card (`renderSyslog()` / `saveSyslog()` in `app.js`, form `syslog-form`, fields `syslog-host`/`syslog-port`/`syslog-tag`/`syslog-level`/`syslog-enabled`, button `btn-syslog-save`, status `syslog-status`) builds the same query and calls this endpoint via `postFetch()` (PIN prompt included), and refreshes `syslog-status` from `GET /syslog_status`. Port must be 1-65535. |
 | `/syslog_status` | GET | Syslog config and counters: `enabled`, `compile_enabled` (`SYSLOG_ENABLED`), `host`, `port`, `tag`, `level`, `hostname`, `sent`, `dropped`, `queued`, `resolve_failed`, `send_failed`, `queue_drops`, `dropped_not_started`, `dropped_disabled`, `dropped_queue_full`, `dropped_no_work_buffers`, `gated`, `poll_failures`, `wifi_disconnects`, `mqtt_disconnects`. The Settings Syslog card fetches this in `pollAll()` (gated by `$('syslog-host')`) and renders `host:port`, `tag`, `level`, `sent`/`dropped`/`queued` into `syslog-status`. Display also exposes `GET /syslog_status` (no PIN, LAN only) and `POST /syslog_config` (no PIN — LAN only, port 1–65535) with the same detailed counters (display hostname is always `GRWDisplay`). 1.3.2-rc5: inverter boot/panic diagnostics are replayed by the syslog worker on the first ungated send loop (`mqtt_client_wifi_ready()` true and not paused; AP mode counts as ready), so those boot lines are not queued during the Wi-Fi wait and are no longer sent only while syslog is not started. Other early `syslog_client_*` calls (watchdog init, CRC, Wi-Fi join) still occur before start and can increment `dropped_not_started`. After the `.231` OTA of `1.3.2-rc5`, `GET /syslog_status` reported enabled, host `10.0.0.2:5514`, level 0, hostname `Home`; `sent` was growing (297 at recheck), `dropped` 9, `queue_drops` 8, `dropped_not_started` 11, `send_failed` 1, `gated` 58, `wifi_disconnects` 0. Collector content was not readable, so the boot_diag syslog lines were not observed on the collector. |
 | `/wifi_status` | GET | STA/AP mode, SSID, and IP (`sta_ip`, `sta_ssid`, `ap_ssid`, `sta_enabled`). Strings are JSON-escaped. The Settings Wi-Fi page (`renderWifi` in `app.js`) shows `wifi-sta` as `Connected <ip>` and `wifi-current` as `Home Wi-Fi: <ssid> · <ip>` in STA mode, or `Access point: <ap_ssid> · 192.168.4.1` in AP mode. |
@@ -53,13 +53,63 @@ require header `X-ESPGrowatt-Pin` and return 401 `PIN required` when
 it is missing or wrong. The Settings page sets or changes the PIN.
 Later mutations prompt for the PIN if this browser tab does not already
 have it, store it in `sessionStorage`, and send it on mutations.
-`max_uri_handlers` is 59. 1.3.2-rc8: `web_ui_init()` sets
-`max_open_sockets=10` and `lru_purge_enable=true`. 120 s OTA
-recv/send timeouts are unchanged. The httpd stack remains 32768
-bytes in internal DRAM. `sdkconfig.defaults` sets
-`CONFIG_LWIP_MAX_SOCKETS=20`. Live `.231` currently runs
-`1.3.3`; live `.232` currently runs `1.3.3`. Both include
-this socket budget.
+
+## HTTP timeouts and browser polling
+
+`web_ui_init()` sets `max_uri_handlers=59`, `max_open_sockets=10`
+and `lru_purge_enable=true`. The httpd stack is 24 KiB (24576 bytes) in internal
+DRAM. `sdkconfig.defaults` sets `CONFIG_LWIP_MAX_SOCKETS=20`.
+Socket send and receive waits are **5 s per operation**, not a limit
+on handler runtime. Only the [OTA upload body](ota.md#upload-inverter)
+retries receive timeouts for up to 120 s of inactivity.
+
+The browser schedules `pollAll()` every 5 s, skipping hidden pages,
+overlapping polls and busy settings. Each cycle shares **one 8 s deadline**
+across sequential JSON GETs, including reading response bodies. A stalled
+fetch is aborted and requests with no time left are skipped. Standalone
+`fetchJson()` calls get their own 8 s budget. `/version` is retried on
+later cycles until it loads.
+
+The Diagnostics page suppresses new polls and duplicate raw scans while
+`/raw`, `/raw_all` or `/raw_baud_all` runs. A baud sweep can occupy
+httpd for about 40 s. Polling resumes when the POST settles or the
+60 s guard expires. The guard does not cancel the POST; the 8 s JSON
+timeout is not a global timeout on writes, scans or OTA uploads.
+
+## Boot diagnostics
+
+Both `GET /version` and `GET /status.json` include:
+
+- `boot_count`, `rollback_count`, `ota_state`, `mark_valid_done`,
+  `health_ok` and `health_reason`.
+- `reset_reason` and `reset_reason_code`: the cause of this boot from
+  `esp_reset_reason()`, independent of any stored panic.
+- `last_panic_count`, `last_panic_reason` and `last_panic_pc` from the
+  [boot cache](persistence.md#boot--panic-keys). `panic_storage_err` is
+  zero on success, otherwise the boot-time storage error.
+  `panic_saved_this_boot` means a new record was committed this boot.
+  A watchdog can reset the device without leaving a capture. The last
+  saved panic may be older than the most recent reset.
+- Compatibility fields `last_panic_task` (`"(none)"`),
+  `last_panic_uptime_ms`, `last_panic_free_heap` and
+  `last_panic_largest_free` (zero) are not measured in panic context.
+
+Only `GET /version` adds:
+
+- `last_panic_generation`, `last_panic_description`, `last_panic_core`,
+  `last_panic_exception` and `last_panic_sp`.
+- `prev_breadcrumb`: the previous boot's last valid RTC sample (`seq`,
+  `uptime_ms`, `free_heap`, `largest_free`, `action`), or `null` if
+  unavailable. `action` is the polling task's last
+  [recorded stage](configuration.md#panic-logging). This is not
+  necessarily a snapshot of a panic.
+- `heap_internal_8bit`: internal byte-addressable heap in bytes, excluding
+  PSRAM. `free` is current free space, `minimum_free` the allocator's
+  low-water value and `largest_free` the largest contiguous free block.
+- `stack_hwm_bytes`: minimum unused stack in **bytes**, not words.
+  `httpd` is measured during the request. `polling`, `jk_bms` and
+  `syslog` sample themselves at most once every 5 s; `-1` means no
+  sample yet, including tasks that never started.
 
 `/status.json` also returns `poll_successes`, `poll_failures`, and
 `last_poll_duration_ms` alongside existing `poll_count` / `failure_count`.
@@ -86,16 +136,29 @@ selection is stored in cookie
 `espgrowatt_lang=en|el` with `path=/`, `max-age=31536000`, and
 `SameSite=Lax`, so a later visit to any page restores the same language.
 Without that cookie the UI stays English. This is independent of inverter
-LCD language holding register 15 on Controls. Source `1.3.3` keeps
+LCD language holding register 15 on Controls. The source keeps
 the unlabeled select and the English word inverter in Greek strings.
-Live `.231` currently runs `1.3.3` (`boot_count` 2554,
-`ota_state` 2). The dashboard was checked in the browser:
+Dashboard browser check on `.231` (2026-12-29):
 version `1.3.3`, flow card then banner, unlabeled language
-select, Greek keeps the word Inverter. HTML is 1.3.3
+select, Greek keeps the word Inverter. HTML was 1.3.3
 (`#flow-card` before `#banner`, `i18n.js` present,
 `#ui-language` present, no `lang-label`, `dash-bms-eta-dir`
-present). Live `/i18n.js` Greek strings use
+present). The `/i18n.js` Greek strings used
 `inverter`/`Inverter` and contain no `αντιστροφ`.
+
+## Balancer on the dashboard and `/jk-bms`
+
+Both pages use the existing five-second `GET /jk_bms` poll. The Balancer
+row shows **Active** or **Idle** and signed current (e.g. `+0.527 A`).
+The Balancer checkbox in Configuration enables the feature; it does
+not indicate activity. When active, the row and cell markers identify
+**estimated** high- and low-voltage cells only if both are unambiguous.
+JK02_32S does not report which cells are actually being balanced.
+
+Missing data, a failed poll, a disabled or disconnected BMS, or 15 s
+without cell info clears the reading to `—` and removes the markers,
+even if settings are still arriving. See the [JSON fields and
+estimation rules](jk-bms-ble.md#live-balancing-get-jk_bms).
 
 ## Dashboard BMS ETA
 
@@ -114,9 +177,7 @@ The card does not require `estimate_valid`; provisional hours from
 but the matching hour field is still `-1` (fewer than 2 samples,
 or slope not yet in that direction), the matching Full or Empty
 label stays and the time is `—`. Hours `> 1000` or non-finite also
-show `—`. Current source is `1.3.3`. Live `.231` currently
-runs `1.3.3` and shows only the matching Full or Empty label.
-Live `.232` currently runs `1.3.3`. Live `.231`
+show `—`. Historical `.231`
 `GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
 `time_to_full_h` -1, `time_to_empty_h` -1, `estimate_valid`
 false, `trend_sample_count` 8. Last recorded
@@ -145,11 +206,8 @@ shown as `trend_slope_pct_per_h` in `% /h` and the sample count as
 `trend_sample_count` whenever the BMS is online and fresh data exists,
 even if `estimate_valid` is false. When the data is stale or the BMS
 is offline, `jk-eta` shows `—` and `jk-eta-slope` / `jk-eta-samples`
-are cleared to `—`. Introduced in `1.3.2-rc1`; current source is
-`1.3.3`.
-Live `.231` currently runs `1.3.3`. Live `.232` currently
-runs `1.3.3`. The card still does not require
-`estimate_valid`. Absurd hours show `—`.
+are cleared to `—`. Introduced in `1.3.2-rc1`.
+Absurd hours show `—`.
 
 ## Dashboard mockup
 

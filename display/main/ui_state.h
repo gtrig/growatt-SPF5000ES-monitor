@@ -107,7 +107,8 @@ typedef struct {
     lv_obj_t *inv_heat;
     lv_obj_t *inv_mqtt;
     lv_obj_t *inv_err;
-    lv_obj_t *prio_btn[4];
+    lv_obj_t *out_prio_dd; /* Output source priority dropdown (holding reg 1) */
+    lv_obj_t *chg_prio_dd; /* Charger source priority dropdown (holding reg 2) */
     lv_obj_t *bms_btn[3];
     lv_obj_t *bat_soc;
     lv_obj_t *bat_pack;

@@ -11,17 +11,17 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | File | Role |
 |---|---|
 | `main/main.c` | `app_main`, UART init, Wi-Fi AP, polling task, NimBLE host + JK-BMS tasks, MQTT auto-start; watchdog ISR flag |
-| `main/boot_diag.c/.h` | Boot diagnostics (partition/ota_state, `boot_count`, `rollback_count`, deferred health marking, last-panic record, RTC breadcrumb, syslog boot-report replay) |
+| `main/boot_diag.c/.h` | Boot diagnostics (reset reason, partition/ota_state, `boot_count`, `rollback_count`, deferred health marking, cached `panic_v1`, RTC breadcrumb, stack samples, syslog boot-report replay) |
 | `main/panic_capture.c` | `__wrap_esp_panic_handler()` — stores last panic in `.rtc_noinit` RAM only (no syslog/locks/heap/NVS); NVS persist is deferred to `boot_diag_init()` |
-| `main/syslog_client.c/.h` | RFC 5424 UDP syslog; 32 × 256 B PSRAM queue; worker starts after `settings_load` and `init_wifi` |
+| `main/syslog_client.c/.h` | RFC 5424 UDP syslog; 32 structured PSRAM entries; worker starts after `settings_load` and `init_wifi` and formats into a 256-byte wire buffer outside the spinlock |
 | `main/state.c/.h` | Shared `app_state_t`, `g_state`, polling control (`s_polling_enabled`, `s_poll_requested`), mutex, log ring |
 | `main/settings.c/.h` | NVS persistence (see [persistence.md](persistence.md)) |
 | `main/error_log.c/.h` | Named Growatt and JK-BMS error text, SNTP clock, and the last 5 errors kept in NVS |
 | `main/growatt_modbus.c/.h` | Modbus RTU TX/RX, CRC-16, raw capture, write helpers |
 | `main/growatt_decode.c/.h` | `growatt_state_t`, status text, output/charge config, battery type text |
 | `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`). 1.3.2-rc6: `jk_bms_trend_update()` fills provisional `time_to_full_h` / `time_to_empty_h` from ≥2 samples when a slope exists and data is fresh; `trend_valid` remains the strict confidence flag (≥10 samples, ≥300 s, \|slope\| ≥ 0.1 %/h). 1.3.2-rc9: MQTT publishes those hour fields whenever JK is fresh. 1.3.2-rc10: provisional hours require \|slope\| ≥ 0.1 %/h; non-finite or > 1000 h results stay -1 |
-| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (publish status/metrics, JK-BMS, holding; subscribe commands). 1.3.2-rc9: ETA topics publish provisional or strict hours whenever JK is fresh; `-1` / `-1` when there is no estimate. 1.3.2-rc10: MQTT publish rejects non-finite / > 1000 h values |
-| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA). Serves `/app.css`, `/app.js`, and `/i18n.js`. Dashboard HTML puts the Inverter power flow graph first after the header; the connection banner sits under that card; the three summary cards sit at the bottom of the flow card. 1.3.2-rc8: `max_open_sockets=10`, `lru_purge_enable=true`; 120 s OTA timeouts unchanged; httpd stack 32768 internal |
+| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (enqueue status/metrics, JK-BMS, holding at QoS 1 within a per-cycle budget; subscribe commands). 1.3.2-rc9: ETA topics publish provisional or strict hours whenever JK is fresh; `-1` / `-1` when there is no estimate. 1.3.2-rc10: MQTT publish rejects non-finite / > 1000 h values |
+| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA). Serves `/app.css`, `/app.js`, and `/i18n.js`. Dashboard HTML puts the Inverter power flow graph first after the header; the connection banner sits under that card; the three summary cards sit at the bottom of the flow card. `max_open_sockets=10`, `lru_purge_enable=true`; 5 s socket waits, 120 s OTA body inactivity limit; httpd stack 24 KiB internal |
 | `main/web/i18n.js` | Web UI English/Greek strings. Header language select has no visible Language label and persists `espgrowatt_lang` in a cookie. Greek strings keep the English word inverter |
 | `main/tcp_debug.c/.h` | TCP debug server on port 1234. 1.3.2-rc8: client `SO_RCVTIMEO` 60 s; idle/stuck client is closed. Command set unchanged |
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
@@ -29,7 +29,8 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 
 ## Boot sequence (inverter, `main/main.c` `app_main()`)
 
-1. `esp_netif_init()`, `esp_event_loop_create_default()`,
+1. Set the [PSRAM allocation policy](configuration.md#sdkconfigdefaults),
+   then `esp_netif_init()`, `esp_event_loop_create_default()`,
    `nvs_flash_init()` (on failure, erase and retry; settings fall back
    to defaults if it still fails)
 2. `app_state_init()` — defaults, then checked
@@ -37,7 +38,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    (NVS over defaults), then `mqtt_client_init()`, then checked
    `xSemaphoreCreateMutex()` for `s_write_*`
 3. `boot_diag_init()` (running/next partition, `ota_state`,
-   `boot_count`, `rollback_count`, persisted `last_panic`,
+   `boot_count`, `rollback_count`, cached `panic_v1` history,
    previous-boot RTC breadcrumb; serial log only), then
    `error_log_init()`, `watchdog_init()` (15 s task watchdog,
    `watchdog_heartbeat_task` priority 13; heartbeat logs reset
@@ -65,8 +66,8 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 7. `web_ui_init()`, `tcp_debug_start()`
 8. `polling_task` (16384-byte stack, priority 10; reads input 0-97
    and holding 0-112 in Modbus chunks; calls `mqtt_client_service()` /
-   `inverter_write_service()`; updates the RTC breadcrumb with
-   `polling` / `poll_off` / `modbus`)
+   `inverter_write_service()`; records each stage in the
+   [RTC breadcrumb](configuration.md#panic-logging))
 9. NimBLE host task (`nimble_port_init()` /
    `nimble_port_freertos_init(jk_bms_host_task)`) + `jk_bms_ble_task`
    (8192-byte stack, priority 8)
@@ -121,29 +122,15 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      HTTP 200. A long soak of the socket fix was not run. The
      extra reboot 2527 → 2528 was later identified from syslog as
      `reset=interrupt watchdog(5)`. Current source
-     is `1.3.3`. After rc10 verification on `.231` (`ui`
+     is `1.3.4`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
      was deployed. Source `1.3.3` was OTA'd to `.231`, then
      `.232`, then display `.230`.
-     Live `.231` `GET /version` (2026-12-29 15:29):
-     `version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
-     `partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
-     `ota_state` 2, `health_ok` true, `health_reason`
-     `first successful poll + MQTT connected`,
-     `last_panic_count` 0. First final boot was 2551. During
-     the 120 s hold `boot_count` rose 2551 → 2552; later
-     rechecks found 2553, then 2554 between 15:26 and 15:27.
-     From 15:27 through 15:29 `boot_count` stayed 2554,
-     `health_ok` true, `ota_state` 2. The extra reboots
-     2551 → 2554 are unexplained; `last_panic_count` stayed 0.
-     `.232` `GET /version`: `ui` `1.3.3`,
-     `ota_0`, `boot_count` 32, `health_ok` true, `version`
-     `v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
      After the earlier rc9 OTA, boots 2530–2534 were
      interrupt-watchdog resets. Historical IWDT reboots remain a
      known open issue; the interrupt-off path is not proven.
-     HTTP `last_panic_count` stays 0 because IWDT does not persist
-     the NVS panic record. The 1.3.2 tree is committed as
+     [Reset cause](web-ui.md#boot-diagnostics) is independent of
+     persisted panic history. The 1.3.2 tree is committed as
      `c1f3e3d`.
      The rc8 panic loop was a lock-held `ESP_LOG` in
      `mqtt_client_service()`, fixed by unlocking
@@ -180,16 +167,12 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
 6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
    health marking). Source boot log is
-   `LCD monitor v1.3.3 ready`. Source
-   `DISPLAY_VERSION` is `1.3.3`. Live display `.230` currently
-   reports `ui` `1.3.3`, `ota_1`, `boot_count` 708,
-   `health_ok` true, `version` `v1.1.14-20-g3e58de0-dirty`.
-   LCD layout was not visually confirmed.
-   LCD layout was not visually confirmed.
+   `LCD monitor v1.3.4 ready`. Source
+   `DISPLAY_VERSION` is `1.3.4`.
    View 1 shows load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
    `estimate_valid` gate; views 2/3 keep `soc_sub`. Inverter
-   source `1.3.3` publishes those topics whenever JK is
+   source publishes those topics whenever JK is
    fresh, including provisional hours, and rejects absurd hours.
    Display `battery_estimate_minutes()` rejects non-finite /
    `> 1000` h MQTT values.

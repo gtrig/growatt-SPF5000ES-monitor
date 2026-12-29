@@ -22,9 +22,13 @@ Handler (`ota_handler` in `web_ui.c`):
    (which runs `esp_ota_begin()` from the internal-DRAM `ota_finalize`
    task, blocking with a 30 s timeout; on timeout the pending state is
    cleared and the handle is aborted).
-3. Read chunks with `httpd_req_recv`, retry receive timeouts, and
-   require the full `Content-Length`; `esp_ota_write()` runs on the
-   httpd task.
+3. Read the full `Content-Length` with `httpd_req_recv()`. The inverter
+   retries socket timeouts while waiting for the first or next body
+   chunk. After 120 s of inactivity it aborts the OTA, resumes polling,
+   MQTT, JK-BMS and syslog, attempts HTTP 408 and closes the connection
+   without draining the stalled body. The idle timer restarts after
+   each successful `esp_ota_write()` on the httpd task, so flash time
+   does not count and this is not a total upload deadline.
 4. `ota_finalize_begin()` (which runs `esp_ota_end()` /
    `esp_ota_set_boot_partition()` from the internal-DRAM finalizer
    task, blocking with a 30 s timeout; on timeout the pending state is
@@ -33,9 +37,9 @@ Handler (`ota_handler` in `web_ui.c`):
 On begin/write/end/incomplete failure: abort, `polling_resume()`,
 `syslog_client_pause(false)`, return error text. `ota_finalize_start()`
 is created early in `app_main()` before `web_ui_init()`; `web_ui_init()`
-sets `stack_size = 32768` (internal DRAM) and does not set
-`MALLOC_CAP_SPIRAM`. 1.3.2-rc8: `max_open_sockets=10`,
-`lru_purge_enable=true`, 120 s OTA recv/send timeouts unchanged.
+sets a 24 KiB stack (internal DRAM) and does not set
+`MALLOC_CAP_SPIRAM`. `max_open_sockets=10`, `lru_purge_enable=true`;
+socket send and receive waits are 5 s each, including during OTA.
 After startup, deferred health marking (see
 below) calls `esp_ota_mark_app_valid_cancel_rollback()` only after the
 health check succeeds; `app_main()` does not mark the image valid
@@ -89,7 +93,7 @@ failure.
 The display httpd task stack is 32768 bytes and allocated in PSRAM
 (`MALLOC_CAP_SPIRAM`), since free internal heap at boot is only ~15 KiB.
 The inverter httpd task (`main/web_ui.c` `web_ui_init()`) is different:
-it sets only `stack_size = 32768` (internal DRAM) and does not set
+it uses a 24 KiB internal-DRAM stack and does not set
 `MALLOC_CAP_SPIRAM`. `httpd_start()` and URI-registration `esp_err_t`s
 are logged, and MQTT `ERROR`/`DISCONNECTED`/init/start failures are
 likewise logged in `mqtt_mon.c`. Selected OTA events (upload,
@@ -717,39 +721,20 @@ never logs inside a critical section. The `1.3.0-rc6` panic was a
 
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": "1.3.3", "partition": ...,
-"offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ...,
-"health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ...,
-"last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` for the
-running partition (both projects are versioned `1.3.3` in source).
-Final `1.3.3` was OTA'd to `.231`, then `.232`, then
-display `.230`.
-Live `.231` `GET /version` (2026-12-29 15:29):
-`version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
-`partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
-`ota_state` 2, `health_ok` true, `health_reason`
-`first successful poll + MQTT connected`,
-`last_panic_count` 0. First final boot was 2551. During the
-120 s hold `boot_count` rose 2551 → 2552; later rechecks
-found 2553, then 2554 between 15:26 and 15:27. From 15:27
-through 15:29 `boot_count` stayed 2554. Extra reboots
-2551 → 2554 are unexplained; `last_panic_count` stayed 0.
-`.232` `GET /version`: `ui` `1.3.3`, `partition` `ota_0`,
-`boot_count` 32, `health_ok` true, `version`
-`v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
-Pre-OTA `.232` was `1.3.2` boot 31. `.232` was updated only
-after `.231` was running `1.3.3`. rc9 had been OTA'd to `.231`
-only; boot 2529 was the expected software reset. Extra boots
-2530–2534 were `reset=interrupt watchdog(5)`. Rollback did not
-occur. Historical IWDT reboots remain a known open issue; the
-stuck path is not proven. That endpoint also adds `boot_count`,
-`rollback_count`, `ota_state`, `mark_valid_done`, `health_ok`,
-`health_reason`, and `last_panic_*` fields. IWDT does not
-increment `last_panic_count`. Display source is `1.3.3`. Live
-`.230` currently reports `ui` `1.3.3`, `partition` `ota_1`,
-`boot_count` 708, `health_ok` true, `version`
-`v1.1.14-20-g3e58de0-dirty`. LCD layout was not visually
-confirmed.
+`GET /version` identifies the running build (`version`), firmware
+label (`ui`), `partition`, `offset` and `size`. Compare the running
+partition and `ui` before and after OTA, then check `health_ok`,
+`health_reason`, `boot_count` and `rollback_count`. Both projects are
+`1.3.4` in source; see the [device snapshot](README.md#current-status)
+for installed versions.
+
+On the inverter, also check `GET /jk_bms` and `GET /status.json`.
+For unexpected reboots compare `reset_reason` with `panic_saved_this_boot`
+and `panic_storage_err`. An interrupt watchdog can reset the device
+without a new panic capture. `/version` includes the previous RTC
+breadcrumb, heap and stack headroom; see [boot diagnostics](web-ui.md#boot-diagnostics).
+Test RC images on `.231` only. `.232` receives only final images after
+successful verification on `.231`.
 
 ## Known issues
 

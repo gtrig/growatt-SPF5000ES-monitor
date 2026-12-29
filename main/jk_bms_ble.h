@@ -24,6 +24,7 @@ typedef struct {
     char hw_version[16];
     char sw_version[16];
     uint8_t cell_count;
+    bool cell_count_clamped;
     float cell_voltages[JK_BMS_MAX_CELLS];
     float avg_cell_voltage;
     float delta_cell_voltage;
@@ -109,6 +110,7 @@ typedef struct {
     uint32_t total_runtime_s;
     int last_frame_type; // 1 settings, 2 cell, 3 device
     uint64_t last_update_ms;
+    uint64_t last_cell_ms; // 0 until a verified 0x02 arrives on this connection
     /* Trend-only estimate computed on the inverter from a RAM ring
      * buffer of 0x02 samples (see jk_bms_trend_update() in
      * jk_bms_ble.c). time_to_full_h / time_to_empty_h may be a
@@ -154,7 +156,7 @@ esp_err_t jk_bms_ble_request_settings(void);
 esp_err_t jk_bms_ble_request_device_info(void);
 esp_err_t jk_bms_ble_write_u32(uint8_t address, uint32_t value);
 esp_err_t jk_bms_ble_write_register(uint8_t address, uint32_t value, uint8_t length);
-void jk_bms_ble_parse_frame(const uint8_t *data, size_t len);
+void jk_bms_ble_parse_frame(const uint8_t *data, size_t len, uint64_t received_ms);
 uint8_t jk_bms_crc8(const uint8_t *data, size_t len);
 void jk_bms_ble_task(void *arg);
 /* 1.3.0-rc3: defer BLE scan / handshake while OTA is in progress.

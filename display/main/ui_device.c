@@ -55,6 +55,95 @@ lv_obj_t *panel(lv_obj_t *parent, const char *title)
 void ask_cmd(lv_event_t *e);
 void ask_bms(lv_event_t *e);
 
+/* Source-priority dropdown: option index == holding register value == cmds[] index. */
+typedef struct {
+    const char *title;
+    const char *options;
+    const cmd_id_t *cmds;
+    int count;
+} prio_dd_def_t;
+
+static const cmd_id_t out_prio_cmds[] = {CMD_PRIO_SBU, CMD_PRIO_SOLAR, CMD_PRIO_UTILITY, CMD_PRIO_SUB};
+static const cmd_id_t chg_prio_cmds[] = {CMD_CHARGER_SOLAR, CMD_CHARGER_SOLAR_UTILITY, CMD_CHARGER_ONLY_SOLAR};
+static const prio_dd_def_t out_prio_def = {
+    "Output source priority", "SBU\nSolar first\nUtility first\nSUB", out_prio_cmds, 4
+};
+static const prio_dd_def_t chg_prio_def = {
+    "Charger source priority", "Solar first\nSolar and utility\nOnly solar", chg_prio_cmds, 3
+};
+
+/* Event handler: a dropdown option was picked; ask for PIN/confirmation.
+ * ask_cmd_id() rebuilds the screen, so the dropdown is deleted on return. */
+static void prio_dd_changed(lv_event_t *e)
+{
+    const prio_dd_def_t *def = lv_event_get_user_data(e);
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target_obj(e));
+    if (sel < (uint32_t)def->count) ask_cmd_id(def->cmds[sel]);
+}
+
+/* Creates a captioned source-priority dropdown filling half of the row. */
+static lv_obj_t *prio_dropdown(lv_obj_t *parent, const prio_dd_def_t *def)
+{
+    lv_obj_t *col = lv_obj_create(parent);
+    style_screen(col);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_height(col, LV_PCT(100));
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(col, 4, 0);
+    label(col, def->title, &lv_font_montserrat_14, COL_MUTED);
+
+    lv_obj_t *dd = lv_dropdown_create(col);
+    lv_dropdown_set_options_static(dd, def->options);
+    lv_obj_set_size(dd, LV_PCT(100), 44);
+    lv_obj_set_style_bg_color(dd, lv_color_hex(COL_CARD2), 0);
+    lv_obj_set_style_text_color(dd, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_style_text_font(dd, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_border_width(dd, 1, 0);
+    lv_obj_set_style_border_color(dd, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_radius(dd, 10, 0);
+    lv_obj_set_style_shadow_width(dd, 0, 0);
+
+    /* The list is parented to the screen, so it inherits nothing from dd. */
+    lv_obj_t *list = lv_dropdown_get_list(dd);
+    lv_obj_set_style_bg_color(list, lv_color_hex(COL_CARD2), 0);
+    lv_obj_set_style_text_color(list, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_style_text_font(list, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_line_space(list, 24, 0); /* ~40 px touch rows */
+    lv_obj_set_style_border_width(list, 1, 0);
+    lv_obj_set_style_border_color(list, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_bg_color(list, lv_color_hex(COL_ACCENT), LV_PART_SELECTED | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(list, lv_color_hex(COL_DARK_TEXT), LV_PART_SELECTED | LV_STATE_CHECKED);
+
+    lv_obj_add_event_cb(dd, prio_dd_changed, LV_EVENT_VALUE_CHANGED, (void *)def);
+    return dd;
+}
+
+/* Syncs a dropdown to the model value. Leaves it alone while its list is open;
+ * while the dialog for one of its own commands is showing, holds the requested
+ * option instead. An out-of-range value shows "-" with no option highlighted. */
+static void sync_prio_dropdown(lv_obj_t *dd, const prio_dd_def_t *def, int value)
+{
+    if (!dd || lv_dropdown_is_open(dd)) return;
+    if (g_ui.dialog && !g_ui.dialog_is_restart) {
+        for (int i = 0; i < def->count; i++) {
+            if (def->cmds[i] == g_ui.pending_cmd) value = i;
+        }
+    }
+    bool known = value >= 0 && value < def->count;
+    if ((lv_dropdown_get_text(dd) == NULL) != known) {
+        lv_dropdown_set_text_static(dd, known ? NULL : "-");
+        lv_dropdown_set_selected_highlight(dd, known);
+    }
+    if (known) lv_dropdown_set_selected(dd, (uint32_t)value);
+}
+
+/* Syncs both source-priority dropdowns from a device snapshot. */
+static void sync_prio_dropdowns(const device_live_t *snap)
+{
+    sync_prio_dropdown(device_state.out_prio_dd, &out_prio_def, snap->output_config);
+    sync_prio_dropdown(device_state.chg_prio_dd, &chg_prio_def, snap->charge_config);
+}
+
 /* Builds the Inverter tab (output, energy, heat, priority) or an offline placeholder. */
 void build_inverter(void)
 {
@@ -93,18 +182,12 @@ void build_inverter(void)
     lv_obj_t *prio = lv_obj_create(device_state.body);
     style_screen(prio);
     lv_obj_set_width(prio, LV_PCT(100));
-    lv_obj_set_height(prio, 48);
+    lv_obj_set_height(prio, 68);
     lv_obj_set_flex_flow(prio, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(prio, 8, 0);
-    const char *prio_names[] = {"SBU", "Solar first", "Utility first", "SUB"};
-    const cmd_id_t prio_cmds[] = {CMD_PRIO_SBU, CMD_PRIO_SOLAR, CMD_PRIO_UTILITY, CMD_PRIO_SUB};
-    for (int i = 0; i < 4; i++) {
-        device_state.prio_btn[i] = button(prio, prio_names[i], COL_CARD2, COL_TEXT);
-        lv_obj_set_flex_grow(device_state.prio_btn[i], 1);
-        lv_obj_set_height(device_state.prio_btn[i], LV_PCT(100));
-        lv_obj_set_style_text_font(lv_obj_get_child(device_state.prio_btn[i], 0), &lv_font_montserrat_14, 0);
-        lv_obj_add_event_cb(device_state.prio_btn[i], ask_cmd, LV_EVENT_CLICKED, (void *)(intptr_t)prio_cmds[i]);
-    }
+    /* Selection is set by refresh_device(), which show_screen() runs right after the build. */
+    device_state.out_prio_dd = prio_dropdown(prio, &out_prio_def);
+    device_state.chg_prio_dd = prio_dropdown(prio, &chg_prio_def);
     lv_obj_t *err = panel(device_state.body, "Growatt errors");
     lv_obj_set_width(err, LV_PCT(100));
     lv_obj_set_flex_grow(err, 1);
@@ -494,13 +577,8 @@ void refresh_device(void)
         set_fmt_if(device_state.inv_out, "%.1f V | %.2f Hz", snap.out_v, snap.out_hz);
         set_fmt_if(device_state.inv_load, "%d W | %.1f%%", (int)lroundf(snap.load_w), snap.load_pct);
         set_text_if(device_state.inv_prio, model_output_cfg(snap.output_config));
-        for (int i = 0; i < 4; i++) {
-            if (!device_state.prio_btn[i]) continue;
-            bool on = snap.output_config == i;
-            lv_obj_set_style_bg_color(device_state.prio_btn[i], lv_color_hex(on ? COL_ACCENT : COL_CARD2), 0);
-            lv_obj_set_style_text_color(lv_obj_get_child(device_state.prio_btn[i], 0), lv_color_hex(on ? COL_DARK_TEXT : COL_TEXT), 0);
-        }
         set_text_if(device_state.inv_chg, model_charge_cfg(snap.charge_config));
+        sync_prio_dropdowns(&snap);
         set_fmt_if(device_state.inv_energy, "%.1f / %.0f kWh", snap.today_kwh, snap.total_kwh);
         set_fmt_if(device_state.inv_temp, "%.1f °C", snap.inv_temp);
         set_fmt_if(device_state.inv_heat, "%.1f / %.1f °C", snap.dcdc, snap.buck);

@@ -2,6 +2,72 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.4 (final — deployed to `.231`, `.232`, and display `.230`) — 2026-12-29
+
+- Web UI hang and watchdog stability (inverter):
+  - Syslog: the shared work-buffer lock is gone. Producers format into a
+    local 96-byte buffer and hold a spinlock only for fixed-size copies.
+    The worker formats the 256-byte record outside the lock.
+  - Panic history: one versioned NVS blob, `panic_v1`, replaces the
+    separate `last_panic_*` keys, some of which exceeded the NVS key
+    length limit. `/version` and `/status.json` report the reset reason
+    separately from saved panics. `/version` adds the previous boot's
+    breadcrumb, internal heap and stack headroom.
+  - HTTP: socket waits are 5 s, except OTA uploads, which allow 120 s of
+    inactivity. Browser polling shares one 8 s deadline per cycle and
+    does not overlap or run on hidden pages.
+  - Memory: plain allocations above 512 bytes prefer PSRAM, as do the
+    status and Wi-Fi scan buffers. The httpd stack is 24 KiB of internal
+    RAM.
+  - MQTT: the event handler no longer takes `mqtt_lock`, which removes a
+    lock-order deadlock risk. Telemetry is queued with
+    `esp_mqtt_client_enqueue()` within a 6 s budget per poll cycle. The
+    5 s → 10 s → 30 s reconnect backoff resets only after a connected,
+    subscribed session.
+- JK-BMS balancer: `GET /jk_bms` adds `cell_age_ms`,
+  `balancing_action`, `balancing_active`, `balance_current_a`,
+  `estimated_high_cell` and `estimated_low_cell`. The dashboard and
+  JK-BMS page show live activity and signed current. High/low cells are
+  estimates from voltage, not IDs reported by the BMS.
+- Display Inverter tab: Output source priority and Charger source
+  priority dropdowns replace the four priority buttons. Selections still
+  need a saved PIN and confirmation.
+- New inverter MQTT command `<growatt>/command/charger` writes holding 2:
+  `solar` / `0`, `solarutility` / `1`, `onlysolar` / `2`. It needs the
+  PIN and `ENABLE_WRITE_TEST=1`. Older inverter firmware does not
+  subscribe to it.
+- Display fix: `charge_config` now resets to `-1`, so the charge source
+  shows `Unknown` before settings arrive instead of Solar first.
+- Version bumped to `1.3.4` in both projects.
+- Hardware baseline, RCs on `.231` only: `1.3.4-rc2` had three task
+  watchdog resets, at about 251 s, 419 s and 821 s uptime. `1.3.4-rc3`
+  then passed a 15-minute test: 421 HTTP requests OK, 0 timeouts,
+  0 resets or new panics, 0 MQTT publish failures. Its minimum internal
+  heap was 29,948 bytes. On rc2 it was 8,316 bytes just after a boot
+  and 144 bytes before the first reset.
+- Final `1.3.4` was built from this tree (`build/ESPGrowatt.bin`,
+  1,703,424 bytes; `display/build/ESPGrowattDisplay.bin`, 1,701,280
+  bytes; no `-rc` strings) and deployed via OTA:
+  - `.231`: pre-OTA `1.3.4-rc3`, `ota_1`, `boot_count` 2562. After one
+    OTA: `1.3.4`, `ota_0`, `boot_count` 2563, `health_ok` true. Brief
+    post-OTA checks passed: HTTP all OK (0 timeouts), Modbus and JK-BMS
+    online, MQTT connected (0 publish failures/disconnects), internal
+    heap `minimum_free` 36,492 bytes, 0 resets.
+  - `.232`: pre-OTA `1.3.3`, `ota_0`, `boot_count` 47. After one OTA:
+    `1.3.4`, `ota_1`, `boot_count` 48, `health_ok` true. HTTP all OK
+    (0 timeouts), JK-BMS reconnected and online (16 cells, errors 0),
+    MQTT 0 failures, internal heap `minimum_free` 32,128 bytes, 0 resets.
+  - Display `.230` (`192.168.8.230`): pre-OTA `1.3.3`, `ota_1`,
+    `boot_count` 709. After one OTA: `1.3.4`, `ota_0`, `boot_count` 710,
+    `health_ok` true. Verified via HTTP endpoints only; on-screen touch
+    dropdowns were not verified remotely and remain a user visual check.
+- A longer final soak was intentionally skipped at the user's direction
+  (brief post-OTA checks only); the `1.3.4-rc3` 15-minute `.231` run
+  remains the longer stability baseline (ending about 150 s past the
+  last rc2 failure point).
+- Historical IWDT reboots remain a known open issue; this promotion
+  does not claim they are fixed.
+
 ## 1.3.3 (final — deployed to `.231`, `.232`, and display `.230`) — 2026-12-29
 
 - Final promotion of verified `1.3.3-rc6`. Dashboard BMS ETA shows

@@ -13,7 +13,7 @@ Every device must be addressable by a different prefix. There are
 
 | Setting | Default | Published | Subscribed |
 |---|---|---|---|
-| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset`, `output` |
+| `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset`, `output`, `charger` |
 | `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/charging`, `discharging`, `emergency` |
 
 Configure on the Settings page, or via
@@ -48,7 +48,7 @@ falls back STA -> AP with 8 retries every 2 s, then reboots after
 - `"Trying to read MODBUS"` when no poll yet / online is false
 - `"Success reading modbus"` when `input_valid` and `modbus_online`
 
-Published on every poll cycle. QoS 0, non-retained.
+Published on every poll cycle. QoS 1, non-retained.
 
 ### `<growatt>/errors` (plain text, retained)
 
@@ -56,7 +56,7 @@ Named Growatt fault and warning text from input 40, 41, and 42.
 `None` when no fault or warning is active. The numeric
 `growatt/metrics` keys are unchanged.
 
-### `<growatt>/metrics` (JSON, QoS 0, non-retained)
+### `<growatt>/metrics` (JSON, QoS 1, non-retained)
 
 Published on every poll cycle. Keys (in order, from the legacy octal-ip
 firmware observed on the wire):
@@ -178,11 +178,7 @@ the MQTT publish gate. 1.3.2-rc10: provisional hours require
 `|slope| >= 0.1` %/h; MQTT publishes `-1.00` for non-finite or
 `> 1000` h values. Display ETA remains on those MQTT topics;
 1.3.2-rc7 view 1 shows the estimate as ETA FULL / ETA EMPTY / ETA,
-while views 2/3 keep `soc_sub`. Current source is `1.3.3`.
-Live `.231` currently runs `1.3.3` (`ota_0`, `boot_count`
-2554, `ota_state` 2, `health_ok` true). First final boot
-was 2551; extra reboots 2551 → 2554 are unexplained.
-Live `.232` currently runs `1.3.3` (`boot_count` 32).
+while views 2/3 keep `soc_sub`. Current source is `1.3.4`.
 Prefix is the configurable
 `jk_bms_topic` (default `jk-bms`):
 
@@ -233,7 +229,8 @@ Prefix is the configurable
 Per-cell topics are published only for `i <= cell_count`, where
 `cell_count` is clamped to `JK_BMS_MAX_CELLS` (32) in
 `mqtt_client_publish_jk_bms()` — trailing cells beyond `cell_count`
-are not published. Unset / invalid `cell_count` falls back to 32.
+are not published. When `cell_count` is `0` (unset), no per-cell topics
+are published.
 
 **Discovery configs** (`homeassistant/*/config`) are NOT republished by
 this firmware — Home Assistant discovery is out of scope; Grafana reads
@@ -241,13 +238,16 @@ the state topics above.
 
 ## Commands (subscribe)
 
-`MQTT_EVENT_CONNECTED` subscribes to these exact command topics:
+`MQTT_EVENT_CONNECTED` subscribes at QoS 1 to these exact command topics.
+The session counts as connected only after all nine succeed; a failed
+subscribe disconnects and schedules a retry.
 
 - `<growatt>/command/polling`
 - `<growatt>/command/poll`
 - `<growatt>/command/toggle`
 - `<growatt>/command/reset`
 - `<growatt>/command/output`
+- `<growatt>/command/charger`
 - `<jk>/command/charging`
 - `<jk>/command/discharging`
 - `<jk>/command/emergency`
@@ -265,15 +265,38 @@ matches the topic exactly:
 - `toggle` with `on` / `off` (holding 0, `0x0000` / `0x0100`)
 - `reset` with command `reset` — `esp_restart()`
 - `output` with `sbu` / `solar` / `utility` / `sub`, or `0` / `1` / `2` / `3`
-  (holding 1)
+  (holding 1, output source priority)
+- `charger` with `solar` / `solarutility` / `onlysolar`, or `0` / `1` / `2`
+  (holding 2, charger source priority; see below)
 - JK `charging`, `discharging`, and `emergency` with `on` / `off`
   (registers `0x1D`, `0x1E`, `0x6B`). The write needs a connected BMS,
   valid settings, and software 11 or newer.
 
+### Source priority commands
+
+`output` and `charger` work the same way. Each queues one holding write
+through `inverter_write_holding_async()`:
+
+| Topic | Register | Word or digit |
+|---|---|---|
+| `<growatt>/command/output` | Holding 1 | `sbu` / `0`, `solar` / `1`, `utility` / `2`, `sub` / `3` |
+| `<growatt>/command/charger` | Holding 2 | `solar` / `0` (Solar first), `solarutility` / `1` (Solar and utility), `onlysolar` / `2` (Only solar) |
+
+For example, `"<pin> solarutility"` on `<growatt>/command/charger` writes
+1 to holding 2. Both commands are ignored with a log warning when the PIN
+is missing or wrong, `ENABLE_WRITE_TEST` is 0, the value is not in the
+table, or another inverter write is pending. No reply is published; the
+new value appears as `output_config` or `charge_config` in
+`<growatt>/holding` after a later holding poll.
+
+`charger` was added in `1.3.4`. Older inverter firmware does not
+subscribe to it, so the command has no effect there, although the display
+still reports "Command sent" once it is published.
+
 ## Implementation
 
 `main/mqtt_client_app.c/.h`: `esp_mqtt_client_init`, `register_event`,
-`publish`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT
+`enqueue`, `subscribe_single`. Client ID `esp32s3-<sta mac>`, MQTT
 3.1.0 (`MQTT_PROTOCOL_V_3_1`; the broker at `192.168.8.200` closes the
 connection on 3.1.1 / 5.0 and only answers 3.1.0). When `use_tls` is
 on, the client verifies the broker with the ESP certificate bundle.
@@ -288,9 +311,9 @@ and record `publish_attempts` / `publish_success` / `publish_failed` /
 `publish_dropped_disconnected` / `reconnect_attempts` / `disconnects` /
 `errors` / `last_connect_ms` / `last_disconnect_ms` / `last_publish_ms` /
 `next_retry_ms` / `started` / `pending`, exposed via `GET /mqtt_status`.
-Publish helpers hold `mqtt_lock` through `esp_mqtt_client_publish()`
-(1.3.0-rc9: releasing before publish allowed `mqtt_client_release()` /
-destroy to interleave and crash); `mqtt_client_start()` re-checks the
+Publish helpers hold `mqtt_lock` through `esp_mqtt_client_enqueue()`
+so the handle cannot be destroyed during the call (see
+[Publishing and locking](#publishing-and-locking)); `mqtt_client_start()` re-checks the
 already-connected guard under `mqtt_lock` before `release`/init
 (1.3.0-rc9: double-start race). Service skips the start call when Wi-Fi
 is not ready and keeps `start_pending` for the next poll. During OTA,
@@ -305,6 +328,39 @@ exposes `ota_paused`, `last_ota_pause_ms`, `last_ota_resume_ms`, and
 Failure logs are throttled to 5 s and event handlers log `event_id` and
 `error_handle` details. `mqtt_client_wifi_ready()` logs readiness
 transitions only, not every poll.
+
+### Publishing and locking
+
+All inverter messages are QoS 1. Publish helpers call
+`esp_mqtt_client_enqueue()`; the esp-mqtt worker writes the socket.
+`ESP_OK`, `publish_success` and `last_publish_ms` mean **queued, not
+acknowledged** by the broker. Queued messages can still be lost: esp-mqtt
+drops them after 30 s, and releasing the client (reconnect restart, stop,
+reconfigure or OTA) discards the outbox.
+
+- **Outbox:** limited to 4096 bytes (`MQTT_OUTBOX_LIMIT_BYTES`). When a
+  message does not fit, the helper releases `mqtt_lock`, waits 20 ms and
+  retries.
+- **Budget:** `poll_once()` calls `mqtt_client_publish_begin()` to start
+  one 6 s budget (`MQTT_PUBLISH_BUDGET_MS`) shared by status, holding and
+  JK-BMS messages. It covers waits for `mqtt_lock` and for outbox room.
+  Once spent, the remaining messages of that cycle are dropped without
+  taking `mqtt_lock` and counted in `publish_failed`; they are not
+  carried over. The next poll sends fresh values.
+- **Disconnected:** messages are dropped immediately and counted in
+  `publish_dropped_disconnected`.
+- **Network timeout:** 5 s per socket operation
+  (`MQTT_NETWORK_TIMEOUT_MS`). An enqueue already waiting on the esp-mqtt
+  API lock is not cut short by the budget, so publishing can overrun it
+  by about one such timeout.
+
+Lock order is `mqtt_lock`, then the esp-mqtt API lock. The worker holds
+its API lock while running `mqtt_event_handler()`, so the handler and
+`mqtt_client_handle_command()` never take `mqtt_lock` or use the shared
+client pointer. They use the event's own handle, session copies of the
+topic prefixes and flags under the `s_mqtt_state_mux` spinlock.
+`mqtt_client_is_connected()` reads only that spinlock, so HTTP status and
+health checks do not wait behind a start or publish.
 
 ### Panic-flow audit (1.3.0-rc9)
 
@@ -323,8 +379,8 @@ lock-free `ESP_EARLY_LOGE` inside `portENTER_CRITICAL`. Every other
 `mqtt_state_lock()` / `mqtt_lock()` / `mqtt_stats_lock()` caller was
 audited: no `ESP_LOG`/`syslog_client_*` runs while a lock is held, and
 `mqtt_client_mark_start_pending()` / `mqtt_client_notify_wifi_ready()`
-already unlock before logging. Remaining `portMAX_DELAY` takes are
-short-lived mutexes that never log or block UART I/O while held.
+already unlock before logging. Telemetry publishing waits for `mqtt_lock`
+only within its [budget](#publishing-and-locking).
 
 ### Display (`display/main/mqtt_mon.c`) — separate client
 
@@ -387,9 +443,13 @@ auto-reconnect. `MQTT_EVENT_DISCONNECTED` and `MQTT_EVENT_ERROR`,
 plus `esp_mqtt_client_init()`/`esp_mqtt_client_start()` failures,
 schedule a restart with 5 s -> 10 s -> 30 s backoff, consumed by
 `mqtt_client_service()` (called from the polling task). The event
-handler only sets flags; `mqtt_client_start()` releases the old client
-before creating a new one. Success, `mqtt_client_stop()`, and
-`mqtt_client_init()` clear the backoff. Restart respects `mqtt_enabled`
+handler does not restart the client; `mqtt_client_start()` releases the
+old client before creating a new one. The attempt count resets only when a
+session is connected and subscribed, or on `mqtt_client_stop()`,
+`mqtt_client_init()` or an OTA pause. Starting the worker does not reset
+it, so repeated failed connections reach the 30 s delay. Service leaves a
+connecting worker alone for 15 s (`MQTT_CONNECT_GRACE_MS`) before treating
+it as stuck. Restart respects `mqtt_enabled`
 (client `enabled`) and defers during `polling_is_paused()` (OTA /
 `polling_pause()`). Attempts are logged (`MQTT reconnect scheduled
 attempt=...` / `MQTT reconnect attempt ...`).
@@ -397,8 +457,8 @@ attempt=...` / `MQTT reconnect attempt ...`).
 Start gating: `app_main()` marks a start pending only;
 `mqtt_client_service()` starts it only when `mqtt_client_wifi_ready()`
 is true (STA IP via `IP_EVENT_STA_GOT_IP` or AP fallback). Init/start/stop
-are serialized by `s_mqtt_mutex` (also protecting publish topic-prefix
-snapshots and the `connected` flag). `mqtt_client_init()` preserves
+are serialized by `s_mqtt_mutex`; the `s_mqtt_state_mux` spinlock protects
+the session prefixes and connected flag. `mqtt_client_init()` preserves
 `enabled` across re-init; `mqtt_client_mark_start_pending()` /
 `mqtt_client_notify_wifi_ready()` set `client->enabled=true` under
 `mqtt_lock` when `g_state->mqtt_enabled`, and `mqtt_client_service()`

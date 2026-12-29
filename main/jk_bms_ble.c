@@ -1,4 +1,5 @@
 #include "jk_bms_ble.h"
+#include "boot_diag.h"
 #include "syslog_client.h"
 #include "state.h"
 #include "settings.h"
@@ -79,13 +80,17 @@ static bool s_dsc_started = false;
 /* Parse off the NimBLE host task. Cell frames arrive often, and the host
  * stack is only 4 KB. */
 #define JK_READY_MAX 8
-static uint8_t s_ready[JK_READY_MAX][300];
+typedef struct {
+    uint64_t received_ms;
+    uint8_t data[300];
+} jk_ready_frame_t;
+static jk_ready_frame_t s_ready[JK_READY_MAX];
 static volatile uint8_t s_ready_count = 0;
 static uint64_t s_last_cell_log_ms = 0;
 static portMUX_TYPE s_ready_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static void jk_bms_copy_name(char *dst, size_t dst_size, const uint8_t *name, uint8_t name_len);
-static void jk_bms_queue_frame_locked(const uint8_t *frame);
+static void jk_bms_queue_frame_locked(const uint8_t *frame, uint64_t received_ms);
 static int jk_bms_gap_event(struct ble_gap_event *event, void *arg);
 static int jk_bms_disc_svc_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_svc *svc, void *arg);
 static int jk_bms_disc_chr_cb(uint16_t conn_handle, const struct ble_gatt_error *error, const struct ble_gatt_chr *chr, void *arg);
@@ -278,7 +283,7 @@ void jk_bms_ble_init(jk_bms_ble_t *ble)
     s_ble = ble;
 }
 
-static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t len)
+static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t len, uint64_t received_ms)
 {
     if (len < 300 || !ble) return;
     uint8_t log_soc = 0;
@@ -371,6 +376,9 @@ static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t l
     bms->last_frame_type = 2;
     now = app_now_ms();
     bms->last_update_ms = now;
+    /* A frame already dequeued at disconnect may finish parsing after
+     * reconnect. Never count it as a new session's balancer reading. */
+    bms->last_cell_ms = ble->connected && received_ms > s_connected_at_ms ? received_ms : 0;
     jk_bms_trend_update(bms, now);
     jk_bms_mark_updated_locked(bms);
     log_soc = bms->soc;
@@ -437,7 +445,8 @@ static void jk_bms_parse_settings(jk_bms_ble_t *ble, const uint8_t *f, size_t le
     bms->charge_utpr = jk_i32(f, 102) * 0.1f;
     bms->mosfet_otp = jk_i32(f, 106) * 0.1f;
     bms->mosfet_otpr = jk_i32(f, 110) * 0.1f;
-    bms->cell_count = f[114] > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : f[114];
+    bms->cell_count_clamped = f[114] > JK_BMS_MAX_CELLS;
+    bms->cell_count = bms->cell_count_clamped ? JK_BMS_MAX_CELLS : f[114];
     bms->charge_enabled = f[118] != 0;
     bms->discharge_enabled = f[122] != 0;
     bms->balancer_enabled = f[126] != 0;
@@ -504,14 +513,14 @@ static void jk_bms_parse_device_info(jk_bms_ble_t *ble, const uint8_t *f, size_t
     jk_bms_log("Device info: name=%s hw=%s sw=%s", name, hw, sw);
 }
 
-void jk_bms_ble_parse_frame(const uint8_t *data, size_t len)
+void jk_bms_ble_parse_frame(const uint8_t *data, size_t len, uint64_t received_ms)
 {
     if (!s_ble || len < 5) return;
     if (data[0] != 0x55 || data[1] != 0xAA || data[2] != 0xEB || data[3] != 0x90) return;
     uint8_t type = data[4];
     ESP_LOGI(TAG, "Received JK frame type=0x%02x len=%zu", type, len);
     if (type == 0x01) jk_bms_parse_settings(s_ble, data, len);
-    else if (type == 0x02) jk_bms_parse_cell_info(s_ble, data, len);
+    else if (type == 0x02) jk_bms_parse_cell_info(s_ble, data, len, received_ms);
     else if (type == 0x03) jk_bms_parse_device_info(s_ble, data, len);
     else ESP_LOGW(TAG, "Unknown JK frame type=0x%02x len=%zu", type, len);
 }
@@ -569,7 +578,6 @@ static void jk_bms_reset_session(void)
     s_notify_handle = 0;
     s_svc_end = 0;
     s_frame_len = 0;
-    s_connected_at_ms = 0;
     s_notify_ready_at_ms = 0;
     portENTER_CRITICAL(&s_ready_mux);
     s_ready_count = 0;
@@ -582,7 +590,7 @@ static void jk_bms_reset_session(void)
     }
 }
 
-static void jk_bms_queue_frame_locked(const uint8_t *frame)
+static void jk_bms_queue_frame_locked(const uint8_t *frame, uint64_t received_ms)
 {
     uint8_t type = frame[4];
     if (s_ready_count >= JK_READY_MAX) {
@@ -591,18 +599,19 @@ static void jk_bms_queue_frame_locked(const uint8_t *frame)
         }
         int drop = -1;
         for (uint8_t i = 0; i < s_ready_count; i++) {
-            if (s_ready[i][4] == 0x02) {
+            if (s_ready[i].data[4] == 0x02) {
                 drop = (int)i;
                 break;
             }
         }
         if (drop < 0) drop = 0;
         if (drop + 1 < s_ready_count) {
-            memmove(s_ready[drop], s_ready[drop + 1], 300 * (s_ready_count - drop - 1));
+            memmove(&s_ready[drop], &s_ready[drop + 1], sizeof(*s_ready) * (s_ready_count - drop - 1));
         }
         s_ready_count--;
     }
-    memcpy(s_ready[s_ready_count], frame, 300);
+    s_ready[s_ready_count].received_ms = received_ms;
+    memcpy(s_ready[s_ready_count].data, frame, 300);
     s_ready_count++;
 }
 
@@ -645,8 +654,9 @@ static void jk_bms_feed_notify(const uint8_t *data, uint16_t len)
             s_frame[0] == 0x55 && s_frame[1] == 0xAA && s_frame[2] == 0xEB && s_frame[3] == 0x90) {
             uint8_t computed_crc = jk_bms_crc8(s_frame, 299);
             if (computed_crc == s_frame[299]) {
+                uint64_t received_ms = app_now_ms();
                 portENTER_CRITICAL(&s_ready_mux);
-                jk_bms_queue_frame_locked(s_frame);
+                jk_bms_queue_frame_locked(s_frame, received_ms);
                 portEXIT_CRITICAL(&s_ready_mux);
             } else {
                 ESP_LOGW(TAG, "Frame CRC mismatch: type=0x%02x computed=0x%02x expected=0x%02x len=%u",
@@ -777,9 +787,12 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             syslog_client_info("JK connected conn_handle=%d", (int)event->connect.conn_handle);
             if (s_ble) {
                 jk_bms_reset_session();
+                app_state_take_lock();
                 s_connected_at_ms = app_now_ms();
+                s_ble->bms.last_cell_ms = 0;
                 s_ble->conn_handle = event->connect.conn_handle;
                 s_ble->connected = true;
+                app_state_give_lock();
                 ble_gattc_exchange_mtu(event->connect.conn_handle, NULL, NULL);
                 ble_gattc_disc_svc_by_uuid(event->connect.conn_handle, (ble_uuid_t *)&JK_SVC_UUID, jk_bms_disc_svc_cb, NULL);
             }
@@ -790,11 +803,15 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             s_connecting = false;
             jk_bms_reset_session();
             if (s_ble) {
+                app_state_take_lock();
+                s_connected_at_ms = 0;
+                s_ble->bms.last_cell_ms = 0;
                 s_ble->conn_handle = 0xFFFF;
                 s_ble->connected = false;
                 s_ble->bms.online = false;
                 s_ble->bms.settings_valid = false;
                 s_ble->bms.device_info_valid = false;
+                app_state_give_lock();
             }
             break;
         case BLE_GAP_EVENT_NOTIFY_RX: {
@@ -1080,10 +1097,13 @@ void jk_bms_ble_disconnect(void)
 {
     /* Disable first so the scan task and discovery callback cannot reconnect. */
     if (s_ble) {
+        app_state_take_lock();
         s_ble->enabled = false;
+        s_ble->bms.last_cell_ms = 0;
         s_ble->bms.online = false;
         s_ble->bms.settings_valid = false;
         s_ble->bms.device_info_valid = false;
+        app_state_give_lock();
     }
     if (g_state) {
         g_state->jk_bms.enabled = false;
@@ -1121,20 +1141,20 @@ void jk_bms_ble_task(void *arg)
     (void)arg;
     while (true) {
         while (true) {
-            uint8_t frame[300];
+            jk_ready_frame_t frame;
             bool have = false;
             portENTER_CRITICAL(&s_ready_mux);
             if (s_ready_count > 0) {
-                memcpy(frame, s_ready[0], 300);
+                frame = s_ready[0];
                 if (s_ready_count > 1) {
-                    memmove(s_ready[0], s_ready[1], 300 * (s_ready_count - 1));
+                    memmove(&s_ready[0], &s_ready[1], sizeof(*s_ready) * (s_ready_count - 1));
                 }
                 s_ready_count--;
                 have = true;
             }
             portEXIT_CRITICAL(&s_ready_mux);
             if (!have) break;
-            jk_bms_ble_parse_frame(frame, 300);
+            jk_bms_ble_parse_frame(frame.data, sizeof(frame.data), frame.received_ms);
         }
         if (s_ble && s_ble->connected && !s_ota_paused) {
             uint64_t now = app_now_ms();
@@ -1178,6 +1198,7 @@ void jk_bms_ble_task(void *arg)
                 jk_bms_scan();
             }
         }
+        boot_diag_sample_stack(BOOT_STACK_JK_BMS);
         vTaskDelay(1000 / portTICK_PERIOD_MS);
     }
 }

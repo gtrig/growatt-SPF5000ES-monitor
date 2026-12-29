@@ -291,6 +291,7 @@ void model_reset_device(int index)
     s_dev[index].time_to_empty_h = -1.0f;
     s_dev[index].status_code = -1;
     s_dev[index].output_config = -1;
+    s_dev[index].charge_config = -1;
     strncpy(s_dev[index].errors, "No MQTT data", sizeof(s_dev[index].errors) - 1);
     strncpy(s_dev[index].bms_errors, "None", sizeof(s_dev[index].bms_errors) - 1);
     strncpy(s_dev[index].last_cmd, "None", sizeof(s_dev[index].last_cmd) - 1);

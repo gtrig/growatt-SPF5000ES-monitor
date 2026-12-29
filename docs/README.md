@@ -21,56 +21,53 @@ first, then keep this summary in sync.
 
 ## Current status
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.3.3` (`main/config.h`).
-  Final release with dashboard BMS ETA showing only Full while
-  charging or Empty while discharging, not both labels at once.
-  Source `1.3.3`. Final `1.3.3` was OTA'd to `.231`, then
-  `.232`, then display `.230`.
-  Live `.231` `GET /version` (2026-12-29 15:29): `version`
-  `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
-  `partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
-  `ota_state` 2, `health_ok` true, `health_reason`
-  `first successful poll + MQTT connected`,
-  `last_panic_count` 0. First final boot was 2551. During the
-  120 s hold `boot_count` rose 2551 → 2552; later rechecks
-  found 2553, then 2554 between 15:26 and 15:27. From 15:27
-  through 15:29 `boot_count` stayed 2554. Extra reboots
-  2551 → 2554 are unexplained; `last_panic_count` stayed 0.
-  The `.231` dashboard showed
-  version `1.3.3` and `ETA BMS` / `Κενή —` while discharging.
-  Historical IWDT reboots remain a known open issue; the stuck
-  path is not proven.
-  `.232` `GET /version` `ui` `1.3.3`, `partition` `ota_0`,
-  `boot_count` 32, `health_ok` true, `version`
-  `v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
+Device snapshot (2026-12-29): final `1.3.4` is deployed via OTA to
+inverter `.231` (`ota_0`, `boot_count` 2563, `health_ok` true,
+`minimum_free` 36,492 B), inverter `.232` (`ota_1`, `boot_count` 48,
+`health_ok` true, `minimum_free` 32,128 B), and display `.230` (`ota_0`,
+`boot_count` 710, `health_ok` true). Brief post-OTA checks passed on
+all three devices (0 HTTP timeouts, 0 resets, 0 MQTT failures; Modbus
+and JK-BMS online on `.231` and `.232`). A longer soak was intentionally
+skipped at the user's direction, and display touch dropdowns were not
+verified remotely (HTTP endpoints only; on-screen visual check remains).
+
+Longer stability baseline from RC testing, both on `.231` (2026-12-29):
+
+| | `1.3.4-rc2` | `1.3.4-rc3` |
+|---|---|---|
+| Result | Three task watchdog resets, at about 251 s, 419 s and 821 s uptime | Passed a 15-minute test: 0 resets, 0 new panics |
+| HTTP | Timeouts before the first reset | 421 requests OK, 0 timeouts |
+| MQTT publish failures | Not recorded | 0 |
+| Internal heap, minimum ever | 8,316 bytes just after a boot; 144 bytes before the first reset | 29,948 bytes |
+
+The `1.3.4-rc3` 15-minute run remains the longer stability baseline; it
+passed all three rc2 failure points, the last by about 150 s. Compare
+`reset_reason`, `prev_breadcrumb` and `heap_internal_8bit` from
+`GET /version` against this baseline. The cause of earlier interrupt
+watchdog resets remains unproven.
+
+- Inverter firmware: `ESPGROWATT_VERSION` `1.3.4` (`main/config.h`).
+  The [JK-BMS web UI](web-ui.md#balancer-on-the-dashboard-and-jk-bms)
+  reports live balancing, signed amps and estimated high/low cells.
+  [Boot diagnostics](web-ui.md#boot-diagnostics) distinguish reset
+  cause from saved panic history and expose memory and stack headroom.
   Build: `idf.py build` on 8 MB flash (`ota_0`/`ota_1` `0x300000`).
   Production devices `.231` and `.232` are updated via OTA only — do not
   flash the root build to `ttyACM0` (that device is the display).
-  See [ota.md](ota.md). Syslog queue: 32 × 256 B (`SYSLOG_QUEUE_LEN 256`),
-  heap-allocated work buffers, no `record[2048]` on the main-task stack.
-  Current source still has the 1.3.2-rc5 syslog worker replay of
-  boot/panic diagnostics on the first ungated send loop
-  (`mqtt_client_wifi_ready()` true and not paused; AP mode counts as
-  ready), not immediately after `syslog_client_init()`. After the
-  `.231` `1.3.2-rc5` boot, `GET /syslog_status`
-  showed syslog sending (`sent` growing, 297 at recheck) with boot-time
-  drops remaining (`dropped_not_started` 11, `queue_drops` 8).
-  Collector content was not readable, so the boot_diag syslog lines
-  were not observed on the collector.
-- Display firmware: `DISPLAY_VERSION` `1.3.3`
-  (`display/main/ui_common.h`). Version bump only; LCD behaviour
-  unchanged. Live display `.230` currently
-  reports `ui` `1.3.3`, `ota_1`, `boot_count` 708,
-  `health_ok` true, `version` `v1.1.14-20-g3e58de0-dirty`.
-  Pre-OTA it was `1.3.2` boot 707. LCD layout was not
-  visually confirmed.
+  RC testing is limited to `.231`. See [ota.md](ota.md).
+  The [syslog worker](configuration.md#syslog) drains 32 structured
+  entries and formats each record outside the lock in a 256-byte buffer.
+- Display firmware: `DISPLAY_VERSION` `1.3.4`
+  (`display/main/ui_common.h`). The Inverter tab sets output and charger
+  source priority from two
+  [dropdowns](../display/README.md#what-it-does).
   View 1 shows load % under CONSUMPTION and an
   ETA FULL / ETA EMPTY / ETA block in place of LOAD%. Display ETA
-  consumes the inverter MQTT ETA topics. Source inverter `1.3.3`
+  consumes the inverter MQTT ETA topics. The inverter
   publishes those topics whenever JK is fresh (< 15 s), including
   provisional hours with `|slope| >= 0.1` %/h; `trend_valid` is not
   the MQTT publish gate. Display source rejects absurd MQTT hours.
-  Live inverter `.231` currently runs `1.3.3`. First install
+  First install
   from `display/` to `ttyACM0`, subsequent updates via OTA
   (`POST /ota`, `GET /version`).
   The home header shows one circular dot per enabled device (coloured by
@@ -103,11 +100,12 @@ first, then keep this summary in sync.
   when there is no estimate; `trend_valid` remains the strict
   confidence flag and is not the MQTT publish gate. 1.3.2-rc10:
   provisional hours require `|slope| >= 0.1` %/h and reject absurd
-  results. Current source is `1.3.3`. Live `.231`
-  currently runs `1.3.3`. Live `.232` currently runs
-  `1.3.3`. See
+  results. See
   [mqtt.md](mqtt.md) and [jk-bms-ble.md](jk-bms-ble.md).
-  Reconnect/backoff: 5 s → 10 s → 30 s. See [mqtt.md](mqtt.md).
+  Telemetry is queued at QoS 1 within a per-cycle time budget.
+  PIN-protected [commands](mqtt.md#commands-subscribe) include output
+  (holding 1) and charger (holding 2) source priority.
+  Reconnect/backoff: 5 s → 10 s → 30 s. See [mqtt.md](mqtt.md#publishing-and-locking).
 - Persistence: `settings_load()` in `app_state_init()`, saved on
   polling/MQTT/Wi-Fi/JK-BMS/PIN changes. See [persistence.md](persistence.md).
 - Device PIN: GET stays open. Until a PIN is set, mutations return 401.

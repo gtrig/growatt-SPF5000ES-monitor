@@ -6,7 +6,6 @@
 typedef struct {
     esp_mqtt_client_handle_t handle;
     bool enabled;
-    bool connected;
     char host[64];
     char user[32];
     char password[64];
@@ -36,7 +35,7 @@ void mqtt_log_topic_prefix_warning(const char *growatt, const char *jk);
 bool mqtt_password_is_default(const char *password);
 esp_err_t mqtt_client_start(mqtt_client_t *client);
 esp_err_t mqtt_client_stop(mqtt_client_t *client);
-/* True when the client has a live handle and is connected. */
+/* True while a session is connected and subscribed. Never blocks. */
 bool mqtt_client_is_connected(void);
 /* True when MQTT may start: STA is connected (IP event) or the device
  * is in AP mode (no STA config / STA fallback). False while a STA
@@ -49,9 +48,13 @@ void mqtt_client_mark_start_pending(void);
  * start via mqtt_client_service() instead of starting directly from
  * the Wi-Fi event handler. */
 void mqtt_client_notify_wifi_ready(void);
-/* Publish helpers return ESP_OK on success, ESP_ERR_INVALID_STATE when
- * disconnected / no live handle, ESP_FAIL when esp_mqtt_client_publish()
- * itself fails. Publish counters are recorded in mqtt_client_get_stats(). */
+/* Start the time budget for one telemetry cycle. Call from polling_task
+ * before the publish helpers; messages past the budget count as failed. */
+void mqtt_client_publish_begin(void);
+/* Publish helpers return ESP_OK once queued (not yet acknowledged),
+ * ESP_ERR_INVALID_STATE when disconnected / no live handle, ESP_FAIL when
+ * the message could not be queued within the budget. Publish counters are
+ * recorded in mqtt_client_get_stats(). */
 esp_err_t mqtt_client_publish_status(mqtt_client_t *client);
 esp_err_t mqtt_client_publish_jk_bms(mqtt_client_t *client);
 esp_err_t mqtt_client_publish_holding(mqtt_client_t *client);

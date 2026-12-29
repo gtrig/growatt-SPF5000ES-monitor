@@ -26,7 +26,7 @@
 #define COL_DARK_TEXT 0x111111
 
 /* Display firmware version, shown in the home header next to the brand. */
-#define DISPLAY_VERSION "1.3.3"
+#define DISPLAY_VERSION "1.3.4"
 
 /* Syslog (v1.2.0): compile-time enablement for RFC 5424 UDP syslog to
  * Sloggo. Runtime settings (syslog_enabled/host/port/tag/level) are in

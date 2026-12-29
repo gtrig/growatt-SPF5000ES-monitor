@@ -148,13 +148,24 @@ function decodeValue(i, v, holding){
   return String(v);
 }
 
-async function fetchJson(url){
+const JSON_TIMEOUT_MS = 8000;
+async function fetchJson(url, deadline){
+  const remaining = deadline === undefined ? JSON_TIMEOUT_MS : deadline - performance.now();
+  if (remaining <= 0) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.ceil(remaining));
   try {
-    const r = await fetch(url);
-    if (!r.ok) return null;
+    const r = await fetch(url, {signal:controller.signal});
+    if (!r.ok) {
+      controller.abort(); // Discard any unread error body.
+      return null;
+    }
+    // Await the body here so the timeout still covers a stalled download.
     return await r.json();
   } catch (e) {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -187,9 +198,9 @@ async function ensurePin(){
     return false;
   }
 }
-async function renderPin(){
+async function renderPin(deadline){
   if (!$('pin-form')) return;
-  const status = await fetchJson('/pin_status');
+  const status = await fetchJson('/pin_status', deadline);
   if (!status) return;
   state.pinSet = !!status.set;
   setText('pin-status', status.set ? tt('set.pin_set') : tt('set.pin_unset'));
@@ -933,9 +944,38 @@ function renderDashBmsEta(j){
   setText('dash-bms-eta', eta);
 }
 
+let balanceTimer;
+function renderBalance(j){
+  // Settings and device-info notifications can keep j.online true without
+  // cell data. Also expire the last reading if the next poll hangs.
+  clearTimeout(balanceTimer);
+  const age = j.cell_age_ms;
+  const remaining = 15000 - age - (Date.now() - state.jkRequestedAt);
+  const live = j.enabled && j.connected && j.online && !state.jkFetchFailed &&
+    Number.isFinite(age) && age >= 0 && remaining > 0 &&
+    typeof j.balancing_active === 'boolean' && Number.isFinite(j.balance_current_a);
+  const active = live && j.balancing_active;
+  const amps = j.balance_current_a;
+  const high = j.estimated_high_cell, low = j.estimated_low_cell;
+  const inPack = n => Number.isInteger(n) && n >= 1 && n <= j.cell_count;
+  const estimated = active && high !== low && inPack(high) && inPack(low);
+  const badge = $('balance-status');
+  if (badge) badge.className = 'status-badge' + (active ? ' ok' : '');
+  setText('balance-status', live ? tt(active ? 'bms.balance_active' : 'bms.balance_idle') : '—');
+  setText('balance-amps', live ? (amps > 0 ? '+' : '') + amps.toFixed(3) + ' A' : '');
+  setText('balance-cells', estimated ? tt('bms.balance_cells', {high, low}) : '');
+  if (live) balanceTimer = setTimeout(() => {
+    renderBalance({});
+    document.querySelectorAll('.balance-mark').forEach(el => el.remove());
+  }, remaining);
+  return n => estimated && (n === high || n === low)
+    ? `<abbr class="balance-mark" title="${tt('bms.balance_hint')}">${tt('bms.balance_mark')}</abbr>` : '';
+}
+
 function renderDashBms(){
   if (!$('dash-bms-status')) return;
   const j = state.jk || {};
+  const balanceMark = renderBalance(j);
   const status = j.enabled === false ? tt('bms.disabled') : (j.online ? tt('bms.connected') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected')));
   setText('dash-bms-status', status);
   if ($('dash-bms-status')) {
@@ -995,7 +1035,7 @@ function renderDashBms(){
   setText('dash-bms-note', '');
   if (grid) {
     grid.innerHTML = cells.length
-      ? cells.map((v, i) => `<div class="bms-cell${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}"><span class="n">${tt('bms.cell')} ${i + 1}${i === minI ? ' ' + tt('bms.min') : ''}${i === maxI ? ' ' + tt('bms.max') : ''}</span><span class="v">${Number(v).toFixed(3)} V</span></div>`).join('')
+      ? cells.map((v, i) => `<div class="bms-cell${i === minI ? ' min' : ''}${i === maxI ? ' max' : ''}"><span class="n">${tt('bms.cell')} ${i + 1}${i === minI ? ' ' + tt('bms.min') : ''}${i === maxI ? ' ' + tt('bms.max') : ''}</span><span class="v">${Number(v).toFixed(3)} V</span>${balanceMark(i + 1)}</div>`).join('')
       : '<span class="muted">' + tt('bms.no_cells') + '</span>';
   }
 }
@@ -1003,6 +1043,7 @@ function renderDashBms(){
 function renderJk(){
   const j = state.jk || {};
   if (!$('jk-summary-status')) return;
+  const balanceMark = renderBalance(j);
   const jkStatus = j.enabled === false ? tt('bms.disabled') : (j.online ? tt('bms.connected') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected')));
   setText('jk-summary-status', jkStatus);
   setText('jk-summary-mac', j.mac || '—');
@@ -1044,7 +1085,7 @@ function renderJk(){
       let minC = cells[0], maxC = cells[0];
       cells.forEach(c => { if (c.voltage < minC.voltage) minC = c; if (c.voltage > maxC.voltage) maxC = c; });
       const minIdx = cells.indexOf(minC) + 1, maxIdx = cells.indexOf(maxC) + 1;
-      tbody.innerHTML = cells.map((c, idx) => `<tr><td>${idx + 1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${idx + 1 === maxIdx ? 'MAX' : idx + 1 === minIdx ? 'MIN' : ''}</td><td>${j.charge_mosfet ? 'ON' : 'OFF'} / ${j.discharge_mosfet ? 'ON' : 'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`).join('');
+      tbody.innerHTML = cells.map((c, idx) => `<tr><td>${idx + 1}</td><td>${c.voltage.toFixed(3)} V</td><td>${c.resistance.toFixed(3)} Ω</td><td>${idx + 1 === maxIdx ? 'MAX' : idx + 1 === minIdx ? 'MIN' : ''}${balanceMark(idx + 1)}</td><td>${j.charge_mosfet ? 'ON' : 'OFF'} / ${j.discharge_mosfet ? 'ON' : 'OFF'}</td><td>${j.cell_uvp} / ${j.cell_ovp} V</td></tr>`).join('');
     }
   }
   if (j.online) setText('jk-settings', tt('jk.settings_line', {n: j.cell_count, chg: j.max_charge_current, dis: j.max_discharge_current}));
@@ -1310,48 +1351,52 @@ function renderAll(){
 }
 
 let versionLoaded = false;
+let rawScanUntil = 0;
 
 async function pollAll(){
-  if (document.hidden || pollBusy || settingsBusy) return;
+  if (document.hidden || pollBusy || settingsBusy || performance.now() < rawScanUntil) return;
   pollBusy = true;
   try {
-    const s = await fetchJson('/status.json');
+    // Share one budget across sequential GETs, even on the settings page.
+    const deadline = performance.now() + JSON_TIMEOUT_MS;
+    const s = await fetchJson('/status.json', deadline);
     if (s) { state = Object.assign(state, s); fetchFailed = false; }
     else fetchFailed = true;
     if ($('jk-summary-status') || $('dash-bms-status') || $('flow-card') || $('m-batt-v')) {
-      const jk = await fetchJson('/jk_bms');
-      if (jk) { state.jk = jk; state.jkFetchFailed = false; }
+      const requestedAt = Date.now();
+      const jk = await fetchJson('/jk_bms', deadline);
+      if (jk) { state.jk = jk; state.jkRequestedAt = requestedAt; state.jkFetchFailed = false; }
       else state.jkFetchFailed = true;
     }
     if ($('mqtt-host')) {
-      const mqtt = await fetchJson('/mqtt_status');
+      const mqtt = await fetchJson('/mqtt_status', deadline);
       if (mqtt) state.mqtt = mqtt;
     }
     if ($('syslog-host')) {
-      const syslog = await fetchJson('/syslog_status');
+      const syslog = await fetchJson('/syslog_status', deadline);
       if (syslog) state.syslog = syslog;
     }
     if ($('wifi-current')) {
-      const wifi = await fetchJson('/wifi_status');
+      const wifi = await fetchJson('/wifi_status', deadline);
       if (wifi) state.wifi = wifi;
     }
-    if ($('pin-form')) await renderPin();
-    if ($('wifi-scan-results')) await renderWifiScan();
+    if ($('pin-form')) await renderPin(deadline);
+    if ($('wifi-scan-results')) await renderWifiScan(deadline);
     if (!versionLoaded) {
-      const ver = await fetchJson('/version');
+      const ver = await fetchJson('/version', deadline);
       if (ver && ver.ui) document.querySelectorAll('.fw-version').forEach(el => { el.textContent = ver.ui; });
       if ($('diag-version') && ver) setText('diag-version', (ver.ui || ver.version) + ' · ' + ver.partition);
       if (ver) versionLoaded = true;
     }
-    if ($('jk-scan-devices')) await renderScan();
+    if ($('jk-scan-devices')) await renderScan(deadline);
     renderAll();
   } finally {
     pollBusy = false;
   }
 }
 
-async function renderWifiScan(){
-  const j = await fetchJson('/wifi_scan');
+async function renderWifiScan(deadline){
+  const j = await fetchJson('/wifi_scan', deadline);
   if (!j) return;
   const scanning = !!j.scanning;
   const count = j.count || 0;
@@ -1385,8 +1430,8 @@ async function renderWifiScan(){
   }));
 }
 
-async function renderScan(){
-  const j = await fetchJson('/jk_bms_scan');
+async function renderScan(deadline){
+  const j = await fetchJson('/jk_bms_scan', deadline);
   if (!j) return;
   setHtml('jk-scan-status', tt('jk.scan') + ': <b>' + (j.scanning ? tt('set.scan_run') : tt('set.scan_idle_word')) + '</b> · ' + tt('set.scan_found', {n: j.count}));
   const tb = $('jk-scan-devices');
@@ -1455,20 +1500,27 @@ if ($('ota-form')) $('ota-form').addEventListener('submit', async e => {
     setText('ota-status', tt('ctrl.ota_fail_reconnect'));
   }
 });
-if ($('btn-raw')) $('btn-raw').addEventListener('click', async () => { setText('diag-action', tt('diag.capturing')); await post('/raw'); await pollAll(); setText('diag-action', tt('diag.captured')); });
+async function runRawScan(url, running, done){
+  // The synchronous baud sweep can occupy httpd for ~40 s. Don't queue
+  // polls behind it, but recover even if the POST response never arrives.
+  if (performance.now() < rawScanUntil) return;
+  const until = performance.now() + 60000;
+  rawScanUntil = until;
+  setText('diag-action', tt(running));
+  await post(url);
+  if (rawScanUntil !== until) return;
+  rawScanUntil = 0;
+  await pollAll();
+  setText('diag-action', tt(done));
+}
+if ($('btn-raw')) $('btn-raw').addEventListener('click', () => runRawScan('/raw', 'diag.capturing', 'diag.captured'));
 if ($('btn-raw-all')) $('btn-raw-all').addEventListener('click', async () => {
   if (!confirm(tt('diag.raw_confirm'))) return;
-  setText('diag-action', tt('diag.raw_running'));
-  await post('/raw_all');
-  await pollAll();
-  setText('diag-action', tt('diag.raw_done'));
+  await runRawScan('/raw_all', 'diag.raw_running', 'diag.raw_done');
 });
 if ($('btn-raw-baud')) $('btn-raw-baud').addEventListener('click', async () => {
   if (!confirm(tt('diag.baud_confirm'))) return;
-  setText('diag-action', tt('diag.baud_running'));
-  await post('/raw_baud_all');
-  await pollAll();
-  setText('diag-action', tt('diag.baud_done'));
+  await runRawScan('/raw_baud_all', 'diag.baud_running', 'diag.baud_done');
 });
 
 async function saveMqtt(){

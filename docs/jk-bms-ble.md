@@ -70,6 +70,29 @@ emergency duration come from the device info frame. Writes use the same
 or 4, and the value little-endian at byte 6. Configuration writes are
 accepted for software 11 and newer.
 
+## Live balancing (`GET /jk_bms`)
+
+JK02_32S cell info supplies signed little-endian mA at offsets 170–171
+and the balancing action at 172. `balancing_action` is 0 (idle), 1
+(charge balancing) or 2 (discharge balancing). `balancing_active` is
+true for 1/2, independent of `balancer_enabled` (the configuration
+switch), pack current and `max_balance_current` (the configured limit).
+`balance_current_a` is the measured signed current in A to three decimals.
+
+`cell_age_ms` measures time since receipt of the CRC-checked `0x02` frame,
+not the last settings or device-info update. The four fields above are
+`null` when monitoring is disabled, disconnected or offline, before a
+cell frame on this connection, at age ≥15 s or for an unknown action.
+
+JK02_32S does **not** identify balancing cells; bytes 218–219 are the
+emergency countdown. While active, `estimated_high_cell` and
+`estimated_low_cell` are the **one-based** indices of the unique highest
+and lowest voltages, not confirmed transfer endpoints. Both are `null`
+when inactive, either extreme is tied, the configured count is missing
+or outside 2–32, or any configured voltage is missing, non-finite or
+outside 1–5 V. The estimate ignores the raw min/max bytes and unused
+array slots. MQTT and LCD behaviour are unchanged.
+
 ## Configuration
 
 - MAC persisted in NVS `settings` (`jk_bms_mac`, `jk_bms_enabled`).
@@ -111,11 +134,7 @@ accepted for software 11 and newer.
   PSRAM is unavailable. 1.3.2-rc9: `jk_bms_ble_init()` sets the hour
   fields to `-1.0` so a fresh JK session before the first cell-info
   trend update does not publish `0.00`. Current source is
-  `1.3.3`. Live `.231` currently runs `1.3.3` (`ota_0`,
-  `boot_count` 2554, `ota_state` 2, `health_ok` true).
-  First final boot was 2551; extra reboots 2551 → 2554
-  are unexplained. Live `.232` currently runs `1.3.3`
-  (`boot_count` 32). Live `.231`
+  `1.3.4`. Historical `.231`
   `GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
   `time_to_full_h` -1, `time_to_empty_h` -1,
   `estimate_valid` false, `trend_sample_count` 8. Last
@@ -142,10 +161,9 @@ accepted for software 11 and newer.
   not parse remaining/nominal capacity for the estimate. View 1 shows
   the same estimate as an ETA FULL / ETA EMPTY / ETA block via
   `battery_eta_block()`; views 2/3 keep the combined `soc_sub` line.
-  Source inverter `1.3.3` publishes those MQTT topics whenever JK
+  The inverter publishes those MQTT topics whenever JK
   is fresh, including provisional hours with `|slope| >= 0.1` %/h;
-  `trend_valid` is not the MQTT publish gate. Live `.231`
-  currently runs `1.3.3`; live `.232` currently runs `1.3.3`.
+  `trend_valid` is not the MQTT publish gate.
 - `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register
   and requests the settings frame again. The `/jk-bms` page edits those
   values.

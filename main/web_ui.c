@@ -2,6 +2,7 @@
 #include "config.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
 #include "esp_partition.h"
@@ -112,6 +113,11 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric metric-batt"><div class="label" data-i18n="bms.cells">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · <span data-i18n="bms.min">min</span> <span id="dash-bms-min">—</span> · <span data-i18n="bms.max">max</span> <span id="dash-bms-max">—</span></div></div>
 <div class="card metric metric-temp"><div class="label" data-i18n="bms.temp">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · <span data-i18n="metric.charge">charge</span> <span id="dash-bms-charge">—</span> · <span data-i18n="jk.discharging">discharge</span> <span id="dash-bms-discharge">—</span></div></div>
 <div class="card metric"><div class="label" data-i18n="bms.errors">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span> · <span data-i18n="bms.updated">Updated</span> <span id="dash-bms-age">—</span></div></div>
+<div class="card metric metric-batt balance-line">
+<span class="label" data-i18n="jk.balancer">Balancer</span>
+<span id="balance-status" class="status-badge">—</span>
+<strong id="balance-amps"></strong><span id="balance-cells"></span>
+</div>
 </div>
 <div class="card" style="margin-top:16px">
 <h2 data-i18n="error.log">Error log</h2>
@@ -486,6 +492,10 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <dt data-i18n="bms.soc">SOC</dt><dd id="jk-summary-soc">—</dd>
 <dt data-i18n="jk.battery">Battery</dt><dd id="jk-summary-power">—</dd>
 <dt data-i18n="jk.avg">Average / delta</dt><dd id="jk-summary-avg">—</dd>
+<dt data-i18n="jk.balancer">Balancer</dt><dd class="balance-line">
+<span id="balance-status" class="status-badge">—</span>
+<strong id="balance-amps"></strong><span id="balance-cells"></span>
+</dd>
 <dt data-i18n="jk.eta">Time to full / empty</dt><dd id="jk-eta">—</dd>
 <dt data-i18n="jk.slope">SOC trend</dt><dd id="jk-eta-slope">—</dd>
 <dt data-i18n="jk.samples">Trend samples</dt><dd id="jk-eta-samples">—</dd>
@@ -798,21 +808,89 @@ static size_t json_append(char *buf, size_t size, size_t off, const char *fmt, .
     va_start(args, fmt);
     int written = vsnprintf(buf + off, size - off, fmt, args);
     va_end(args);
-    if (written < 0) {
-        return off;
-    }
-    if ((size_t)written >= size - off) {
+    if (written < 0 || (size_t)written >= size - off) {
         return size;
     }
     return off + (size_t)written;
 }
 
+/* Diagnostic strings are bounded byte arrays, including RTC data. Escape
+ * directly into the response so no intermediate string can truncate; even
+ * broken/non-ASCII bytes from a crash must not produce invalid JSON. */
+static size_t diag_string(char *buf, size_t size, size_t off, const char *key, const char *text)
+{
+    static const char hex[] = "0123456789abcdef";
+    off = json_append(buf, size, off, ",\"%s\":\"", key);
+    for (; *text && off < size; ++text) {
+        unsigned char c = (unsigned char)*text;
+        if (c < 0x20 || c >= 0x7f || c == '"' || c == '\\') {
+            if (size - off <= 6) return size;
+            memcpy(buf + off, "\\u00", 4);
+            off += 4;
+            buf[off++] = hex[c >> 4];
+            buf[off++] = hex[c & 15];
+        } else {
+            buf[off++] = (char)c;
+        }
+    }
+    return json_append(buf, size, off, "\"");
+}
+
+/* Common cache-only fields for /status.json and /version. The full
+ * hardware snapshot is taken only on demand via /version. */
+static size_t append_boot_diag(char *buf, size_t size, size_t off, bool full)
+{
+    boot_diag_info_t diag;
+    panic_record_t panic;
+    boot_diag_get_info(&diag);
+    boot_diag_get_last_panic(&panic);
+    off = json_append(buf, size, off,
+        ",\"boot_count\":%u,\"rollback_count\":%u,\"ota_state\":%d,\"mark_valid_done\":%s,"
+        "\"health_ok\":%s,\"last_panic_count\":%u,\"last_panic_pc\":%u,"
+        "\"last_panic_uptime_ms\":%llu,\"last_panic_free_heap\":%u,\"last_panic_largest_free\":%u,"
+        "\"reset_reason_code\":%d,\"panic_storage_err\":%d,\"panic_saved_this_boot\":%s",
+        (unsigned)diag.boot_count, (unsigned)diag.rollback_count, diag.ota_state,
+        diag.mark_valid_done ? "true" : "false", diag.health_ok ? "true" : "false",
+        (unsigned)panic.panic_count, (unsigned)panic.pc, (unsigned long long)panic.uptime_ms,
+        (unsigned)panic.free_heap, (unsigned)panic.largest_free, diag.reset_reason,
+        (int)diag.panic_storage_err, diag.panic_saved_this_boot ? "true" : "false");
+    off = diag_string(buf, size, off, "reset_reason", boot_diag_reset_reason_str(diag.reset_reason));
+    off = diag_string(buf, size, off, "health_reason", diag.health_reason[0] ? diag.health_reason : "(none)");
+    off = diag_string(buf, size, off, "last_panic_reason", panic.reason[0] ? panic.reason : "(none)");
+    off = diag_string(buf, size, off, "last_panic_task", panic.task[0] ? panic.task : "(none)");
+    if (!full) return off;
+
+    off = json_append(buf, size, off,
+        ",\"last_panic_generation\":%u,\"last_panic_sp\":%u,\"last_panic_core\":%d,\"last_panic_exception\":%d",
+        (unsigned)panic.generation, (unsigned)panic.sp, panic.core, panic.exception);
+    off = diag_string(buf, size, off, "last_panic_description", panic.description);
+    boot_breadcrumb_t prev;
+    if (boot_diag_breadcrumb_get_prev(&prev)) {
+        off = json_append(buf, size, off,
+            ",\"prev_breadcrumb\":{\"seq\":%u,\"uptime_ms\":%llu,\"free_heap\":%u,\"largest_free\":%u",
+            (unsigned)prev.seq, (unsigned long long)prev.uptime_ms,
+            (unsigned)prev.free_heap, (unsigned)prev.largest_free);
+        off = diag_string(buf, size, off, "action", prev.action);
+        off = json_append(buf, size, off, "}");
+    } else {
+        off = json_append(buf, size, off, ",\"prev_breadcrumb\":null");
+    }
+    multi_heap_info_t heap;
+    heap_caps_get_info(&heap, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    return json_append(buf, size, off,
+        ",\"heap_internal_8bit\":{\"free\":%u,\"minimum_free\":%u,\"largest_free\":%u},"
+        "\"stack_hwm_bytes\":{\"httpd\":%u,\"polling\":%d,\"jk_bms\":%d,\"syslog\":%d}",
+        (unsigned)heap.total_free_bytes, (unsigned)heap.minimum_free_bytes, (unsigned)heap.largest_free_block,
+        (unsigned)uxTaskGetStackHighWaterMark(NULL), boot_diag_stack_hwm_bytes(BOOT_STACK_POLLING),
+        boot_diag_stack_hwm_bytes(BOOT_STACK_JK_BMS), boot_diag_stack_hwm_bytes(BOOT_STACK_SYSLOG));
+}
+
 static esp_err_t status_json_handler(httpd_req_t *req)
 {
     const size_t json_size = 16384;
-    char *json = malloc(json_size);
+    char *json = heap_caps_malloc(json_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!json) {
-        return httpd_resp_send(req, NULL, 0);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Status JSON allocation failed");
     }
     char last_error[256];
     char last_request[128];
@@ -865,22 +943,33 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         g_state->growatt.holding_valid ? "true" : "false",
         g_state->growatt.holding_ext_valid ? "true" : "false",
         device_id);
-    for (int i = 0; i < 98; i++) {
-        off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.input[i]);
+    /* Snapshot the arrays on the server stack. Keep the
+     * register and log formatting outside the app lock, without a second
+     * heap allocation or a copy of the entire app_state_t. */
+    uint16_t input[98];
+    uint16_t holding[GROWATT_HOLDING_COUNT];
+    char log_lines[MAX_LOG_LINES][sizeof(g_state->log_lines[0])];
+    memcpy(input, g_state->growatt.input, sizeof(input));
+    memcpy(holding, g_state->growatt.holding, sizeof(holding));
+    memcpy(log_lines, g_state->log_lines, sizeof(log_lines));
+    uint32_t log_head = g_state->log_head;
+    int log_count = g_state->log_count;
+    app_state_give_lock();
+    for (size_t i = 0; i < sizeof(input) / sizeof(input[0]); i++) {
+        off = json_append(json, json_size, off, "%s%u", i ? "," : "", input[i]);
     }
     off = json_append(json, json_size, off, "],\"holding\":[");
     for (int i = 0; i < GROWATT_HOLDING_COUNT; i++) {
-        off = json_append(json, json_size, off, "%s%u", i ? "," : "", g_state->growatt.holding[i]);
+        off = json_append(json, json_size, off, "%s%u", i ? "," : "", holding[i]);
     }
     off = json_append(json, json_size, off, "],\"log\":[");
-    for (int i = 0; i < g_state->log_count; i++) {
-        uint32_t idx = (g_state->log_head + MAX_LOG_LINES - 1 - (uint32_t)i) % MAX_LOG_LINES;
+    for (int i = 0; i < log_count; i++) {
+        uint32_t idx = (log_head + MAX_LOG_LINES - 1 - (uint32_t)i) % MAX_LOG_LINES;
         char log_json[256];
-        json_escape(log_json, sizeof(log_json), g_state->log_lines[idx]);
+        json_escape(log_json, sizeof(log_json), log_lines[idx]);
         off = json_append(json, json_size, off, "%s\"%s\"", i ? "," : "", log_json);
     }
     off = json_append(json, json_size, off, "]");
-    app_state_give_lock();
     error_log_entry_t errors[ERROR_LOG_SIZE];
     int error_count = error_log_copy(errors, ERROR_LOG_SIZE);
     char device_time[32];
@@ -899,38 +988,16 @@ static esp_err_t status_json_handler(httpd_req_t *req)
                           i ? "," : "", when, (unsigned long)errors[i].epoch, source, text);
     }
     off = json_append(json, json_size, off, "]");
-    /* 1.3.0-rc9: boot/panic diagnostics (no lock held here; boot_diag
-     * snapshot is volatile). */
-    boot_diag_info_t diag;
-    boot_diag_get_info(&diag);
-    panic_record_t last_panic;
-    boot_diag_get_last_panic(&last_panic);
-    char panic_reason[64] = "(none)";
-    if (last_panic.reason[0]) strncpy(panic_reason, last_panic.reason, sizeof(panic_reason)-1);
-    char panic_task[32] = "(none)";
-    if (last_panic.task[0]) strncpy(panic_task, last_panic.task, sizeof(panic_task)-1);
-    off = json_append(json, json_size, off,
-        ",\"boot_count\":%lu,\"rollback_count\":%lu,\"ota_state\":%d,\"mark_valid_done\":%s,"
-        "\"health_ok\":%s,\"health_reason\":\"%s\",\"last_panic_count\":%lu,"
-        "\"last_panic_reason\":\"%s\",\"last_panic_task\":\"%s\",\"last_panic_pc\":%lu,"
-        "\"last_panic_uptime_ms\":%llu,\"last_panic_free_heap\":%lu,\"last_panic_largest_free\":%lu",
-        diag.boot_count, diag.rollback_count, diag.ota_state,
-        diag.mark_valid_done ? "true" : "false", diag.health_ok ? "true" : "false",
-        diag.health_reason[0] ? diag.health_reason : "(none)",
-        last_panic.panic_count, panic_reason, panic_task,
-        (uint32_t)last_panic.pc, (unsigned long long)last_panic.uptime_ms,
-        last_panic.free_heap, last_panic.largest_free);
+    off = append_boot_diag(json, json_size, off, false);
     off = json_append(json, json_size, off, "}");
     if (off >= json_size) {
-        free(json);
-        httpd_resp_set_status(req, "500 Internal Server Error");
-        httpd_resp_set_type(req, "text/plain");
-        return httpd_resp_send(req, "Status JSON truncated", 21);
+        heap_caps_free(json);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Status JSON truncated");
     }
 
     httpd_resp_set_type(req, "application/json");
-    esp_err_t err = httpd_resp_send(req, json, strlen(json));
-    free(json);
+    esp_err_t err = httpd_resp_send(req, json, off);
+    heap_caps_free(json);
     return err;
 }
 
@@ -1428,6 +1495,53 @@ static float jk_eta_hours_or_none(float hours)
     return hours;
 }
 
+/* JK02_32S reports no balancing cell IDs. Only suggest a pair if the
+ * configured pack has a unique high and low in the same mV sample. */
+static bool jk_balance_candidates(const jk_bms_state_t *bms, unsigned *high, unsigned *low)
+{
+    if (!bms->settings_valid || bms->cell_count_clamped ||
+        bms->cell_count < 2 || bms->cell_count > JK_BMS_MAX_CELLS) return false;
+    const float *v = bms->cell_voltages;
+    unsigned hi = 0, lo = 0;
+    bool high_tied = false, low_tied = false;
+    for (unsigned i = 0; i < bms->cell_count; ++i) {
+        if (!isfinite(v[i]) || v[i] < 1.0f || v[i] > 5.0f) return false;
+        if (!i) continue;
+        if (v[i] > v[hi]) { hi = i; high_tied = false; }
+        else if (v[i] == v[hi]) high_tied = true;
+        if (v[i] < v[lo]) { lo = i; low_tied = false; }
+        else if (v[i] == v[lo]) low_tied = true;
+    }
+    if (high_tied || low_tied) return false;
+    *high = hi + 1;
+    *low = lo + 1;
+    return true;
+}
+
+static size_t jk_append_balance(char *buf, size_t size, size_t off, const jk_bms_ble_t *ble,
+                                uint64_t now_ms, bool jk_fresh)
+{
+    const jk_bms_state_t *bms = &ble->bms;
+    bool fresh = jk_fresh && ble->enabled && ble->connected && bms->last_cell_ms &&
+                 now_ms >= bms->last_cell_ms && now_ms - bms->last_cell_ms < 15000;
+    bool active = fresh && (bms->balancing_action == 1 || bms->balancing_action == 2);
+    if (fresh && bms->balancing_action <= 2) {
+        off = jk_json_append(buf, size, off,
+            "\"cell_age_ms\":%u,\"balancing_action\":%u,\"balancing_active\":%s,\"balance_current_a\":%.3f,",
+            (unsigned)(now_ms - bms->last_cell_ms), bms->balancing_action,
+            active ? "true" : "false", bms->balance_current_mA / 1000.0);
+    } else {
+        off = jk_json_append(buf, size, off,
+            "\"cell_age_ms\":null,\"balancing_action\":null,\"balancing_active\":null,\"balance_current_a\":null,");
+    }
+    unsigned high, low;
+    if (active && jk_balance_candidates(bms, &high, &low)) {
+        return jk_json_append(buf, size, off,
+            "\"estimated_high_cell\":%u,\"estimated_low_cell\":%u,", high, low);
+    }
+    return jk_json_append(buf, size, off, "\"estimated_high_cell\":null,\"estimated_low_cell\":null,");
+}
+
 static esp_err_t jk_bms_handler(httpd_req_t *req)
 {
     char buf[8192];
@@ -1446,9 +1560,10 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
     uint64_t now_ms = app_now_ms();
     bool jk_fresh = bms->online && bms->last_update_ms && now_ms >= bms->last_update_ms &&
                    (now_ms - bms->last_update_ms) < 15000;
-    size_t off = 0;
+    size_t off = jk_json_append(buf, sizeof(buf), 0, "{");
+    off = jk_append_balance(buf, sizeof(buf), off, &g_state->jk_bms, now_ms, jk_fresh);
     off = jk_json_append(buf, sizeof(buf), off,
-        "{\"enabled\":%s,\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
+        "\"enabled\":%s,\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
         "\"cell_count\":%u,\"soc\":%u,\"battery_voltage\":%.2f,\"battery_current\":%.2f,\"battery_power\":%.1f,"
         "\"remaining_capacity_ah\":%.3f,\"min_cell_num\":%u,\"max_cell_num\":%u,"
         "\"avg_cell_voltage\":%.3f,\"delta_cell_voltage\":%.3f,\"mos_temp\":%.1f,\"errors\":%lu,"
@@ -1865,7 +1980,7 @@ static esp_err_t wifi_scan_handler(httpd_req_t *req)
     wifi_scan_entry_t entries[WIFI_SCAN_MAX_APS];
     uint16_t count = wifi_scan_get_results(entries, WIFI_SCAN_MAX_APS);
     const size_t cap = 6144;
-    char *buf = malloc(cap);
+    char *buf = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!buf) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No memory");
         return ESP_FAIL;
@@ -1903,7 +2018,7 @@ static esp_err_t wifi_scan_handler(httpd_req_t *req)
 
     httpd_resp_set_type(req, "application/json");
     esp_err_t send_err = httpd_resp_send(req, buf, strlen(buf));
-    free(buf);
+    heap_caps_free(buf);
     return send_err;
 }
 
@@ -2230,7 +2345,6 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
     default_jk = mqtt_prefix_is_bare_default(jk_raw);
     default_password = mqtt_password_is_default(g_state->mqtt_password);
     bool mqtt_enabled = g_state->mqtt_enabled;
-    bool mqtt_connected = g_state->mqtt_client.connected;
     int mqtt_port = g_state->mqtt_client.port;
     bool jk_enabled = g_state->jk_bms.enabled;
     bool use_tls = g_state->mqtt_client.use_tls;
@@ -2270,7 +2384,7 @@ static esp_err_t mqtt_status_handler(httpd_req_t *req)
         "\"ota_paused\":%s,\"last_ota_pause_ms\":%llu,\"last_ota_resume_ms\":%llu,"
         "\"publish_attempts_during_ota\":%lu}",
         mqtt_enabled ? "true" : "false",
-        mqtt_connected ? "true" : "false",
+        stats.connected ? "true" : "false",
         host_json, mqtt_port, user_json,
         growatt_json, jk_topic_json,
         jk_mac_json, jk_enabled ? "true" : "false",
@@ -2344,29 +2458,24 @@ static esp_err_t version_handler(httpd_req_t *req)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_app_desc_t *desc = esp_app_get_description();
-    boot_diag_info_t diag;
-    boot_diag_get_info(&diag);
-    panic_record_t last_panic;
-    boot_diag_get_last_panic(&last_panic);
-    char buf[512];
-    if (running && desc) {
-        snprintf(buf, sizeof(buf),
-                 "{\"version\":\"%s\",\"ui\":\"%s\",\"partition\":\"%s\",\"offset\":%lu,\"size\":%lu,"
-                 "\"boot_count\":%lu,\"rollback_count\":%lu,\"ota_state\":%d,\"health_ok\":%s,"
-                 "\"health_reason\":\"%s\",\"last_panic_count\":%lu,\"last_panic_reason\":\"%s\","
-                 "\"last_panic_task\":\"%s\",\"last_panic_pc\":%lu,\"last_panic_uptime_ms\":%llu}",
-                 desc->version, ESPGROWATT_VERSION, running->label, (uint32_t)running->address, (uint32_t)running->size,
-                 diag.boot_count, diag.rollback_count, diag.ota_state, diag.health_ok ? "true" : "false",
-                 diag.health_reason[0] ? diag.health_reason : "(none)",
-                 last_panic.panic_count, last_panic.reason[0] ? last_panic.reason : "(none)",
-                 last_panic.task[0] ? last_panic.task : "(none)",
-                 (uint32_t)last_panic.pc, (unsigned long long)last_panic.uptime_ms);
-    } else {
-        snprintf(buf, sizeof(buf), "{\"version\":\"unknown\",\"partition\":\"unknown\",\"boot_count\":%lu,\"rollback_count\":%lu}",
-                  diag.boot_count, diag.rollback_count);
+    char version[sizeof(desc->version) + 1] = {0};
+    if (desc) memcpy(version, desc->version, sizeof(desc->version));
+    /* Keep this endpoint usable under heap pressure. Size the stack
+     * buffer for all fields even at 6x JSON escaping expansion. */
+    char buf[4096];
+    size_t off = json_append(buf, sizeof(buf), 0, "{\"offset\":%u,\"size\":%u",
+                             running ? (unsigned)running->address : 0u,
+                             running ? (unsigned)running->size : 0u);
+    off = diag_string(buf, sizeof(buf), off, "version", desc ? version : "unknown");
+    off = diag_string(buf, sizeof(buf), off, "ui", ESPGROWATT_VERSION);
+    off = diag_string(buf, sizeof(buf), off, "partition", running ? running->label : "unknown");
+    off = append_boot_diag(buf, sizeof(buf), off, true);
+    off = json_append(buf, sizeof(buf), off, "}");
+    if (off >= sizeof(buf)) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Version JSON truncated");
     }
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_send(req, buf, strlen(buf));
+    return httpd_resp_send(req, buf, off);
 }
 
 static esp_err_t ota_handler(httpd_req_t *req)
@@ -2415,7 +2524,6 @@ static esp_err_t ota_handler(httpd_req_t *req)
     static char buf[4096];
     size_t received = 0;
     size_t expected = req->content_len;
-    int timeouts = 0;
     if (expected == 0) {
         esp_ota_abort(handle);
         polling_resume();
@@ -2426,20 +2534,22 @@ static esp_err_t ota_handler(httpd_req_t *req)
         httpd_resp_set_status(req, "400 Bad Request");
         return httpd_resp_send(req, "OTA needs Content-Length", 24);
     }
+    /* Allow a slow AP upload to pause for 120 s between chunks without
+     * extending socket timeouts for other requests or counting flash time. */
+    const uint64_t ota_idle_ms = 120000;
+    uint64_t wait_started_ms = app_now_ms();
     while (received < expected) {
         int ret = httpd_req_recv(req, buf, sizeof(buf));
         if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
-            if (++timeouts > 8) {
-                ESP_LOGE(TAG, "OTA receive timed out after %u/%u bytes", (uint32_t)received, (uint32_t)expected);
-                esp_ota_abort(handle);
-                polling_resume();
-        mqtt_client_resume_polling();
-        jk_bms_ble_resume_ota();
-        syslog_client_pause(false);
-                httpd_resp_set_type(req, "text/plain");
-                return httpd_resp_send(req, "OTA receive timed out", 21);
-            }
-            continue;
+            if (app_now_ms() - wait_started_ms < ota_idle_ms) continue;
+            ESP_LOGE(TAG, "OTA receive timed out after %u/%u bytes", (uint32_t)received, (uint32_t)expected);
+            esp_ota_abort(handle);
+            polling_resume();
+            mqtt_client_resume_polling();
+            jk_bms_ble_resume_ota();
+            syslog_client_pause(false);
+            httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "OTA receive timed out");
+            return ESP_FAIL; /* Close instead of draining the stalled body. */
         }
         if (ret <= 0) {
             ESP_LOGE(TAG, "OTA receive ended early at %u/%u bytes", (uint32_t)received, (uint32_t)expected);
@@ -2451,7 +2561,6 @@ static esp_err_t ota_handler(httpd_req_t *req)
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA incomplete", 14);
         }
-        timeouts = 0;
         if (received + (size_t)ret > expected) {
             ESP_LOGE(TAG, "OTA body longer than Content-Length");
             esp_ota_abort(handle);
@@ -2474,6 +2583,7 @@ static esp_err_t ota_handler(httpd_req_t *req)
             httpd_resp_set_type(req, "text/plain");
             return httpd_resp_send(req, "OTA write failed", 15);
         }
+        wait_started_ms = app_now_ms();
     }
     /* The receive loop exits only when received == expected (or returns
      * early on timeout / early EOF / length mismatch / write failure),
@@ -2689,14 +2799,12 @@ void web_ui_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
-    /* 32768-byte internal-DRAM stack only: no MALLOC_CAP_SPIRAM caps.
-     * Unlike the display httpd task, this httpd task does not live in
-     * PSRAM, so the freeze-sensitive esp_ota_* calls must run from the
-     * internal-DRAM ota_finalize task (see ota_finalize.h). */
-    config.stack_size = 32768;
+    /* Keep HTTPD_DEFAULT_CONFIG's internal stack for NVS and OTA writes.
+     * OTA begin/end still run on the dedicated finalizer stack. */
+    config.stack_size = 24 * 1024;
     config.max_uri_handlers = 59; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings, syslog */
-    config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
-    config.send_wait_timeout = 120;
+    config.recv_wait_timeout = 5;
+    config.send_wait_timeout = 5;
     /* 10 client sessions + 3 httpd internal sockets = 13, within
      * CONFIG_LWIP_MAX_SOCKETS=20, leaving 7 sockets for MQTT, syslog UDP,
      * TCP debug listen+client, and SNTP/DNS. Two dashboards (keep-alive

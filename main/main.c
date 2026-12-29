@@ -627,8 +627,12 @@ void poll_once(void)
      * connected/handle themselves and count dropped-disconnected
      * attempts, so a disconnected poll cycle is visible in
      * GET /mqtt_status and the log instead of being silently skipped. */
+    mqtt_client_publish_begin();
+    boot_diag_breadcrumb_update("mqtt_status");
     mqtt_client_publish_status(&g_state->mqtt_client);
+    boot_diag_breadcrumb_update("mqtt_holding");
     mqtt_client_publish_holding(&g_state->mqtt_client);
+    boot_diag_breadcrumb_update("mqtt_jk");
     mqtt_client_publish_jk_bms(&g_state->mqtt_client);
 }
 
@@ -684,6 +688,7 @@ static void polling_task(void *arg)
         }
         last_loop_start_ms = loop_start_ms;
         esp_task_wdt_reset();
+        boot_diag_sample_stack(BOOT_STACK_POLLING);
         boot_diag_breadcrumb_update(s_polling_enabled ? "polling" : "poll_off");
         if (!s_polling_enabled) {
             uint64_t service_start_ms = app_now_ms();
@@ -701,7 +706,6 @@ static void polling_task(void *arg)
         }
         ESP_LOGI(TAG, "polling_uart_begin at %llu ms", (unsigned long long)loop_start_ms);
         syslog_client_info("polling_uart_begin at %llu ms", (unsigned long long)loop_start_ms);
-        boot_diag_breadcrumb_update("modbus");
         polling_uart_begin();
         if (!s_polling_enabled) {
             polling_uart_end();
@@ -710,6 +714,7 @@ static void polling_task(void *arg)
             continue;
         }
         uint64_t service_start_ms = app_now_ms();
+        boot_diag_breadcrumb_update("mqtt_service");
         mqtt_client_service();
         uint64_t service_ms = app_now_ms() - service_start_ms;
         if (service_ms > 2000) {
@@ -717,10 +722,13 @@ static void polling_task(void *arg)
             syslog_client_warn("polling_task: mqtt_client_service took %llu ms", (unsigned long long)service_ms);
         }
         last_service_ms = app_now_ms();
+        boot_diag_breadcrumb_update("inverter_write");
         inverter_write_service();
         if (s_polling_enabled) {
+            boot_diag_breadcrumb_update("modbus");
             poll_once();
             esp_task_wdt_reset();
+            boot_diag_breadcrumb_update("inverter_write");
             inverter_write_service();
         }
         polling_uart_end();
@@ -737,7 +745,14 @@ static void polling_task(void *arg)
             uint32_t interval = (g_state && g_state->poll_interval_ms > 0) ? g_state->poll_interval_ms : POLL_INTERVAL_MS;
             if (interval < 2000) interval = 2000;
             if (interval > 60000) interval = 60000;
-            vTaskDelay(interval / portTICK_PERIOD_MS);
+            /* The interval can exceed WATCHDOG_TIMEOUT_MS: idle in steps. */
+            boot_diag_breadcrumb_update("poll_idle");
+            while (interval > 0) {
+                uint32_t step = interval > 1000 ? 1000 : interval;
+                vTaskDelay(pdMS_TO_TICKS(step));
+                esp_task_wdt_reset();
+                interval -= step;
+            }
         }
     }
 }
@@ -925,6 +940,15 @@ static void init_wifi(void)
 void app_main(void)
 {
     ESP_LOGI(TAG, "ESPGrowatt test starting");
+#if CONFIG_SPIRAM_USE_MALLOC && CONFIG_SPIRAM_XIP_FROM_PSRAM
+    /* Prefer PSRAM for packet-sized malloc/calloc requests before lwIP
+     * and Wi-Fi start. Explicit internal/DMA allocations are unaffected. */
+    const size_t internal_limit = 512;
+    if (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL > internal_limit &&
+        heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) > 0) {
+        heap_caps_malloc_extmem_enable(internal_limit);
+    }
+#endif
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_err_t nvs_err = nvs_flash_init();

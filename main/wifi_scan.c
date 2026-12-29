@@ -1,9 +1,9 @@
 #include "wifi_scan.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
@@ -46,7 +46,7 @@ static void wifi_scan_event_handler(void *arg, esp_event_base_t event_base, int3
             found = 0;
         }
         if (found > 0) {
-            records = calloc(found, sizeof(wifi_ap_record_t));
+            records = heap_caps_calloc(found, sizeof(*records), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
             uint16_t got = found;
             if (!records) {
                 esp_wifi_clear_ap_list();
@@ -103,7 +103,7 @@ static void wifi_scan_event_handler(void *arg, esp_event_base_t event_base, int3
             }
         }
     }
-    free(records);
+    heap_caps_free(records);
     s_scanning = false;
     if (done && done->status != 0) {
         snprintf(s_error, sizeof(s_error), "Scan failed");

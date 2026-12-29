@@ -53,8 +53,8 @@ while the battery type is Lithium. Communication protocol 0 is allowed
 as not set. `POST /toggle` also requires the PIN. `ENABLE_WRITE_TEST`
 is enforced: holding writes are blocked unless `ENABLE_WRITE_TEST=1`.
 `inverter_write_holding()` / `inverter_write_holding_async()` in
-`main/state.c`, the MQTT `command/toggle` / `command/output` paths in
-`main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers
+`main/state.c`, the MQTT `command/toggle` / `command/output` /
+`command/charger` paths in `main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers
 in `main/growatt_modbus.c` check `ENABLE_WRITE_TEST` and block / return
 `MB_ERR_INVALID_PARAMS` with a clear log when it is 0. When 1, writes are
 allowed (PIN still required for HTTP, PIN token still required for MQTT).

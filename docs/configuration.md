@@ -16,13 +16,13 @@
 | `MODBUS_RESPONSE_TIMEOUT_MS` | 1000 | Response timeout |
 | `MIN_COMMAND_GAP_MS` | 900 | Minimum gap between commands |
 | `POLL_INTERVAL_MS` | 5000 | Default poll interval (persisted via `poll_interval_ms`) |
-| `ENABLE_WRITE_TEST` | 1 | Holding writes are allowed. `inverter_write_holding()` / `inverter_write_holding_async()` in `main/state.c`, the MQTT `command/toggle` / `command/output` paths in `main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers in `main/growatt_modbus.c` return / block with a clear log when 0. When 1, writes are allowed; HTTP writes still require the device PIN and MQTT writes still require a PIN token. |
+| `ENABLE_WRITE_TEST` | 1 | Holding writes are allowed. `inverter_write_holding()` / `inverter_write_holding_async()` in `main/state.c`, the MQTT `command/toggle` / `command/output` / `command/charger` paths in `main/mqtt_client_app.c`, and `modbus_write_*()` / `modbus_set_*()` helpers in `main/growatt_modbus.c` return / block with a clear log when 0. When 1, writes are allowed; HTTP writes still require the device PIN and MQTT writes still require a PIN token. |
 | `WEB_PORT` | 80 | HTTP port |
 | `FAILSAFE_OUTPUT` | 1 | Wi-Fi failsafe: when 1, a Wi-Fi STA failure transition (first disconnect consumed by `wifi_monitor_task()` or retries exhausted in `wifi_fallback_to_ap()`) auto-re-enables the output via `wifi_failsafe_reenable_output()` when `holding_valid` and `holding[0] == 0x0100`, polling is enabled, and not paused (OTA). It queues `inverter_write_holding_async(0, 0x0000)`, guards against a pending write via `write_is_pending()`, and throttles to one attempt per 30 s. When 0, Wi-Fi failure only falls back to the recovery AP / reboots on the 5-minute timer without touching `holding[0]`. The AP retry timer is independent of this flag. Not triggered by MQTT/HTTP toggle requests. |
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.3.3` | UI version shown on the right side of the header menu (all six pages). Final 1.3.3: dashboard BMS ETA showing only Full while charging or Empty while discharging, not both labels at once. Source `1.3.3`. Live `.231` currently runs `ui` `1.3.3`, `partition` `ota_0`, `boot_count` 2554, `ota_state` 2, `health_ok` true. First final boot was 2551; extra reboots 2551 → 2554 are unexplained. The dashboard showed version `1.3.3` and `ETA BMS` / `Κενή —` while discharging. Display live `.230` currently reports `1.3.3`, `boot_count` 708. `.232` currently runs `1.3.3`, `boot_count` 32 |
+| `ESPGROWATT_VERSION` | `1.3.4` | UI version shown on the right side of the header menu (all six pages). The dashboard and JK-BMS page show live balancing separately from the balancer switch; no new settings. Dashboard BMS ETA shows only Full while charging or Empty while discharging. |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -35,14 +35,12 @@
   `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`. The inverter shares one
   lwIP socket table across httpd, MQTT, syslog UDP, TCP debug, and
   SNTP/DNS. Default `CONFIG_LWIP_MAX_SOCKETS=10` is exhausted once
-  dashboards hold HTTP keep-alives. Live `.231` currently runs
-  `1.3.3`; live `.232` currently runs `1.3.3`. Both include
-  this socket budget.
+  dashboards hold HTTP keep-alives.
 - PSRAM (inverter, mirroring `display/sdkconfig.defaults`):
   `CONFIG_SPIRAM=y`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_SPIRAM_SPEED_80M=y`,
   `CONFIG_SPIRAM_USE_MALLOC=y`, `CONFIG_SPIRAM_MEMTEST=n`,
   `CONFIG_SPIRAM_XIP_FROM_PSRAM=y`. This is required for the syslog client:
-  `syslog_client_init()` allocates the 32 × 256 B queue, the work buffers
+  `syslog_client_init()` allocates the 32-entry queue, worker scratch
   and the 6 KiB task stack with `MALLOC_CAP_SPIRAM`. With SPIRAM disabled
   those allocations return `NULL` deterministically (free_heap ~= internal
   DRAM only), the init returns without starting the task, and
@@ -61,12 +59,16 @@
   provisional hours require `|slope| >= 0.1` %/h; non-finite or
   `> 1000` h results stay `-1`. 1.3.2-rc7:
   display view 1 shows load % under CONSUMPTION and an ETA FULL /
-  ETA EMPTY / ETA block; views 2/3 keep `soc_sub`. Current source
-  is `1.3.3`. Live `.231` currently runs `1.3.3`,
-  `ota_0`, `boot_count` 2554, `ota_state` 2, `health_ok`
-  true. First final boot was 2551; extra reboots 2551 → 2554
-  are unexplained. Live `.232` currently runs `1.3.3`,
-  `boot_count` 32.
+  ETA EMPTY / ETA block; views 2/3 keep `soc_sub`.
+- Inverter allocation policy: with PSRAM present, `app_main()` calls
+  `heap_caps_malloc_extmem_enable(512)` before networking starts. Plain
+  `malloc()`/`calloc()` requests above 512 bytes prefer PSRAM; smaller
+  ones prefer internal RAM. Either falls back to the other if full.
+  This overrides the 16384-byte `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`
+  build default at runtime. Allocations with explicit internal or DMA
+  capabilities, including normal task stacks, are unaffected. The
+  `/status.json` and `/wifi_scan` response buffers and Wi-Fi scan
+  records request PSRAM explicitly, with no internal fallback.
 - NimBLE: `CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
   `CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y`.
 - LVGL (display only): `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the
@@ -84,10 +86,11 @@
   `esp_ota_begin()`, `esp_ota_end()`, and `esp_ota_set_boot_partition()`
   from a 16 KiB internal-DRAM task created early in `app_main()` before
   `web_ui_init()` (blocking, 30 s timeout, abort on timeout); `esp_ota_write()`
-  stays on the httpd task. `web_ui_init()` sets `stack_size = 32768`
-  (internal DRAM) and does **not** set `MALLOC_CAP_SPIRAM`.
-  1.3.2-rc8: `max_open_sockets=10`, `lru_purge_enable=true`, 120 s
-  OTA recv/send timeouts unchanged.
+  stays on the httpd task. `web_ui_init()` sets a 24 KiB stack
+  (`stack_size = 24 * 1024`, internal DRAM) and does **not** set `MALLOC_CAP_SPIRAM`.
+  `max_open_sockets=10`, `lru_purge_enable=true`, 5 s socket receive
+  and send waits. The [OTA handler](ota.md#upload-inverter) separately
+  allows 120 s of upload-body inactivity.
 - `display/main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `settings.c`, `wifi_app.c`, `mqtt_mon.c`, `model.c`, `logic.c`,
   `ui.c`, `ui_common.c`, `ui_state.c`, `ui_flow.c`, `ui_home.c`,
@@ -110,7 +113,11 @@ A dedicated high-priority `watchdog_heartbeat_task` (priority 13,
 above the NimBLE host task at 12 and `polling_task`/`tcp_debug_task` at 10)
 adds itself via `esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every
 1000 ms. `polling_task` also subscribes with `esp_task_wdt_add()` and
-feeds the watchdog on every loop iteration; the httpd task does not.
+feeds the watchdog on every loop iteration, after each Modbus
+chunk, after `poll_once()` and every 1 s while idle between polls (the
+poll interval can be up to 60 s); the httpd task does not subscribe.
+MQTT publishing runs inside `poll_once()` under a
+[6 s budget](mqtt.md#publishing-and-locking).
 v1.3.0-rc9: the heartbeat
 measures reset deltas, logs reset errors immediately, and logs a throttled
 (10 s or delta > 1100 ms) diagnostic line with uptime, reset count, last
@@ -122,8 +129,8 @@ and heartbeat creation success/failure with stack size. In 1.3.0-rc9 the
 `esp_task_wdt_isr_user_handler()` sets a deferred flag only (no locks, no
 `ESP_LOG`, no re-entering `esp_task_wdt_print_triggered_tasks()` — unsafe in
 ISR context); the heartbeat consumes it best-effort, but `trigger_panic=true`
-may reset before consumption. The diagnosable signal is the persisted
-last-panic record (see Panic logging below); `trigger_panic=true` remains
+may reset before consumption. Check the reset cause separately from
+any saved panic (see Panic logging below); `trigger_panic=true` remains
 the last resort. `sdkconfig.defaults`
 sets `CONFIG_ESP_TASK_WDT_EN=y` and `CONFIG_ESP_TASK_WDT_INIT=n` so
 the manual init is the sole startup init. If `esp_task_wdt_init()`
@@ -132,7 +139,7 @@ reconfigures to the 15 s / panic behaviour instead of failing.
 The display uses the same 15 s watchdog (`watchdog_init()` in
 `display/main/main.c`, heartbeat priority 11).
 
-## Panic logging (1.3.0-rc9)
+## Panic logging
 
 `__wrap_esp_panic_handler()` (`main/panic_capture.c`, linker wrap
 `-Wl,--wrap=esp_panic_handler` in `main/CMakeLists.txt`, same for the
@@ -143,19 +150,17 @@ volatile static RAM structure (`boot_diag_panic_ram_capture()`). No
 `ESP_LOG`, no locks, no heap, no scheduler, no NVS, no `g_state`/MQTT/
 polling calls in panic context — the rc2/rc3 handler called all of
 those and itself triggered "Interrupt wdt timeout on CPU0" panics.
-On next boot `boot_diag_init()` reads the RAM record, persists it to
-NVS `settings` (inverter) / `lcdmon` (display) via
-`boot_diag_panic_ram_persist()` (normal task context, proper error
-handling, generation-based dedup) and logs `Last panic: ...` via
-`ESP_LOGE` on serial. The RAM record is not cleared until the next
-panic. In 1.3.0-rc9 the RAM record lives in `.rtc_noinit`
-(`RTC_NOINIT_ATTR`) with a magic guard — normal `.bss` was cleared on
-reboot, so the rc4 RAM record was lost and `Last panic (RAM)` never
-appeared. Limitations: no record if the panic occurs before
-`nvs_flash_init()`. `GET /version` and `GET /status.json` (inverter)
-expose `last_panic_count/reason/task/pc/uptime_ms`; the display exposes
-them via `GET /version` and `GET /syslog_status`.
-Clean `esp_restart()` boots are logged separately from panics in the boot log.
+
+On the inverter, the handler publishes a complete capture in
+`.rtc_noinit` by setting its magic last. At the next boot,
+`boot_diag_init()` loads the [single `panic_v1` blob](persistence.md#boot--panic-keys)
+and saves any pending capture in normal task context. HTTP serves the
+cached result. Power-on discards pending RTC data, not saved history.
+A reset may bypass or interrupt the handler, and a storage failure may
+leave a capture unsaved. Check `reset_reason`, `panic_storage_err` and
+`panic_saved_this_boot` alongside `last_panic_count` on
+[`/version` or `/status.json`](web-ui.md#boot-diagnostics).
+Display panic storage in `lcdmon` is separate and unchanged.
 
 **Syslog boot report (inverter, 1.3.2-rc5):** `boot_diag_init()` runs
 before `init_wifi()` and `syslog_client_init()`, so it no longer calls
@@ -176,16 +181,18 @@ human-readable reset reason
 values), `boot_count`, stored NVS panic record if valid, RAM panic
 record if valid, previous-boot RTC breadcrumb if valid, and current
 free internal heap / largest free block. The worker does not call the
-report while holding `s_queue_mux`. Panic-handler capture stays
+report while holding the syslog spinlock. Panic-handler capture stays
 ISR/panic-safe (no syslog, locks, heap, or NVS).
 A `.rtc_noinit` breadcrumb is refreshed from the watchdog heartbeat
-(uptime/heap) and the polling loop (`polling` / `poll_off` / `modbus`);
-breadcrumb updates do not write NVS. This RC was OTA'd to `.231` for
-verification; collector content was not readable, so the boot_diag
-syslog lines were not observed on the collector. Device counters
-showed syslog sending after that boot, with boot-time drops remaining
-(`dropped_not_started` 11, `queue_drops` 8). The inverter reboot
-cause is not closed (`last_panic_count` is still 0).
+(uptime/heap only) and the polling task, which sets the action:
+`polling` or `poll_off` at loop start, then `mqtt_service`,
+`inverter_write`, `modbus`, `mqtt_status`, `mqtt_holding`, `mqtt_jk`,
+`inverter_write` and `poll_idle`. The heartbeat keeps the last action, so
+after a polling-task watchdog reset it names the stage that was running.
+Breadcrumb updates do not write NVS. The internal 8-bit heap sample
+is taken before locking; only RTC updates are protected by the
+breadcrumb spinlock. `/version` exposes the previous boot's sample
+as `prev_breadcrumb`.
 
 **Panic-flow audit (1.3.0-rc9):** the `1.3.0-rc6` loop was not an IWDT
 timeout (0 IWDT panics, 28 `IllegalInstruction` in ~90 s) but a lock-held
@@ -195,7 +202,7 @@ every `ESP_LOG`/`syslog_client_*` in `mqtt_client_service()`,
 nested `mqtt_state_lock()` calls, and audits all `portENTER_CRITICAL` /
 mutex sections in `main/`, `display/main/` and `syslog_client.c` /
 `state.c` / `jk_bms_ble.c` for the same pattern. `syslog_client_log_v()`
-holds `s_queue_mux` only for queue formatting and never logs inside it;
+does not format messages or log under the inverter queue spinlock;
 `boot_diag_panic_ram_capture()` and `__wrap_esp_panic_handler()` are
 ISR-safe (no locks/heap/NVS/scheduler) and defer NVS persistence to boot.
 The display's `GET /version` unreachable on `192.168.8.230` is an
@@ -405,8 +412,8 @@ a deferred `mqtt_client_start()` sets `enabled=true` explicitly, and
 (STA IP via `IP_EVENT_STA_GOT_IP` or AP fallback). `mqtt_client_start()`
 guards re-entry (already connected) and defers when Wi-Fi is not ready;
 the Wi-Fi IP handler only notifies (`mqtt_client_notify_wifi_ready()`).
-Init/start/stop are serialized by `s_mqtt_mutex` (also protecting publish
-topic-prefix snapshots and the `connected` flag), and
+Init/start/stop are serialized by `s_mqtt_mutex` (see
+[MQTT locking](mqtt.md#publishing-and-locking)), and
 `mqtt_client_service()` consumes pending/reconnect flags under a
 spinlock. Backoff (5 s -> 10 s -> 30 s), `ENABLE_WRITE_TEST`, and the
 15 s watchdog are unchanged.
@@ -456,14 +463,13 @@ user-set hosts are untouched. The change takes effect without a
 `POST /syslog_config` on already-flashed devices.
 
 Delivery: UDP only, RFC 5424
-`<priority>1 <ISO8601> <MAC-hex hostname> <tag> <procId> <msgId> <structuredData> <msg>`
-(facility 1, version 1). The priority is computed in
-`syslog_client_log_v()` from the level as `(1 << 3) + severity`:
+`<priority>1 <ISO8601> <hostname> <tag> <procId> <msgId> <structuredData> <msg>`
+(facility 1, version 1). Priority is `(1 << 3) + severity`:
 DEBUG -> `<15>1` (severity 7), INFO -> `<14>1` (severity 6),
 WARN -> `<12>1` (severity 4), ERROR -> `<11>1` (severity 3);
 unknown levels default to WARN (`<12>1`).
 
-Structured Data: `syslog_client_log_v()` emits a real Proc ID (last
+Structured Data: each record includes a Proc ID (last
 two MAC bytes as 4 hex digits, e.g. `d34e`; never `-`, fallback `0000`
 if the MAC cannot be read), a monotonic Msg ID (`MSG-%06lu`, incremented
 under the queue lock), and one Structured Data element before the MSG:
@@ -474,32 +480,33 @@ come from the effective syslog config, and `"`/`\`/`]` in values are
 escaped per RFC 5424 (`syslog_escape_sd()`). Example:
 `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowatt d34e MSG-000001
 [syslog@32473 level="info" tag="ESPGrowatt" host="10.0.0.2" port="5514"]
-Hello, world`. `syslog_client_log_v()` no longer allocates
-`record[2048]`, `sd[512]`, or `msg[352]` (or the other
-`ts`/`hostname`/`tag`/`host`/`tag_esc`/`host_esc`/`proc_id`/`msg_id`
-buffers) on the caller stack. The buffers are allocated once in
-`syslog_client_init()` via `syslog_alloc_work_buffers()` with
-`heap_caps_malloc()` (PSRAM, `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`,
-matching the queue allocation) and reused under `syslog_lock_queue()`;
-the record is written directly into the 256-byte queue entry via
-`snprintf(s_queue[s_queue_tail], SYSLOG_QUEUE_LEN, ...)` with explicit
-truncation handling (negative return → empty entry; `written >=
-SYSLOG_QUEUE_LEN` → enforce NUL termination at the last byte).
-`s_work_msg` is `SYSLOG_QUEUE_LEN - 160` (96 B) and `s_work_sd` is 512 B.
-No `CONFIG_MAIN_TASK_STACK_SIZE` change.
+Hello, world`.
 
-Scrubbing: `syslog_scrub()` runs before the level check in
-`syslog_client_log_v()`, so it must never hang. The scrub only redacts a
-key immediately followed by `=`, advances monotonically past the
-redacted value (`val_end`), and never rescans from the message start;
-a bounded iteration cap (32) is a final safety net. It still redacts
-`password=/passwd=/pin=/token=` values (10+ character values) and the
-default password `test1234` as defence in depth. Timestamp is SNTP-synced
-UTC when available, otherwise the `esp_timer` monotonic time mapped onto
-the epoch. A bounded PSRAM queue (32 x 256 B, drop-oldest) is drained by
-a dedicated low-priority task (PSRAM stack 6 KiB) using non-blocking
-`sendto()` (100 ms `SO_SNDTIMEO`). Enqueue never blocks `poll_once()`,
-`mqtt_client_service()`, `watchdog_heartbeat_task`, or the LVGL task.
+**Inverter queue:** producers check the level, then format and scrub
+the message in a local 96-byte buffer outside the spinlock. The PSRAM
+queue holds **32 structured entries** (timestamp, sequence ID, level,
+configuration snapshot and message), dropping the oldest when full.
+Timestamps use SNTP-synced UTC when available, otherwise monotonic time
+mapped onto the epoch. Producers never look up the hostname or wait for
+the worker. The spinlock protects only fixed-size copies and counters
+or flags; no formatting, logging, blocking calls or network I/O run
+under it.
+
+The worker copies one entry, releases the lock, then resolves the
+destination and formats the RFC 5424 record in private PSRAM scratch.
+It reads `device_id` under the app-state mutex, falling back to MAC hex
+or `unknown`. The **256-byte wire buffer** is not the queue entry size:
+long records can be truncated to 255 bytes plus NUL. The worker uses
+the current destination for delivery and the entry snapshot for the
+record's tag and structured data. A failed resolution requeues the
+entry if space remains, preserving timestamp and ID; a failed `sendto()`
+drops it. The display retains its separate 32 × 256 B queue.
+
+`syslog_scrub()` makes a bounded pass over `password=`, `passwd=`,
+`pin=` and `token=` fields. In-place replacement requires enough space
+for `[REDACTED]` (10 bytes); never rely on it to hide shorter values.
+
+The low-priority worker (PSRAM stack 6 KiB) sets `SO_SNDTIMEO` to 100 ms.
 The worker gates on Wi-Fi readiness (`mqtt_client_wifi_ready()` on the
 inverter, `wifi_app_connected()` on the display) and pauses on OTA
 (`polling_is_paused()` / `mqtt_mon_is_paused()` / `syslog_client_pause()`).
@@ -529,10 +536,8 @@ forwarding (poll chunk failures, write blocked/failed, STA retries/AP
 fallback, watchdog/CRC, NVS, MQTT, OTA, JK-BMS). DEBUG (0) is
 available via `POST /syslog_config?level=0` or the display
 `SETUP_SYSLOG` page. The `parse_metrics()` / `refresh_home()` diagnostics
-are throttled to once per 10 s per device. No Wi-Fi/MQTT passwords,
-device PINs, or Modbus/MQTT payloads are sent (the client scrubs
-`password=/passwd=/pin=/token=` values and the default password
-`test1234` as defence in depth).
+are throttled to once per 10 s per device. Callers must not log Wi-Fi/MQTT
+passwords, device PINs or Modbus/MQTT payloads.
 
 Inverter HTTP: `POST /syslog_config` (PIN-protected,
 `?host=&port=&tag=&enabled=&level=`, `level=0` DEBUG / `1` INFO /
@@ -564,24 +569,8 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display firmware is v1.3.3 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# Live display .230 currently reports 1.3.3, ota_1, boot_count 708,
-# health_ok true, version v1.1.14-20-g3e58de0-dirty. LCD layout
-# was not visually confirmed.
-# Inverter source is 1.3.3. Final 1.3.3 was OTA'd to .231, then
-# .232, then display .230. Live .231 GET /version
-# (2026-12-29 15:29): ui 1.3.3, ota_0, boot_count 2554,
-# rollback_count 3, ota_state 2, health_ok true,
-# version v1.1.14-20-g3e58de0. First final boot was 2551.
-# During the 120 s hold boot_count rose 2551 -> 2552; later
-# rechecks found 2553, then 2554 between 15:26 and 15:27.
-# From 15:27 through 15:29 boot_count stayed 2554.
-# Extra reboots 2551 -> 2554 are unexplained;
-# last_panic_count stayed 0.
-# The dashboard showed version 1.3.3 and ETA BMS / Κενή —
-# while discharging.
-# Live .232: ui 1.3.3, ota_0, boot_count 32, health_ok true,
-# version v1.1.14-20-g3e58de0. A 60 s hold kept 32.
+# Display and inverter source: 1.3.4 (`DISPLAY_VERSION` in
+# display/main/ui_common.h mirrors ESPGROWATT_VERSION). RC tests: .231 only.
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,
 # dot-truncated status + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT

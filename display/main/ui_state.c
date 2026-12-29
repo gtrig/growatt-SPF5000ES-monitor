@@ -21,7 +21,7 @@ void clear_ptrs(void)
     device_state.badge_color = 0;
     device_state.inv_out = device_state.inv_load = device_state.inv_prio = device_state.inv_chg = NULL;
     device_state.inv_energy = device_state.inv_temp = device_state.inv_heat = device_state.inv_mqtt = device_state.inv_err = NULL;
-    for (int i = 0; i < 4; i++) device_state.prio_btn[i] = NULL;
+    device_state.out_prio_dd = device_state.chg_prio_dd = NULL;
     for (int i = 0; i < 3; i++) device_state.bms_btn[i] = NULL;
     device_state.bat_soc = device_state.bat_pack = device_state.bat_sub = device_state.bat_cells = NULL;
     device_state.bat_delta = device_state.bat_cell_sub = device_state.bat_mos = device_state.bat_age = NULL;

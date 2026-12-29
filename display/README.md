@@ -15,28 +15,20 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.3.3`
+The home header shows the display firmware version as `ESPGrowatt v1.3.4`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.3.3 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.3`).
-Source `DISPLAY_VERSION` is `1.3.3` (version bump only; LCD behaviour
-unchanged). Live display `.230`
-currently reports `ui` `1.3.3`, `partition` `ota_1`,
-`boot_count` 708, `rollback_count` 0, `ota_state` 1,
-`health_ok` true, `last_panic_count` 0, `version`
-`v1.1.14-20-g3e58de0-dirty`. Pre-OTA it was `1.3.2`
-boot 707. OTA used `POST /ota`. `GET /syslog_status`:
-enabled, host `10.0.0.2:5514`, tag `ESPGrowattDisplay`,
-hostname `GRWDisplay`, `sent` 83, `dropped` 0.
-LCD layout was not visually confirmed.
-Inverter source is `1.3.3`. Final `1.3.3` was OTA'd to
-`.231`, then `.232`. Live `.231` currently runs inverter
-`1.3.3` (`ota_0`, `boot_count` 2554, `ota_state` 2,
-`health_ok` true). First final boot was 2551; extra reboots
-2551 → 2554 are unexplained. Live `.232` currently runs
-`1.3.3` (`ota_0`, `boot_count` 32).
+`LCD monitor v1.3.4 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION`. The web balancer
+summary and reliability changes are inverter-only. Display source
+`1.3.4` replaces the Inverter tab's four priority buttons with
+[two source-priority dropdowns](#what-it-does). Final `1.3.4` was OTA'd
+to display `.230` (`ota_0`, `boot_count` 710, `health_ok` true; verified
+via HTTP endpoints only — on-screen touch dropdowns remain a user visual
+check).
+See the [device snapshot](../docs/README.md#current-status) for installed versions.
+
 Display ETA consumes the inverter MQTT ETA topics.
-Source inverter `1.3.3` publishes those topics whenever JK is
+The inverter publishes those topics whenever JK is
 fresh, including provisional hours, and rejects absurd hours.
 Display source rejects non-finite / `> 1000` h MQTT hours in
 `battery_estimate_minutes()`. Historical `.231`
@@ -873,9 +865,27 @@ values and the default password `test1234`). `GET /syslog_status`
   The inverter's own JK-BMS `online` flag still uses 15 s.
 - Controls send PIN-protected MQTT commands to the selected device:
   polling start/stop, poll now, output on/off, and reboot. Output and
-  reboot ask for a stronger confirm. The Inverter tab sets output source
-  priority. The Battery tab switches JK-BMS charge, discharge, and
-  emergency mode.
+  reboot ask for a stronger confirm. The Battery tab switches JK-BMS
+  charge, discharge, and emergency mode.
+- The Inverter tab has two dropdowns, side by side:
+  - **Output source priority**: SBU, Solar first, Utility first, SUB
+    (`<growatt>/command/output`).
+  - **Charger source priority**: Solar first, Solar and utility, Only
+    solar (`<growatt>/command/charger`).
+
+  Picking an option checks for a saved PIN, then asks for confirmation;
+  nothing is sent until **Send**. Without a PIN it opens Edit device.
+  The dropdowns follow the values reported by the inverter, except while
+  a list is open or its own confirmation is showing. After Cancel or Send
+  they return to the reported value, so a sent change appears only once
+  the inverter reports it. They show `-` until a valid value arrives.
+  The Priority and Charge source rows above remain as read-only
+  confirmation. Before settings arrive, those rows and the home cards
+  show `Unknown`.
+
+  The charger dropdown needs inverter firmware `1.3.4` or newer.
+  Older firmware ignores the command, although the display still shows
+  "Command sent". See [MQTT commands](../docs/mqtt.md#source-priority-commands).
 - Ping and restart via TCP 1234 (v1.2.11): each device may carry an
   optional IPv4 `ip` address, shown and edited in Settings. The Controls
   tab gains Ping and Restart buttons and an IP/status line. `Ping` sends

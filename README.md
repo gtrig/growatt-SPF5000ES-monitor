@@ -3,34 +3,28 @@
 ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
 readings on the LAN, MQTT, and the JK-BMS over BLE. Current source
-version: `1.3.3` (`ESPGROWATT_VERSION` in `main/config.h`).
-Final release: web UI English/Greek, dashboard layout, Greek
+version: `1.3.4` (`ESPGROWATT_VERSION` in `main/config.h`).
+The dashboard and JK-BMS page show live balancer activity and signed
+amps. [High/low cells are estimates](docs/jk-bms-ble.md#live-balancing-get-jk_bms),
+not IDs reported by the BMS.
+`1.3.4` adds [reset and memory diagnostics](docs/web-ui.md#boot-diagnostics),
+bounds browser polling, moves syslog record formatting to the worker,
+prefers PSRAM for larger allocations and
+[bounds MQTT publishing](docs/mqtt.md#publishing-and-locking) in the
+polling task. It also adds an MQTT
+[charger priority command](docs/mqtt.md#commands-subscribe) and
+[source-priority dropdowns](display/README.md#what-it-does) on the
+display's Inverter tab. Final `1.3.4` was OTA'd to `.231`, `.232`, and
+display `.230` with brief post-OTA HTTP checks (a longer soak was
+skipped at the user's direction; display touch dropdowns remain a user
+visual check). See the [device snapshot](docs/README.md#current-status)
+for installed versions and the earlier RC test results.
+
+Previous final release (`1.3.3`): web UI English/Greek, dashboard layout, Greek
 inverter wording, and dashboard BMS ETA showing only Full while
-charging or Empty while discharging. Final `1.3.3` was OTA'd
-to `.231`, then `.232`, then display `.230`.
-Live `.231` `GET /version` (2026-12-29 15:29):
-`version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
-`partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
-`ota_state` 2, `health_ok` true, `health_reason`
-`first successful poll + MQTT connected`,
-`last_panic_count` 0. First final boot was 2551. During the
-120 s hold `boot_count` rose 2551 → 2552; later rechecks
-found 2553, then 2554 between 15:26 and 15:27. From 15:27
-through 15:29 `boot_count` stayed 2554. Extra reboots
-2551 → 2554 are unexplained; `last_panic_count` stayed 0.
-The `.231` dashboard showed
-version `1.3.3` and `ETA BMS` / `Κενή —` while discharging.
-HTTP `last_panic_count` stays 0 because IWDT does not persist the
-NVS panic record. Current source still requires `|slope| >= 0.1` %/h
-and rejects non-finite / `> 1000` h values. Historical IWDT
-reboots remain a known open issue; the stuck path is not proven.
-`.232` `GET /version`: `ui` `1.3.3`, `partition` `ota_0`,
-`boot_count` 32, `health_ok` true, `version`
-`v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
-Display source is `1.3.3`. Live display `.230` currently
-reports `ui` `1.3.3`, `ota_1`, `boot_count` 708,
-`health_ok` true, `version` `v1.1.14-20-g3e58de0-dirty`.
-LCD layout was not visually confirmed.
+charging or Empty while discharging.
+The cause of historical interrupt-watchdog resets is still unproven.
+A zero panic count does not rule out a watchdog reset.
 
 ## What it does
 
@@ -66,8 +60,8 @@ LCD layout was not visually confirmed.
   human-readable reset reason, `boot_count`, stored/RAM panic records if
   valid, previous-boot RTC breadcrumb, and current heap.
   `boot_diag_init()` still runs before syslog and logs those facts to
-  serial only. The report is not queued during the Wi-Fi wait, so later
-  boot logs cannot drop it from the 32-entry queue. Other early
+  serial only. The report skips the Wi-Fi wait, but delivery remains
+  best-effort through the [32-entry queue](docs/configuration.md#syslog). Other early
   `syslog_client_*` calls (watchdog init, CRC, Wi-Fi join) still happen
   before syslog start and can increment `dropped_not_started`. After
   the `.231` OTA of `1.3.2-rc5`, `GET /syslog_status` showed syslog
@@ -102,9 +96,8 @@ LCD layout was not visually confirmed.
   The web dashboard BMS ETA card shows only Full while charging
   or Empty while discharging, not both labels at once. The
   `/jk-bms` page shows only the relevant direction and does not
-  require `estimate_valid`. Current source is `1.3.3`.
-  Live `.231` currently runs `1.3.3`.
-  Live `.232` currently runs `1.3.3`. Live `.231`
+  require `estimate_valid`.
+  Historical `.231`
   `GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
   `time_to_full_h` -1, `time_to_empty_h` -1,
   `estimate_valid` false, `trend_sample_count` 8. Last
@@ -216,5 +209,3 @@ Live log lines (`Input poll ...`, `Holding poll ...`, `TX: ...`, `RX: ...`)
 are also streamed to any connected TCP client as they happen.
 1.3.2-rc8: each accepted client sets `SO_RCVTIMEO` to 60 s and an
 idle or stuck debug client is closed. The command set is unchanged.
-Live `.231` currently runs `1.3.3`. This documentation
-pass did not re-read TCP debug.

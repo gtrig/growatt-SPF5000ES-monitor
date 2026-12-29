@@ -3,10 +3,8 @@
 #include <stdint.h>
 #include "esp_ota_ops.h"
 
-/* RAM-only panic record (1.3.0-rc4): captured from panic_info_t in
- * __wrap_esp_panic_handler() with no locks, no scheduler, no heap, no NVS.
- * Persisted to NVS on next boot by boot_diag_init() via
- * boot_diag_panic_ram_persist(). Do not clear until the next panic. */
+/* Last durable panic. Fields unavailable in panic context remain zero;
+ * a previous-boot breadcrumb is a separate, not necessarily related event. */
 typedef struct {
     uint32_t panic_count;
     char reason[64];
@@ -25,13 +23,12 @@ typedef struct {
     bool polling_paused;
     bool polling_enabled;
     bool valid;
+    uint32_t generation;
 } panic_record_t;
 
-/* Volatile RAM panic record (1.3.0-rc5): stored in .rtc_noinit so it
- * survives a reboot (normal .bss is cleared on reset — the rc4 RAM
- * record was lost, so "Last panic (RAM)" never appeared). generation
- * increments on each panic; NVS stores last_persisted_generation to
- * avoid duplicate writes. magic validates the record after boot. */
+/* RTC generation counts captures within one retained-memory epoch.
+ * base_count is assigned in normal boot context before the first NVS
+ * write, so retries target the same cumulative count across resets. */
 typedef struct {
     bool valid;
     uint32_t magic;
@@ -42,6 +39,7 @@ typedef struct {
     uint32_t pc;
     uint32_t sp;
     int exception;
+    uint32_t base_count;
 } panic_ram_record_t;
 
 typedef struct {
@@ -54,7 +52,20 @@ typedef struct {
     char health_reason[64];
     uint64_t last_boot_ms;
     uint64_t last_mark_valid_ms;
+    int reset_reason; /* esp_reset_reason_t, independent of panic history */
+    esp_err_t panic_storage_err;
+    bool panic_saved_this_boot;
 } boot_diag_info_t;
+
+/* Each worker samples only its own stack. No saved task handles. */
+typedef enum {
+    BOOT_STACK_POLLING,
+    BOOT_STACK_JK_BMS,
+    BOOT_STACK_SYSLOG,
+    BOOT_STACK_COUNT
+} boot_stack_task_t;
+void boot_diag_sample_stack(boot_stack_task_t task);
+int boot_diag_stack_hwm_bytes(boot_stack_task_t task); /* -1 if unavailable */
 
 /* RTC .rtc_noinit breadcrumb (1.3.2-rc5): updated during normal running
  * (watchdog heartbeat / polling loop). Survives panic/watchdog/brownout
@@ -103,7 +114,7 @@ void boot_diag_start_health_check(void);
 void boot_diag_mark_valid(bool health_ok, const char *reason);
 /* Get a snapshot for GET /version. */
 void boot_diag_get_info(boot_diag_info_t *out);
-/* Get the last panic record (valid==false if none stored). */
+/* Get the boot cache only (valid==false if none stored/readable). */
 void boot_diag_get_last_panic(panic_record_t *out);
 /* Capture a panic in volatile RAM only. Called from
  * __wrap_esp_panic_handler() — no ESP_LOG, no locks, no scheduler, no heap,
@@ -112,7 +123,6 @@ void boot_diag_get_last_panic(panic_record_t *out);
 void boot_diag_panic_ram_capture(const void *info);
 /* Get the volatile RAM panic record (valid==false if none captured). */
 bool boot_diag_panic_ram_get(panic_ram_record_t *out);
-/* Persist the volatile RAM panic record to NVS (normal task context,
- * proper error handling). No-op if already persisted for this generation.
- * Does not clear the RAM record. */
+/* Load the durable record and persist a pending capture, at boot only,
+ * before starting other tasks. Idempotent; no writes for old captures. */
 esp_err_t boot_diag_panic_ram_persist(void);

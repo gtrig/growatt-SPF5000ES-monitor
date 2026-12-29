@@ -39,8 +39,10 @@ bool syslog_client_is_paused(void);
  * 4 hex digits, never "-"), a monotonic Msg ID ("MSG-%06u"), and one
  * Structured Data element [syslog@32473 level="..." tag="..." host="..."
  * port="..."] before the MSG, so Sloggo decodes procId/msgId/structuredData.
- * Non-blocking: drops oldest on a full queue (32 x 256 B) and never blocks
- * the caller. Callers must not pass Wi-Fi/MQTT passwords, device PINs, or
+ * Non-blocking: drops oldest on a full 32-entry queue. Producers use a
+ * 96-byte message buffer and never acquire the app-state mutex. The worker
+ * looks up the hostname and formats the 256-byte record outside spinlocks.
+ * Callers must not pass Wi-Fi/MQTT passwords, device PINs, or
  * Modbus payloads; the client scrubs password/passwd/pin/token= values and
  * the default password "test1234" as defence in depth. */
 void syslog_client_log(int level, const char *fmt, ...);

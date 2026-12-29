@@ -37,6 +37,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -59,14 +60,22 @@ static volatile uint64_t s_last_mark_valid_ms = 0;
 static volatile bool s_health_check_started = false;
 static volatile bool s_health_check_done = false;
 
-/* Volatile RAM panic record (1.3.0-rc6). RTC_NOINIT_ATTR places it in
- * .rtc_noinit — survives reboot (normal .bss is cleared on reset, so
- * the rc4 RAM record was lost before boot_diag_init() could read it).
- * Only written from __wrap_esp_panic_handler() via
- * boot_diag_panic_ram_capture(); only read/persisted from
- * boot_diag_init() (normal task context). */
-#define PANIC_RAM_MAGIC 0xA5A5A5A5u
+/* Distinguish a complete capture from an acknowledged one. Neither magic
+ * matches the old RTC layout, which replayed even stale records on boot. */
+#define PANIC_RAM_MAGIC 0x50414E31u
+#define PANIC_RAM_SAVED 0x50414E32u
 static volatile panic_ram_record_t s_panic_ram RTC_NOINIT_ATTR;
+
+/* One versioned NVS value: a reset cannot expose a new count with the
+ * previous reason/PC, or vice versa. Never merge partial legacy keys. */
+#define PANIC_KEY "panic_v1"
+_Static_assert(sizeof(PANIC_KEY) <= NVS_KEY_NAME_MAX_SIZE, "panic key too long");
+typedef struct {
+    uint32_t count, generation, pc, sp;
+    int32_t core, exception;
+    char reason[64], description[64];
+} panic_blob_v1_t;
+_Static_assert(sizeof(panic_blob_v1_t) == 152, "change key for new panic format");
 
 /* Previous-boot breadcrumb snapshot and live RTC breadcrumb (1.3.2-rc5).
  * s_breadcrumb is RTC_NOINIT so it survives a reset; s_prev_breadcrumb
@@ -85,7 +94,43 @@ static panic_record_t s_last_panic_cached;
 static panic_ram_record_t s_ram_panic_cached;
 static volatile bool s_ram_panic_cached_valid = false;
 static volatile int s_ram_persist_err = 0;
-static volatile bool s_init_done = false;
+static bool s_panic_saved_this_boot;
+
+/* One writer per slot. Limit the watermark scan (linear in unused stack)
+ * even when the syslog queue is full or polling is disabled. ESP-IDF on
+ * Xtensa reports bytes, not 32-bit words. Store +1 to distinguish zero
+ * bytes remaining from a task that has not reported yet. */
+static atomic_uint s_stack_hwm[BOOT_STACK_COUNT];
+
+void boot_diag_sample_stack(boot_stack_task_t task)
+{
+    static TickType_t last[BOOT_STACK_COUNT];
+    if ((unsigned)task >= BOOT_STACK_COUNT) return;
+    TickType_t now = xTaskGetTickCount();
+    if (now - last[task] < pdMS_TO_TICKS(5000) &&
+        atomic_load_explicit(&s_stack_hwm[task], memory_order_relaxed)) return;
+    last[task] = now;
+    atomic_store_explicit(&s_stack_hwm[task], uxTaskGetStackHighWaterMark(NULL) + 1,
+                          memory_order_relaxed);
+}
+
+int boot_diag_stack_hwm_bytes(boot_stack_task_t task)
+{
+    if ((unsigned)task >= BOOT_STACK_COUNT) return -1;
+    return (int)atomic_load_explicit(&s_stack_hwm[task], memory_order_relaxed) - 1;
+}
+
+static void panic_copy_text(volatile char *dst, size_t cap, const char *src)
+{
+    size_t i = 0;
+    if (src) {
+        while (i + 1 < cap && src[i]) {
+            dst[i] = src[i];
+            i++;
+        }
+    }
+    while (i < cap) dst[i++] = '\0';
+}
 
 /* Capture a panic in volatile RAM only. ISR-safe: no locks, no heap,
  * no scheduler, no NVS, no g_state/mqtt/polling calls. Reads only
@@ -96,116 +141,117 @@ void boot_diag_panic_ram_capture(const void *info)
 {
     const panic_info_t *pi = (const panic_info_t *)info;
     if (!pi) return;
-    if (s_panic_ram.magic != PANIC_RAM_MAGIC) s_panic_ram.generation = 0;
-    s_panic_ram.valid = true;
-    s_panic_ram.magic = PANIC_RAM_MAGIC;
+    uint32_t magic = s_panic_ram.magic;
+    s_panic_ram.magic = 0;
+    if (magic != PANIC_RAM_MAGIC && magic != PANIC_RAM_SAVED) {
+        s_panic_ram.generation = 0;
+        s_panic_ram.base_count = UINT32_MAX;
+    }
     s_panic_ram.generation++;
-    if (pi->reason) strncpy(s_panic_ram.reason, pi->reason, sizeof(s_panic_ram.reason)-1);
-    else s_panic_ram.reason[0] = '\0';
-    if (pi->description) strncpy(s_panic_ram.description, pi->description, sizeof(s_panic_ram.description)-1);
-    else s_panic_ram.description[0] = '\0';
+    panic_copy_text(s_panic_ram.reason, sizeof(s_panic_ram.reason), pi->reason);
+    panic_copy_text(s_panic_ram.description, sizeof(s_panic_ram.description), pi->description);
     s_panic_ram.core = pi->core;
     s_panic_ram.pc = pi->addr ? (uint32_t)(uintptr_t)pi->addr : 0;
     s_panic_ram.sp = pi->frame ? ((XtExcFrame *)pi->frame)->a1 : 0;
     s_panic_ram.exception = (int)pi->exception;
+    s_panic_ram.valid = true;
+    s_panic_ram.magic = PANIC_RAM_MAGIC; /* publish last */
 }
 
 bool boot_diag_panic_ram_get(panic_ram_record_t *out)
 {
     if (!out) return false;
-    /* 1.3.0-rc6: magic guards against stale garbage after a cold reset
-     * (.rtc_noinit is not zeroed at boot). generation>0 required so
-     * boot_diag_init() logs even if valid was not set (e.g. capture
-     * interrupted) — test path for "Last panic (RAM)" visibility. */
-    if (s_panic_ram.magic != PANIC_RAM_MAGIC || s_panic_ram.generation == 0) return false;
-    *out = *(panic_ram_record_t *)&s_panic_ram;
+    uint32_t magic = s_panic_ram.magic;
+    if ((magic != PANIC_RAM_MAGIC && magic != PANIC_RAM_SAVED) ||
+        !s_panic_ram.valid || !s_panic_ram.generation) return false;
+    *out = s_panic_ram;
+    out->reason[sizeof(out->reason) - 1] = '\0';
+    out->description[sizeof(out->description) - 1] = '\0';
     return true;
 }
 
-/* Persist the volatile RAM panic record to NVS (normal task context).
- * No-op if this generation was already persisted. Does not clear the
- * RAM record (next panic overwrites it). */
+static void panic_cache(const panic_blob_v1_t *blob)
+{
+    panic_record_t *rec = &s_last_panic_cached;
+    rec->panic_count = blob->count;
+    rec->generation = blob->generation;
+    rec->pc = blob->pc;
+    rec->sp = blob->sp;
+    rec->core = blob->core;
+    rec->exception = blob->exception;
+    memcpy(rec->reason, blob->reason, sizeof(rec->reason));
+    memcpy(rec->description, blob->description, sizeof(rec->description));
+    rec->valid = true;
+}
+
+/* Boot only. Pin the durable baseline in RTC *before* writing flash.
+ * A reset between set/commit and acknowledgement then targets exactly
+ * the same count. If RTC was lost, the first capture starts at generation
+ * one relative to the durable count, not the previous RTC generation.
+ * Multiple captures before a successful write retain the latest details
+ * and account for each capture. Never assume a read failure means zero. */
 esp_err_t boot_diag_panic_ram_persist(void)
 {
-    panic_ram_record_t ram;
-    if (!boot_diag_panic_ram_get(&ram)) return ESP_OK;
-    nvs_handle_t h = 0;
-    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
-        ESP_LOGW(TAG, "panic_ram_persist: nvs_open failed");
-        return ESP_FAIL;
+    memset(&s_last_panic_cached, 0, sizeof(s_last_panic_cached));
+    panic_ram_record_t *ram = &s_ram_panic_cached;
+    s_ram_panic_cached_valid = s_panic_ram.magic == PANIC_RAM_MAGIC && boot_diag_panic_ram_get(ram);
+    s_panic_saved_this_boot = false;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    panic_blob_v1_t blob = {0};
+    size_t size = sizeof(blob);
+    err = nvs_get_blob(h, PANIC_KEY, &blob, &size);
+    if (err == ESP_OK) {
+        if (size != sizeof(blob) || !blob.count || !blob.generation ||
+            blob.generation > blob.count || blob.reason[sizeof(blob.reason) - 1] ||
+            blob.description[sizeof(blob.description) - 1]) {
+            err = ESP_ERR_INVALID_STATE;
+            goto done;
+        }
+        panic_cache(&blob);
+    } else if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_OK;
+    } else {
+        goto done;
     }
-    uint32_t persisted_gen = 0;
-    nvs_get_u32(h, "last_panic_generation", &persisted_gen);
-    if (ram.generation <= persisted_gen) {
-        nvs_close(h);
-        return ESP_OK;
+    if (!s_ram_panic_cached_valid) goto done;
+    if (ram->base_count == UINT32_MAX) {
+        ram->base_count = s_last_panic_cached.panic_count;
+        s_panic_ram.base_count = ram->base_count;
     }
-    uint32_t prev_count = 0;
-    nvs_get_u32(h, "last_panic_count", &prev_count);
-    nvs_set_u32(h, "last_panic_count", prev_count + 1);
-    nvs_set_u32(h, "last_panic_generation", ram.generation);
-    nvs_set_u32(h, "last_panic_pc", ram.pc);
-    nvs_set_u32(h, "last_panic_sp", ram.sp);
-    nvs_set_i32(h, "last_panic_core", ram.core);
-    nvs_set_i32(h, "last_panic_exc", ram.exception);
-    if (ram.reason[0]) nvs_set_str(h, "last_panic_reason", ram.reason);
-    if (ram.description[0]) nvs_set_str(h, "last_panic_desc", ram.description);
-    esp_err_t commit_err = nvs_commit(h);
+    if (ram->generation > UINT32_MAX - ram->base_count) {
+        err = ESP_ERR_INVALID_STATE;
+        goto done;
+    }
+    uint32_t target = ram->base_count + ram->generation;
+    if (target > s_last_panic_cached.panic_count) {
+        blob.count = target;
+        blob.generation = ram->generation;
+        blob.pc = ram->pc;
+        blob.sp = ram->sp;
+        blob.core = ram->core;
+        blob.exception = ram->exception;
+        memcpy(blob.reason, ram->reason, sizeof(blob.reason));
+        memcpy(blob.description, ram->description, sizeof(blob.description));
+        err = nvs_set_blob(h, PANIC_KEY, &blob, sizeof(blob));
+        if (err == ESP_OK) err = nvs_commit(h);
+        if (err != ESP_OK) goto done;
+        panic_cache(&blob);
+        s_panic_saved_this_boot = true;
+    } else {
+        s_ram_panic_cached_valid = false; /* already durable; don't replay */
+    }
+    s_panic_ram.magic = PANIC_RAM_SAVED;
+done:
     nvs_close(h);
-    if (commit_err != ESP_OK) {
-        ESP_LOGW(TAG, "panic_ram_persist: nvs_commit failed err=%d", (int)commit_err);
-        return commit_err;
-    }
-    ESP_LOGI(TAG, "panic_ram_persist: persisted RAM panic (generation=%u, count=%u, reason=%s, pc=0x%08x)",
-              ram.generation, prev_count + 1, ram.reason[0] ? ram.reason : "(none)", ram.pc);
-    return ESP_OK;
+    return err;
 }
 
-/* Panic record NVS keys: "last_panic_*" (separate from settings keys). */
-static void panic_load_record(panic_record_t *rec)
+void boot_diag_get_last_panic(panic_record_t *out)
 {
-    if (!rec) return;
-    memset(rec, 0, sizeof(*rec));
-    nvs_handle_t h = 0;
-    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) { rec->valid = false; return; }
-    nvs_get_u32(h, "last_panic_count", &rec->panic_count);
-    uint32_t pc = 0, sp = 0, uptime = 0, heap = 0, largest = 0;
-    nvs_get_u32(h, "last_panic_pc", &pc);
-    nvs_get_u32(h, "last_panic_sp", &sp);
-    nvs_get_u32(h, "last_panic_uptime", &uptime);
-    nvs_get_u32(h, "last_panic_heap", &heap);
-    nvs_get_u32(h, "last_panic_largest", &largest);
-    int32_t core = 0, exc = 0;
-    nvs_get_i32(h, "last_panic_core", &core);
-    nvs_get_i32(h, "last_panic_exc", &exc);
-    uint8_t ota = 0, wifi = 0, mqtt = 0, paused = 0, enabled = 0;
-    nvs_get_u8(h, "last_panic_ota", &ota);
-    nvs_get_u8(h, "last_panic_wifi", &wifi);
-    nvs_get_u8(h, "last_panic_mqtt", &mqtt);
-    nvs_get_u8(h, "last_panic_paused", &paused);
-    nvs_get_u8(h, "last_panic_poll_enabled", &enabled);
-    size_t len = 0;
-    if (nvs_get_str(h, "last_panic_reason", NULL, &len) == ESP_OK && len > 0) {
-        nvs_get_str(h, "last_panic_reason", rec->reason, &len);
-        if (len >= sizeof(rec->reason)) rec->reason[sizeof(rec->reason)-1] = '\0';
-    }
-    if (nvs_get_str(h, "last_panic_desc", NULL, &len) == ESP_OK && len > 0) {
-        nvs_get_str(h, "last_panic_desc", rec->description, &len);
-        if (len >= sizeof(rec->description)) rec->description[sizeof(rec->description)-1] = '\0';
-    }
-    if (nvs_get_str(h, "last_panic_task", NULL, &len) == ESP_OK && len > 0) {
-        nvs_get_str(h, "last_panic_task", rec->task, &len);
-        if (len >= sizeof(rec->task)) rec->task[sizeof(rec->task)-1] = '\0';
-    }
-    nvs_close(h);
-    rec->pc = pc; rec->sp = sp; rec->uptime_ms = uptime; rec->free_heap = heap;
-    rec->largest_free = largest; rec->core = core; rec->exception = exc;
-    rec->ota_active = ota != 0; rec->wifi_active = wifi != 0; rec->mqtt_active = mqtt != 0;
-    rec->polling_paused = paused != 0; rec->polling_enabled = enabled != 0;
-    rec->valid = rec->panic_count > 0 || rec->reason[0] != '\0';
+    if (out) *out = s_last_panic_cached;
 }
-
-void boot_diag_get_last_panic(panic_record_t *out) { panic_load_record(out); }
 
 const char *boot_diag_reset_reason_str(int reason)
 {
@@ -255,19 +301,23 @@ static void breadcrumb_snapshot_prev(void)
 
 void boot_diag_breadcrumb_update(const char *action)
 {
-    s_breadcrumb.uptime_ms = app_now_ms();
-    s_breadcrumb.free_heap = esp_get_free_internal_heap_size();
-    s_breadcrumb.largest_free = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    multi_heap_info_t heap;
+    heap_caps_get_info(&heap, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    uint64_t now = app_now_ms();
+    /* Heartbeat and polling can run on different cores. Only the RTC
+     * stores are protected; never call the allocator under the mux. */
+    portENTER_CRITICAL(&mux);
+    s_breadcrumb.magic = 0;
+    s_breadcrumb.uptime_ms = now;
+    s_breadcrumb.free_heap = heap.total_free_bytes;
+    s_breadcrumb.largest_free = heap.largest_free_block;
     if (action && action[0]) {
-        strncpy((char *)s_breadcrumb.action, action, sizeof(s_breadcrumb.action) - 1);
-        s_breadcrumb.action[sizeof(s_breadcrumb.action) - 1] = '\0';
-    } else if (s_breadcrumb.action[0] == '\0' || s_breadcrumb.magic != BOOT_BREADCRUMB_MAGIC) {
-        const char *name = pcTaskGetName(NULL);
-        strncpy((char *)s_breadcrumb.action, name ? name : "task", sizeof(s_breadcrumb.action) - 1);
-        s_breadcrumb.action[sizeof(s_breadcrumb.action) - 1] = '\0';
+        panic_copy_text(s_breadcrumb.action, sizeof(s_breadcrumb.action), action);
     }
     s_breadcrumb.seq++;
     s_breadcrumb.magic = BOOT_BREADCRUMB_MAGIC;
+    portEXIT_CRITICAL(&mux);
 }
 
 bool boot_diag_breadcrumb_get_prev(boot_breadcrumb_t *out)
@@ -297,9 +347,19 @@ static const char *ota_state_name(int state)
 
 void boot_diag_init(void)
 {
-    /* Snapshot the previous boot's RTC breadcrumb before this boot
-     * overwrites it. Cold-boot garbage is rejected by magic. */
+    esp_reset_reason_t reason = esp_reset_reason();
+    s_reset_reason = (int)reason;
+    if (reason == ESP_RST_POWERON) {
+        s_panic_ram.magic = 0;
+        s_breadcrumb.magic = 0;
+    }
     breadcrumb_snapshot_prev();
+    memset((void *)&s_breadcrumb, 0, sizeof(s_breadcrumb));
+    boot_diag_breadcrumb_update("boot");
+    s_ram_persist_err = boot_diag_panic_ram_persist();
+    if (s_ram_persist_err != ESP_OK) {
+        ESP_LOGW(TAG, "panic storage failed: %d", s_ram_persist_err);
+    }
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
     esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
@@ -328,8 +388,6 @@ void boot_diag_init(void)
     if (running) strncpy(s_running_partition, running->label, sizeof(s_running_partition)-1);
     boot_diag_persist_boot_count(s_boot_count);
     boot_diag_persist_last_running(s_running_partition[0] ? s_running_partition : "unknown", false);
-    esp_reset_reason_t reason = esp_reset_reason();
-    s_reset_reason = (int)reason;
     if (s_ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
         /* PENDING_VERIFY image — a crash/watchdog before
          * boot_diag_mark_valid() rolls back. Log explicitly before any
@@ -341,47 +399,21 @@ void boot_diag_init(void)
              running ? running->label : "unknown", next ? next->label : "none",
              ota_state_name(s_ota_state), s_ota_state, s_boot_count, s_rollback_count,
              boot_diag_reset_reason_str((int)reason), (int)reason, (int)last_mark_valid);
-    /* Defer RAM panic persistence to normal boot context.
-     * Persist the volatile RAM record to NVS, then log it below.
-     * RAM is not cleared — the next panic overwrites it.
-     * Syslog of these lines is replayed by the syslog worker once it
-     * is allowed to send. */
-    panic_ram_record_t ram_panic;
-    s_ram_panic_cached_valid = false;
-    s_ram_persist_err = 0;
-    memset(&s_ram_panic_cached, 0, sizeof(s_ram_panic_cached));
-    if (boot_diag_panic_ram_get(&ram_panic)) {
-        s_ram_panic_cached = ram_panic;
-        s_ram_panic_cached_valid = true;
-        esp_err_t persist_err = boot_diag_panic_ram_persist();
-        s_ram_persist_err = (int)persist_err;
-        if (persist_err != ESP_OK) {
-            ESP_LOGW(TAG, "panic_ram_persist failed: %d", (int)persist_err);
-        }
+    if (s_ram_panic_cached_valid) {
+        const panic_ram_record_t *ram = &s_ram_panic_cached;
         ESP_LOGE(TAG, "Last panic (RAM): reason=%s desc=%s core=%d pc=0x%08x sp=0x%08x exc=%d generation=%u",
-                 ram_panic.reason[0] ? ram_panic.reason : "(none)",
-                 ram_panic.description[0] ? ram_panic.description : "(none)",
-                 ram_panic.core, ram_panic.pc, ram_panic.sp, ram_panic.exception, ram_panic.generation);
+                 ram->reason[0] ? ram->reason : "(none)", ram->description[0] ? ram->description : "(none)",
+                 ram->core, (unsigned)ram->pc, (unsigned)ram->sp, ram->exception, (unsigned)ram->generation);
     }
-    panic_record_t last_panic;
-    panic_load_record(&last_panic);
-    s_last_panic_cached = last_panic;
-    if (last_panic.valid) {
-        ESP_LOGE(TAG, "Last panic: reason=%s desc=%s task=%s core=%d pc=0x%08x sp=0x%08x exc=%d uptime=%llu heap=%u largest=%u ota=%d wifi=%d mqtt=%d polling_paused=%d poll_enabled=%d count=%u",
-                 last_panic.reason[0] ? last_panic.reason : "(none)",
-                 last_panic.description[0] ? last_panic.description : "(none)",
-                 last_panic.task[0] ? last_panic.task : "(none)", last_panic.core,
-                 last_panic.pc, last_panic.sp, last_panic.exception,
-                 (unsigned long long)last_panic.uptime_ms, last_panic.free_heap, last_panic.largest_free,
-                 (int)last_panic.ota_active, (int)last_panic.wifi_active, (int)last_panic.mqtt_active,
-                 (int)last_panic.polling_paused, (int)last_panic.polling_enabled, last_panic.panic_count);
-        /* Do not clear the record here — next panic overwrites it. */
-    } else if (reason == ESP_RST_PANIC || reason == ESP_RST_TASK_WDT || reason == ESP_RST_INT_WDT) {
-        ESP_LOGW(TAG, "Boot after panic/watchdog reset (reason=%s/%d) with no persisted panic record",
-                 boot_diag_reset_reason_str((int)reason), (int)reason);
-    } else if (reason == ESP_RST_SW) {
-        ESP_LOGI(TAG, "Clean restart (esp_restart, reason=%s/%d)",
-                 boot_diag_reset_reason_str((int)reason), (int)reason);
+    if (!s_ram_panic_cached_valid &&
+        (reason == ESP_RST_PANIC || reason == ESP_RST_TASK_WDT || reason == ESP_RST_INT_WDT)) {
+        ESP_LOGW(TAG, "Boot after %s with no new panic capture", boot_diag_reset_reason_str(reason));
+    }
+    const panic_record_t *last = &s_last_panic_cached;
+    if (last->valid) {
+        ESP_LOGI(TAG, "Panic history: count=%u pc=0x%08x reason=%s saved_this_boot=%d",
+                 (unsigned)last->panic_count, (unsigned)last->pc,
+                 last->reason[0] ? last->reason : "(none)", (int)s_panic_saved_this_boot);
     }
     if (s_prev_breadcrumb_valid) {
         ESP_LOGW(TAG, "Prev breadcrumb: seq=%u uptime=%llu heap=%u largest=%u action=%s",
@@ -389,11 +421,6 @@ void boot_diag_init(void)
                  s_prev_breadcrumb.free_heap, s_prev_breadcrumb.largest_free,
                  s_prev_breadcrumb.action[0] ? s_prev_breadcrumb.action : "(none)");
     }
-    /* Reset the live breadcrumb for this boot after the previous-boot
-     * snapshot. Heartbeat / polling refresh it; no NVS. */
-    memset((void *)&s_breadcrumb, 0, sizeof(s_breadcrumb));
-    boot_diag_breadcrumb_update("boot");
-    s_init_done = true;
 }
 
 void boot_diag_syslog_report(void)
@@ -457,43 +484,25 @@ void boot_diag_syslog_report(void)
         syslog_client_warn("boot_diag: panic_ram_persist failed: %d", s_ram_persist_err);
     }
 
-    panic_ram_record_t ram_panic;
-    bool ram_valid = s_ram_panic_cached_valid;
-    if (ram_valid) ram_panic = s_ram_panic_cached;
-    else ram_valid = boot_diag_panic_ram_get(&ram_panic);
-    if (ram_valid) {
+    if (s_ram_panic_cached_valid) {
+        const panic_ram_record_t *ram = &s_ram_panic_cached;
         ESP_LOGE(TAG, "boot_diag: RAM panic gen=%u pc=0x%08x core=%d exc=%d",
-                 ram_panic.generation, ram_panic.pc, ram_panic.core, ram_panic.exception);
+                 (unsigned)ram->generation, (unsigned)ram->pc, ram->core, ram->exception);
         syslog_client_error("boot_diag: RAM panic gen=%u pc=0x%08x",
-                            ram_panic.generation, ram_panic.pc);
+                            (unsigned)ram->generation, (unsigned)ram->pc);
         syslog_client_error("boot_diag: RAM panic reason=%.40s",
-                            ram_panic.reason[0] ? ram_panic.reason : "(none)");
+                            ram->reason[0] ? ram->reason : "(none)");
         syslog_client_error("boot_diag: RAM panic core=%d exc=%d sp=0x%08x",
-                            ram_panic.core, ram_panic.exception, ram_panic.sp);
-    }
-
-    panic_record_t last_panic = s_last_panic_cached;
-    if (!s_init_done) panic_load_record(&last_panic);
-    if (last_panic.valid) {
-        ESP_LOGE(TAG, "boot_diag: last panic count=%u pc=0x%08x task=%s uptime=%llu heap=%u",
-                 last_panic.panic_count, last_panic.pc,
-                 last_panic.task[0] ? last_panic.task : "(none)",
-                 (unsigned long long)last_panic.uptime_ms, last_panic.free_heap);
-        syslog_client_error("boot_diag: last panic count=%u pc=0x%08x",
-                            last_panic.panic_count, last_panic.pc);
-        syslog_client_error("boot_diag: last panic reason=%.40s",
-                            last_panic.reason[0] ? last_panic.reason : "(none)");
-        syslog_client_error("boot_diag: last panic task=%s up=%llu heap=%u",
-                            last_panic.task[0] ? last_panic.task : "(none)",
-                            (unsigned long long)last_panic.uptime_ms,
-                            last_panic.free_heap);
+                            ram->core, ram->exception, (unsigned)ram->sp);
     } else if (s_reset_reason == ESP_RST_PANIC || s_reset_reason == ESP_RST_TASK_WDT ||
                s_reset_reason == ESP_RST_INT_WDT) {
-        ESP_LOGW(TAG, "boot_diag: %s reset, no persisted panic", reason_str);
-        syslog_client_warn("boot_diag: %s reset, no persisted panic", reason_str);
-    } else if (s_reset_reason == ESP_RST_SW) {
-        ESP_LOGI(TAG, "boot_diag: clean software restart");
-        syslog_client_info("boot_diag: clean software restart");
+        ESP_LOGW(TAG, "boot_diag: %s reset, no new panic capture", reason_str);
+        syslog_client_warn("boot_diag: %s reset, no new panic capture", reason_str);
+    }
+    if (s_last_panic_cached.valid) {
+        syslog_client_info("boot_diag: panic history count=%u pc=0x%08x saved_this_boot=%d",
+                           (unsigned)s_last_panic_cached.panic_count, (unsigned)s_last_panic_cached.pc,
+                           (int)s_panic_saved_this_boot);
     }
 }
 
@@ -643,11 +652,14 @@ void boot_diag_get_info(boot_diag_info_t *out)
     if (!out) return;
     out->boot_count = s_boot_count;
     out->rollback_count = s_rollback_count;
-    strncpy(out->running_partition, s_running_partition, sizeof(out->running_partition)-1);
+    memcpy(out->running_partition, s_running_partition, sizeof(out->running_partition));
     out->ota_state = s_ota_state;
     out->mark_valid_done = s_mark_valid_done;
     out->health_ok = s_health_ok;
-    strncpy(out->health_reason, s_health_reason, sizeof(out->health_reason)-1);
+    memcpy(out->health_reason, s_health_reason, sizeof(out->health_reason));
     out->last_boot_ms = s_boot_count ? app_now_ms() : 0;
     out->last_mark_valid_ms = s_last_mark_valid_ms;
+    out->reset_reason = s_reset_reason;
+    out->panic_storage_err = s_ram_persist_err;
+    out->panic_saved_this_boot = s_panic_saved_this_boot;
 }

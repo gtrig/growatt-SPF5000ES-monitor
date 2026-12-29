@@ -38,11 +38,37 @@ static bool s_mqtt_started;
 /* OTA pause (1.3.0-rc3): set by mqtt_client_pause_polling(), cleared by
  * mqtt_client_resume_polling(). While set, mqtt_client_service() is a
  * no-op and publish helpers refuse. Preserves g_state->mqtt_enabled. */
-static volatile bool s_mqtt_ota_paused = false;
+static bool s_mqtt_ota_paused = false; /* these four: s_mqtt_state_mux */
 static uint64_t s_last_ota_pause_ms = 0;
 static uint64_t s_last_ota_resume_ms = 0;
-static volatile uint32_t s_publish_attempts_during_ota = 0;
+static uint32_t s_publish_attempts_during_ota = 0;
 static portMUX_TYPE s_mqtt_state_mux = portMUX_INITIALIZER_UNLOCKED;
+/* Lock order: mqtt_lock -> esp-mqtt API lock. The esp-mqtt worker holds
+ * its API lock while it runs mqtt_event_handler(), so nothing reachable
+ * from the handler may take mqtt_lock or dereference s_mqtt.
+ * mqtt_lock owns s_mqtt and the handle; s_mqtt_state_mux owns the flags,
+ * including this one, which is true only for a live, subscribed session. */
+static bool s_session_connected;
+/* Topic prefixes of the current session. Written under s_mqtt_state_mux
+ * and only while no worker exists, so the worker may read them directly;
+ * other tasks copy them under the mux. */
+static char s_session_growatt[64];
+static char s_session_jk[64];
+/* Nonzero while the worker is connecting; it holds the API lock for that
+ * whole time, so service must not stop/destroy the client meanwhile. */
+static uint64_t s_connect_started_ms;
+/* Bounds one socket operation, hence one API-lock wait in polling_task. */
+#define MQTT_NETWORK_TIMEOUT_MS 5000
+/* TCP connect + CONNACK, plus margin. */
+#define MQTT_CONNECT_GRACE_MS 15000
+/* esp-mqtt sends one queued message per loop, about one per PUBACK round
+ * trip. Its queued copies prefer internal RAM, so keep the limit small
+ * and let the publisher wait for room within a per-cycle time budget.
+ * Budget + one network timeout must stay below the 15 s task watchdog. */
+#define MQTT_OUTBOX_LIMIT_BYTES 4096
+#define MQTT_PUBLISH_BUDGET_MS 6000
+#define MQTT_OUTBOX_RETRY_MS 20
+static uint64_t s_publish_deadline_ms; /* polling_task only */
 /* Mutex serializing start/stop/init and handle access in publish.
  * Prevents concurrent esp_mqtt_client_init/start/destroy from
  * app_main, polling_task (mqtt_client_service) and httpd handlers
@@ -77,6 +103,18 @@ static void mqtt_unlock(void)
     if (s_mqtt_mutex) {
         xSemaphoreGive(s_mqtt_mutex);
     }
+}
+
+/* Caller holds mqtt_lock and has released the client (no worker). */
+static void mqtt_set_session_prefixes(const mqtt_client_t *client)
+{
+    char growatt[64], jk[64];
+    snprintf(growatt, sizeof(growatt), "%s", client->topic_base[0] ? client->topic_base : "growatt");
+    snprintf(jk, sizeof(jk), "%s", client->jk_topic_base[0] ? client->jk_topic_base : "jk-bms");
+    mqtt_state_lock();
+    memcpy(s_session_growatt, growatt, sizeof(s_session_growatt));
+    memcpy(s_session_jk, jk, sizeof(s_session_jk));
+    mqtt_state_unlock();
 }
 
 static void mqtt_init_mutex(void)
@@ -207,21 +245,27 @@ void mqtt_client_get_stats(mqtt_stats_t *out)
     out->next_retry_ms = s_next_retry_ms;
     out->started = s_mqtt_started;
     out->pending = s_mqtt_start_pending || s_reconnect_pending;
-    mqtt_state_unlock();
-    out->connected = mqtt_client_is_connected();
-    out->enabled = mqtt_gstate_enabled();
+    out->connected = s_session_connected;
     out->ota_paused = s_mqtt_ota_paused;
     out->last_ota_pause_ms = s_last_ota_pause_ms;
     out->last_ota_resume_ms = s_last_ota_resume_ms;
     out->publish_attempts_during_ota = s_publish_attempts_during_ota;
+    mqtt_state_unlock();
+    out->enabled = mqtt_gstate_enabled();
 }
 
-bool mqtt_client_is_ota_paused(void) { return s_mqtt_ota_paused; }
+bool mqtt_client_is_ota_paused(void)
+{
+    mqtt_state_lock();
+    bool paused = s_mqtt_ota_paused;
+    mqtt_state_unlock();
+    return paused;
+}
 static void mqtt_client_release(mqtt_client_t *client);
 
 void mqtt_client_pause_polling(void)
 {
-    if (s_mqtt_ota_paused) return;
+    if (mqtt_client_is_ota_paused()) return;
     mqtt_init_mutex();
     mqtt_lock();
     char host[64] = {0};
@@ -251,17 +295,22 @@ void mqtt_client_pause_polling(void)
 
 void mqtt_client_resume_polling(void)
 {
-    if (!s_mqtt_ota_paused) return;
     mqtt_state_lock();
+    if (!s_mqtt_ota_paused) {
+        mqtt_state_unlock();
+        return;
+    }
     s_mqtt_ota_paused = false;
     s_last_ota_resume_ms = app_now_ms();
+    uint64_t paused_ms = s_last_ota_resume_ms - s_last_ota_pause_ms;
+    uint32_t refused = s_publish_attempts_during_ota;
     mqtt_state_unlock();
     ESP_LOGI(TAG, "MQTT OTA resumed (was paused for %llu ms, publish_attempts_during_ota=%u)",
-             (unsigned long long)(s_last_ota_resume_ms ? s_last_ota_resume_ms - s_last_ota_pause_ms : 0),
-             s_publish_attempts_during_ota);
+             (unsigned long long)paused_ms,
+             refused);
     syslog_client_info("MQTT OTA resumed (was paused for %llu ms, publish_attempts_during_ota=%u)",
-                       (unsigned long long)(s_last_ota_resume_ms ? s_last_ota_resume_ms - s_last_ota_pause_ms : 0),
-                       s_publish_attempts_during_ota);
+                       (unsigned long long)paused_ms,
+                       refused);
     if (mqtt_gstate_enabled()) {
         mqtt_client_mark_start_pending();
     }
@@ -278,42 +327,35 @@ static void mqtt_client_clear_reconnect(void)
 
 static void mqtt_client_schedule_reconnect(const char *reason)
 {
-    if (s_mqtt_ota_paused) return; /* No reconnect scheduling during OTA. */
     mqtt_state_lock();
-    if (!s_mqtt) {
+    if (s_mqtt_ota_paused) { /* No reconnect scheduling during OTA. */
         mqtt_state_unlock();
         return;
     }
-    /* Only check the pointer: s_mqtt->enabled/host are written under
-     * mqtt_lock in start/init. The event handler must not block on
-     * mqtt_lock (deadlock if start() holds it while the worker calls
-     * back). Service re-checks enabled/host before starting. */
+    /* Reached from the event handler: flags only. Service checks
+     * s_mqtt/enabled/host under mqtt_lock before starting. */
     if (s_reconnect_pending && s_next_retry_ms && app_now_ms() < s_next_retry_ms) {
         mqtt_state_unlock();
         return;
     }
-    s_reconnect_attempts++;
-    uint64_t delay_ms = s_reconnect_attempts == 1 ? 5000 : (s_reconnect_attempts == 2 ? 10000 : 30000);
+    int attempt = ++s_reconnect_attempts;
+    uint64_t delay_ms = attempt == 1 ? 5000 : (attempt == 2 ? 10000 : 30000);
     s_next_retry_ms = app_now_ms() + delay_ms;
     s_reconnect_pending = true;
     mqtt_state_unlock();
     ESP_LOGW(TAG, "MQTT reconnect scheduled attempt=%d in %llu ms (reason=%s)",
-             s_reconnect_attempts, (unsigned long long)delay_ms, reason ? reason : "unknown");
+             attempt, (unsigned long long)delay_ms, reason ? reason : "unknown");
     syslog_client_warn("MQTT reconnect scheduled attempt=%d in %llu ms (reason=%s)",
-                        s_reconnect_attempts, (unsigned long long)delay_ms, reason ? reason : "unknown");
+                        attempt, (unsigned long long)delay_ms, reason ? reason : "unknown");
 }
 
 bool mqtt_client_is_connected(void)
 {
-    if (!s_mqtt) return false;
-    /* handle and connected are both guarded by mqtt_lock, the same lock
-     * used by mqtt_publish_*() and mqtt_client_release(). Reading them
-     * under the state spinlock (as before) races a release/start that
-     * clears connected only after destroying the handle. */
-    mqtt_init_mutex();
-    mqtt_lock();
-    bool connected = s_mqtt && s_mqtt->handle && s_mqtt->connected;
-    mqtt_unlock();
+    /* No mqtt_lock: HTTP status and health checks must not wait behind a
+     * start/stop/publish. */
+    mqtt_state_lock();
+    bool connected = s_session_connected;
+    mqtt_state_unlock();
     return connected;
 }
 
@@ -343,10 +385,9 @@ bool mqtt_client_wifi_ready(void)
  * permanently disconnected after v1.1.8's Wi-Fi deferral. */
 static void mqtt_set_client_enabled(bool enabled)
 {
-    if (!s_mqtt) return;
     mqtt_init_mutex();
     mqtt_lock();
-    s_mqtt->enabled = enabled;
+    if (s_mqtt) s_mqtt->enabled = enabled;
     mqtt_unlock();
 }
 
@@ -432,57 +473,57 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
         ESP_LOGI(TAG, "MQTT event %d (event_id=%d)", (int)event_id, (int)event_id);
     }
     switch ((esp_mqtt_event_id_t)event_id) {
+        case MQTT_EVENT_BEFORE_CONNECT:
+            mqtt_state_lock();
+            s_connect_started_ms = app_now_ms();
+            mqtt_state_unlock();
+            break;
         case MQTT_EVENT_CONNECTED:
-            s_panic_mqtt_connected = true;
             ESP_LOGI(TAG, "MQTT connected (session_present=%d client_id=%s)",
                      (int)event->session_present, s_client_id[0] ? s_client_id : "(none)");
             syslog_client_info("MQTT connected (session_present=%d client_id=%s)",
                                (int)event->session_present, s_client_id[0] ? s_client_id : "(none)");
             mqtt_record_connect();
-            if (s_mqtt) {
-                /* connected is guarded by mqtt_lock, not the state spinlock.
-                 * Set it and snapshot the prefixes under the same lock
-                 * so a publish racing mqtt_client_init() sees the
-                 * post-init state consistently. */
-                mqtt_init_mutex();
-                mqtt_lock();
-                s_mqtt->connected = true;
-                char growatt_prefix[64] = {0};
-                char jk_prefix[64] = {0};
-                strncpy(growatt_prefix, s_mqtt->topic_base, sizeof(growatt_prefix) - 1);
-                growatt_prefix[sizeof(growatt_prefix) - 1] = '\0';
-                if (s_mqtt->jk_topic_base[0]) {
-                    strncpy(jk_prefix, s_mqtt->jk_topic_base, sizeof(jk_prefix) - 1);
-                    jk_prefix[sizeof(jk_prefix) - 1] = '\0';
-                } else {
-                    strncpy(jk_prefix, "jk-bms", sizeof(jk_prefix) - 1);
-                }
-                mqtt_unlock();
-                mqtt_state_lock();
-                s_mqtt_started = true;
-                mqtt_state_unlock();
-                if (client) {
+            {
+                static const struct { bool jk; const char *name; } commands[] = {
+                    {false, "polling"}, {false, "poll"}, {false, "toggle"},
+                    {false, "reset"}, {false, "output"}, {false, "charger"},
+                    {true, "charging"}, {true, "discharging"}, {true, "emergency"},
+                };
+                bool subscribed = true;
+                for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
                     char topic[128];
-                    snprintf(topic, sizeof(topic), "%s/command/polling", growatt_prefix);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    snprintf(topic, sizeof(topic), "%s/command/poll", growatt_prefix);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    snprintf(topic, sizeof(topic), "%s/command/toggle", growatt_prefix);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    snprintf(topic, sizeof(topic), "%s/command/reset", growatt_prefix);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    snprintf(topic, sizeof(topic), "%s/command/output", growatt_prefix);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    const char *jk = jk_prefix[0] ? jk_prefix : "jk-bms";
-                    snprintf(topic, sizeof(topic), "%s/command/charging", jk);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    snprintf(topic, sizeof(topic), "%s/command/discharging", jk);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
-                    snprintf(topic, sizeof(topic), "%s/command/emergency", jk);
-                    esp_mqtt_client_subscribe_single(client, topic, 1);
+                    snprintf(topic, sizeof(topic), "%s/command/%s",
+                             commands[i].jk ? s_session_jk : s_session_growatt, commands[i].name);
+                    if (esp_mqtt_client_subscribe_single(client, topic, 1) < 0) {
+                        subscribed = false;
+                        break;
+                    }
                 }
+                if (!subscribed) {
+                    /* Each failed write can hold the API lock for the full
+                     * network timeout; reconnect instead of trying the rest.
+                     * The DISCONNECTED event then schedules the retry. */
+                    ESP_LOGW(TAG, "MQTT command subscribe failed, reconnecting");
+                    syslog_client_warn("MQTT command subscribe failed, reconnecting");
+                    esp_mqtt_client_disconnect(client);
+                    break;
+                }
+                /* After subscribing: publishers would otherwise wait on the
+                 * API lock for all nine writes. One critical section, so
+                 * service never sees "started, not connecting, not
+                 * connected" and restarts a healthy client. */
+                mqtt_state_lock();
+                s_session_connected = true;
+                s_mqtt_started = true;
+                s_mqtt_start_pending = false;
+                s_connect_started_ms = 0;
+                s_reconnect_attempts = 0;
+                s_next_retry_ms = 0;
+                s_reconnect_pending = false;
+                mqtt_state_unlock();
+                s_panic_mqtt_connected = true;
             }
-            mqtt_client_clear_reconnect();
             break;
         case MQTT_EVENT_DISCONNECTED:
             s_panic_mqtt_connected = false;
@@ -507,18 +548,11 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 syslog_client_warn("MQTT disconnected event=%d (no error_handle)", (int)event_id);
             }
             mqtt_record_disconnect();
-            if (s_mqtt) {
-                /* connected is guarded by mqtt_lock, not the state spinlock,
-                 * so a publish racing this event sees the disconnect
-                 * under the same lock it checks handle/connected. */
-                mqtt_init_mutex();
-                mqtt_lock();
-                s_mqtt->connected = false;
-                mqtt_unlock();
-                mqtt_state_lock();
-                s_mqtt_started = false;
-                mqtt_state_unlock();
-            }
+            mqtt_state_lock();
+            s_session_connected = false;
+            s_mqtt_started = false;
+            s_connect_started_ms = 0;
+            mqtt_state_unlock();
             /* Do not depend solely on upstream auto-reconnect: schedule an
              * explicit restart with 5 s -> 10 s -> 30 s backoff. The
              * actual restart is done by mqtt_client_service(). */
@@ -546,15 +580,10 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 syslog_client_warn("MQTT error event=%d (no error_handle)", (int)event_id);
             }
             mqtt_record_error();
-            if (s_mqtt) {
-                mqtt_init_mutex();
-                mqtt_lock();
-                s_mqtt->connected = false;
-                mqtt_unlock();
-                mqtt_state_lock();
-                s_mqtt_started = false;
-                mqtt_state_unlock();
-            }
+            mqtt_state_lock();
+            s_session_connected = false;
+            s_mqtt_started = false;
+            mqtt_state_unlock();
             mqtt_client_schedule_reconnect("error");
             break;
         case MQTT_EVENT_DATA:
@@ -579,13 +608,17 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 static void mqtt_client_release(mqtt_client_t *client)
 {
     if (!client || !client->handle) return;
+    mqtt_state_lock();
+    s_session_connected = false;
+    mqtt_state_unlock();
     esp_mqtt_client_stop(client->handle);
     esp_mqtt_client_disconnect(client->handle);
     esp_mqtt_client_destroy(client->handle);
     client->handle = NULL;
-    client->connected = false;
     mqtt_state_lock();
+    s_session_connected = false; /* a late CONNECTED may have set it again */
     s_mqtt_started = false;
+    s_connect_started_ms = 0;
     mqtt_state_unlock();
 }
 
@@ -717,7 +750,7 @@ void mqtt_client_init(mqtt_client_t *client)
      * re-init after a deferred start resets enabled=false and
      * mqtt_client_service() can never start the client. */
     client->enabled = saved_enabled;
-    client->connected = false;
+    mqtt_set_session_prefixes(client);
     s_mqtt = client;
     mqtt_client_clear_reconnect();
     mqtt_state_lock();
@@ -740,7 +773,7 @@ void mqtt_client_init(mqtt_client_t *client)
 
 esp_err_t mqtt_client_start(mqtt_client_t *client)
 {
-    if (s_mqtt_ota_paused) {
+    if (mqtt_client_is_ota_paused()) {
         ESP_LOGW(TAG, "MQTT start refused: OTA paused");
         syslog_client_warn("MQTT start refused: OTA paused");
         return ESP_ERR_INVALID_STATE;
@@ -753,7 +786,7 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
      * guards handle/connected in publish and release. */
     mqtt_init_mutex();
     mqtt_lock();
-    bool already_connected = s_mqtt == client && client->handle && client->connected;
+    bool already_connected = s_mqtt == client && client->handle && mqtt_client_is_connected();
     mqtt_unlock();
     if (already_connected) {
         ESP_LOGI(TAG, "MQTT start ignored: already connected");
@@ -787,6 +820,13 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
         mqtt_client_mark_start_pending();
         return ESP_ERR_WIFI_NOT_CONNECT;
     }
+    mqtt_init_mutex();
+    mqtt_lock();
+    /* OTA may have paused MQTT since the check above. */
+    if (mqtt_client_is_ota_paused()) {
+        mqtt_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
     /* Refresh the client from g_state before connecting: settings_load /
      * POST /mqtt_config update g_state, but a stale client (populated
      * before load or by a previous init) used to keep the default host/
@@ -802,24 +842,24 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
         client->use_tls = g_state->mqtt_client.use_tls;
         app_state_give_lock();
     }
-    mqtt_init_mutex();
-    mqtt_lock();
     /* Mark intent before attempting: a failed start must be retryable
      * via mqtt_client_service() backoff instead of leaving a dead
      * (handle==NULL) client that no DISCONNECTED event will ever reach. */
     /* Re-check under the same lock that serializes release/init: a
      * concurrent start that acquired mqtt_lock first may have already
      * connected. Do not destroy/re-create in that case. */
-    if (s_mqtt == client && client->handle && client->connected) {
+    if (s_mqtt == client && client->handle && mqtt_client_is_connected()) {
         mqtt_unlock();
         ESP_LOGI(TAG, "MQTT start ignored (re-check under lock): already connected");
         syslog_client_debug("MQTT start ignored (re-check under lock): already connected");
         return ESP_OK;
     }
     client->enabled = true;
-    client->connected = false;
     mqtt_client_release(client);
+    mqtt_set_session_prefixes(client);
     esp_mqtt_client_config_t config = {0};
+    config.network.timeout_ms = MQTT_NETWORK_TIMEOUT_MS;
+    config.outbox.limit = MQTT_OUTBOX_LIMIT_BYTES;
     config.broker.address.hostname = client->host;
     config.broker.address.port = client->port;
     config.broker.address.transport = client->use_tls ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
@@ -854,6 +894,17 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
         return ESP_FAIL;
     }
     esp_mqtt_client_register_event(client->handle, MQTT_EVENT_ANY, mqtt_event_handler, client);
+    /* Set flags before the worker can run, so an immediate DISCONNECTED
+     * and the retry it schedules are not overwritten afterwards.
+     * Attempts are cleared on CONNECTED, not here: starting the worker
+     * proves nothing, and clearing pinned the backoff at 5 s. */
+    mqtt_state_lock();
+    s_next_retry_ms = 0;
+    s_reconnect_pending = false;
+    s_mqtt_started = true;
+    s_mqtt_start_pending = false;
+    s_connect_started_ms = app_now_ms();
+    mqtt_state_unlock();
     esp_err_t err = esp_mqtt_client_start(client->handle);
     if (err != ESP_OK) {
         esp_err_t start_err = err;
@@ -869,11 +920,6 @@ esp_err_t mqtt_client_start(mqtt_client_t *client)
         return start_err;
     }
     if (err == ESP_OK) {
-        mqtt_client_clear_reconnect();
-        mqtt_state_lock();
-        s_mqtt_started = true;
-        s_mqtt_start_pending = false;
-        mqtt_state_unlock();
         client->enabled = true;
         if (g_state) {
             app_state_take_lock();
@@ -905,7 +951,6 @@ esp_err_t mqtt_client_stop(mqtt_client_t *client)
     s_mqtt_started = false;
     mqtt_state_unlock();
     client->enabled = false;
-    client->connected = false;
     if (g_state) {
         app_state_take_lock();
         g_state->mqtt_enabled = false;
@@ -918,79 +963,62 @@ esp_err_t mqtt_client_stop(mqtt_client_t *client)
 }
 
 static esp_err_t s_last_publish_err = ESP_OK;
-static esp_err_t mqtt_publish_json_retain(const char *topic, const char *json, int retain);
-static esp_err_t mqtt_publish_json(const char *topic, const char *json)
+
+void mqtt_client_publish_begin(void)
 {
-    return mqtt_publish_json_retain(topic, json, 0);
+    s_publish_deadline_ms = app_now_ms() + MQTT_PUBLISH_BUDGET_MS;
 }
 
-static esp_err_t mqtt_publish_json_retain(const char *topic, const char *json, int retain)
-{
-    if (!topic || !json) return ESP_ERR_INVALID_ARG;
-    mqtt_init_mutex();
-    mqtt_lock();
-    if (s_mqtt_ota_paused) {
-        s_publish_attempts_during_ota++;
-        mqtt_unlock();
-        ESP_LOGW(TAG, "MQTT publish refused: OTA paused topic=%s", topic);
-        syslog_client_warn("MQTT publish refused: OTA paused topic=%s", topic);
-        return ESP_ERR_INVALID_STATE;
-    }
-    /* Hold mqtt_lock through the publish call: releasing before publish
-     * allowed mqtt_client_release()/init() to destroy the handle while
-     * esp_mqtt_client_publish() was still using it (crash-loop path). */
-    if (!s_mqtt || !s_mqtt->handle || !s_mqtt->connected) {
-        mqtt_unlock();
-        mqtt_record_publish_dropped(topic);
-        s_last_publish_err = ESP_ERR_INVALID_STATE;
-        return ESP_ERR_INVALID_STATE;
-    }
-    esp_mqtt_client_handle_t handle = s_mqtt->handle;
-    int id = esp_mqtt_client_publish(handle, topic, json, strlen(json), 1, retain);
-    mqtt_unlock();
-    if (id < 0) {
-        ESP_LOGW(TAG, "MQTT publish failed topic=%s id=%d", topic, id);
-        syslog_client_warn("MQTT publish failed topic=%s id=%d", topic, id);
-        mqtt_record_publish_failed(topic);
-        s_last_publish_err = ESP_FAIL;
-        return ESP_FAIL;
-    }
-    mqtt_record_publish_success();
-    s_last_publish_err = ESP_OK;
-    return ESP_OK;
-}
-
+/* Queue one QoS 1 message. esp-mqtt copies topic and payload, and its own
+ * worker writes the socket. Success means queued, not acknowledged. */
 static esp_err_t mqtt_publish_text(const char *topic, const char *text, int retain)
 {
     if (!topic || !text) return ESP_ERR_INVALID_ARG;
     mqtt_init_mutex();
-    mqtt_lock();
-    if (s_mqtt_ota_paused) {
-        s_publish_attempts_during_ota++;
+    int id = -2;
+    while (true) {
+        uint64_t now = app_now_ms();
+        /* Budget spent: skip the rest of this cycle without touching any
+         * lock, so slow calls cannot add up to a watchdog timeout. */
+        if (now >= s_publish_deadline_ms) break;
+        if (!s_mqtt_mutex ||
+            xSemaphoreTake(s_mqtt_mutex, pdMS_TO_TICKS(s_publish_deadline_ms - now)) != pdTRUE) break;
+        mqtt_state_lock();
+        bool paused = s_mqtt_ota_paused;
+        if (paused) s_publish_attempts_during_ota++;
+        mqtt_state_unlock();
+        if (paused) {
+            mqtt_unlock();
+            ESP_LOGW(TAG, "MQTT publish refused: OTA paused topic=%s", topic);
+            syslog_client_warn("MQTT publish refused: OTA paused topic=%s", topic);
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (!s_mqtt || !s_mqtt->handle || !mqtt_client_is_connected()) {
+            mqtt_unlock();
+            mqtt_record_publish_dropped(topic);
+            s_last_publish_err = ESP_ERR_INVALID_STATE;
+            return ESP_ERR_INVALID_STATE;
+        }
+        /* mqtt_lock keeps the handle alive for the call; it is never held
+         * while waiting for outbox room. */
+        id = esp_mqtt_client_enqueue(s_mqtt->handle, topic, text, strlen(text), 1, retain, true);
         mqtt_unlock();
-        ESP_LOGW(TAG, "MQTT publish refused: OTA paused topic=%s", topic);
-        syslog_client_warn("MQTT publish refused: OTA paused topic=%s", topic);
-        return ESP_ERR_INVALID_STATE;
+        if (id != -2) break;
+        vTaskDelay(pdMS_TO_TICKS(MQTT_OUTBOX_RETRY_MS));
     }
-    if (!s_mqtt || !s_mqtt->handle || !s_mqtt->connected) {
-        mqtt_unlock();
-        mqtt_record_publish_dropped(topic);
-        s_last_publish_err = ESP_ERR_INVALID_STATE;
-        return ESP_ERR_INVALID_STATE;
-    }
-    esp_mqtt_client_handle_t handle = s_mqtt->handle;
-    int id = esp_mqtt_client_publish(handle, topic, text, strlen(text), 1, retain);
-    mqtt_unlock();
     if (id < 0) {
-        ESP_LOGW(TAG, "MQTT publish failed topic=%s id=%d", topic, id);
-        syslog_client_warn("MQTT publish failed topic=%s id=%d", topic, id);
-        mqtt_record_publish_failed(topic);
+        mqtt_record_publish_failed(topic); /* throttled log */
         s_last_publish_err = ESP_FAIL;
         return ESP_FAIL;
     }
     mqtt_record_publish_success();
     s_last_publish_err = ESP_OK;
     return ESP_OK;
+}
+
+static esp_err_t mqtt_publish_json(const char *topic, const char *json)
+{
+    return mqtt_publish_text(topic, json, 0);
 }
 
 static float jk_cell_voltage(const jk_bms_state_t *bms, uint8_t cell_num)
@@ -1019,30 +1047,13 @@ static esp_err_t mqtt_publish_value(const char *topic, float value, int decimals
     return mqtt_publish_text(topic, buf, retain);
 }
 
-/* Snapshot a topic prefix under the MQTT mutex so a concurrent
- * mqtt_client_init() (which memsets the live client) cannot corrupt
- * the prefix mid-publish. The caller passes the client and which
- * prefix (jk=true for jk_topic_base, false for topic_base); the
- * pointer is read only after acquiring mqtt_lock, so a caller that
- * pre-evaluates client->topic_base / client->jk_topic_base before
- * the lock cannot race a memset. Returns a local buffer the caller
- * must keep using for the whole publish. */
-static void mqtt_snapshot_prefix(mqtt_client_t *client, bool jk, char *out, size_t out_size)
+/* Copy a session topic prefix. Never takes mqtt_lock, so it cannot block
+ * the polling task after the publish budget has expired. */
+static void mqtt_snapshot_prefix(bool jk, char out[64])
 {
-    if (!out || out_size == 0) return;
-    out[0] = '\0';
-    if (!client) return;
-    mqtt_init_mutex();
-    mqtt_lock();
-    const char *src = jk ? client->jk_topic_base : client->topic_base;
-    if (src && src[0]) {
-        strncpy(out, src, out_size - 1);
-        out[out_size - 1] = '\0';
-    } else {
-        strncpy(out, jk ? "jk-bms" : "growatt", out_size - 1);
-        out[out_size - 1] = '\0';
-    }
-    mqtt_unlock();
+    mqtt_state_lock();
+    memcpy(out, jk ? s_session_jk : s_session_growatt, sizeof(s_session_jk));
+    mqtt_state_unlock();
 }
 
 /* Build the growatt/metrics payload as the previous dongle published it
@@ -1051,7 +1062,7 @@ esp_err_t mqtt_client_publish_status(mqtt_client_t *client)
 {
     if (!client) return ESP_ERR_INVALID_ARG;
     char topic_base[64];
-    mqtt_snapshot_prefix(client, false, topic_base, sizeof(topic_base));
+    mqtt_snapshot_prefix(false, topic_base);
     char topic[128];
     snprintf(topic, sizeof(topic), "%s/status", topic_base);
     /* Legacy plain-text status, as observed: "Trying to read MODBUS" /
@@ -1158,7 +1169,7 @@ esp_err_t mqtt_client_publish_jk_bms(mqtt_client_t *client)
     static bool s_jk_first_publish_done = false;
     bool first_publish = !s_jk_first_publish_done;
     char jk_prefix[64];
-    mqtt_snapshot_prefix(client, true, jk_prefix, sizeof(jk_prefix));
+    mqtt_snapshot_prefix(true, jk_prefix);
     const char *prefix = jk_prefix[0] ? jk_prefix : "jk-bms";
     char topic[128];
 
@@ -1311,7 +1322,7 @@ esp_err_t mqtt_client_publish_jk_bms(mqtt_client_t *client)
         (unsigned long)bms.errors_bitmask,
         bms.charge_mosfet ? "true" : "false", bms.discharge_mosfet ? "true" : "false", bms.cell_count);
     char topic_base[64];
-    mqtt_snapshot_prefix(client, false, topic_base, sizeof(topic_base));
+    mqtt_snapshot_prefix(false, topic_base);
     snprintf(topic, sizeof(topic), "%s/jk_bms", topic_base);
     return mqtt_publish_json(topic, buf);
 }
@@ -1320,7 +1331,7 @@ esp_err_t mqtt_client_publish_holding(mqtt_client_t *client)
 {
     if (!client) return ESP_ERR_INVALID_ARG;
     char topic_base[64];
-    mqtt_snapshot_prefix(client, false, topic_base, sizeof(topic_base));
+    mqtt_snapshot_prefix(false, topic_base);
     char buf[1024];
     app_state_take_lock();
     snprintf(buf, sizeof(buf),
@@ -1356,20 +1367,10 @@ static bool mqtt_payload_has_pin(const char *payload, char *command, size_t comm
 
 void mqtt_client_handle_command(const char *topic, const char *payload)
 {
-    if (!topic || !payload || !s_mqtt) return;
-    char growatt_prefix[64] = {0};
-    char jk_prefix[64] = {0};
-    mqtt_init_mutex();
-    mqtt_lock();
-    strncpy(growatt_prefix, s_mqtt->topic_base, sizeof(growatt_prefix) - 1);
-    growatt_prefix[sizeof(growatt_prefix) - 1] = '\0';
-    if (s_mqtt->jk_topic_base[0]) {
-        strncpy(jk_prefix, s_mqtt->jk_topic_base, sizeof(jk_prefix) - 1);
-        jk_prefix[sizeof(jk_prefix) - 1] = '\0';
-    } else {
-        strncpy(jk_prefix, "jk-bms", sizeof(jk_prefix) - 1);
-    }
-    mqtt_unlock();
+    if (!topic || !payload) return;
+    /* Runs in the esp-mqtt worker: no mqtt_lock (see lock order above). */
+    const char *growatt_prefix = s_session_growatt;
+    const char *jk = s_session_jk;
     char expect[96];
     char command[64];
     ESP_LOGI(TAG, "MQTT command: %s", topic);
@@ -1430,8 +1431,26 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
         }
         return;
     }
+    snprintf(expect, sizeof(expect), "%s/command/charger", growatt_prefix);
+    if (strcmp(topic, expect) == 0) {
+        if (!ENABLE_WRITE_TEST) {
+            ESP_LOGW(TAG, "MQTT charger ignored: ENABLE_WRITE_TEST=0");
+            return;
+        }
+        int value = -1;
+        if (strcmp(command, "solar") == 0 || strcmp(command, "0") == 0) value = 0;
+        else if (strcmp(command, "solarutility") == 0 || strcmp(command, "1") == 0) value = 1;
+        else if (strcmp(command, "onlysolar") == 0 || strcmp(command, "2") == 0) value = 2;
+        if (value < 0) {
+            ESP_LOGW(TAG, "Charger priority command ignored");
+            return;
+        }
+        if (!inverter_write_holding_async(2, (uint16_t)value)) {
+            ESP_LOGW(TAG, "Charger priority ignored, inverter write busy");
+        }
+        return;
+    }
 
-    const char *jk = jk_prefix[0] ? jk_prefix : "jk-bms";
     uint8_t reg = 0;
     snprintf(expect, sizeof(expect), "%s/command/charging", jk);
     if (strcmp(topic, expect) == 0) reg = 0x1D;
@@ -1453,7 +1472,7 @@ void mqtt_client_handle_command(const char *topic, const char *payload)
 
 void mqtt_client_service(void)
 {
-    if (s_mqtt_ota_paused) return; /* No-op during OTA: no start/reconnect/publish. */
+    if (mqtt_client_is_ota_paused()) return; /* No-op during OTA: no start/reconnect/publish. */
     /* Explicit reconnect / deferred initial start: consume the backoff
      * scheduled by a DISCONNECTED event or a failed start, or the
      * initial pending flag set on boot / on the Wi-Fi STA IP event,
@@ -1477,9 +1496,9 @@ void mqtt_client_service(void)
     char host[64] = {0};
     mqtt_init_mutex();
     mqtt_lock();
+    mqtt_client_t *client = s_mqtt;
     if (s_mqtt) {
         client_enabled = s_mqtt->enabled;
-        client_connected = s_mqtt->connected;
         client_has_host = s_mqtt->host[0] != '\0';
         strncpy(host, s_mqtt->host, sizeof(host) - 1);
         host[sizeof(host) - 1] = '\0';
@@ -1487,7 +1506,11 @@ void mqtt_client_service(void)
     mqtt_unlock();
     bool started_stuck = false;
     mqtt_state_lock();
-    if (s_mqtt && s_mqtt_started && !client_connected && !polling_is_paused()
+    client_connected = s_session_connected;
+    uint64_t check_ms = app_now_ms();
+    bool connecting = s_connect_started_ms && check_ms >= s_connect_started_ms &&
+                      check_ms - s_connect_started_ms < MQTT_CONNECT_GRACE_MS;
+    if (s_mqtt_started && !connecting && !client_connected && !polling_is_paused()
         && (client_enabled || gstate_enabled) && client_has_host) {
         /* Started flag stuck while disconnected (e.g. start succeeded but
          * DISCONNECTED never fired, or start failed after setting started).
@@ -1501,13 +1524,14 @@ void mqtt_client_service(void)
         mqtt_client_schedule_reconnect("stuck_started");
     }
     mqtt_state_lock();
+    client_connected = s_session_connected;
     /* v1.1.11: do not restart while a worker is already connecting
      * (s_mqtt_started) — destroying/re-creating the client mid-connect
      * was the previous crash-loop path. Also respect backoff: a pending
      * flag set by a failed start must wait for s_next_retry_ms, not
      * retry every poll. Initial pending (attempt 0) is still immediate. */
-    if (s_mqtt && (client_enabled || gstate_enabled) && client_has_host && !client_connected
-        && !polling_is_paused() && !s_mqtt_started
+    if ((client_enabled || gstate_enabled) && client_has_host && !client_connected
+        && !polling_is_paused() && !s_mqtt_started && !connecting
         && (s_mqtt_start_pending
             || (s_reconnect_pending && s_next_retry_ms && app_now_ms() >= s_next_retry_ms))) {
         if (s_reconnect_attempts > 0 && s_next_retry_ms && app_now_ms() < s_next_retry_ms) {
@@ -1581,7 +1605,7 @@ void mqtt_client_service(void)
         mqtt_state_unlock();
         ESP_LOGI(TAG, "MQTT reconnect attempt %d", attempt);
         syslog_client_info("MQTT reconnect attempt %d", attempt);
-        esp_err_t start_err = mqtt_client_start(s_mqtt);
+        esp_err_t start_err = mqtt_client_start(client);
         ESP_LOGI(TAG, "MQTT start returned: %s (%d)", esp_err_to_name(start_err), (int)start_err);
         syslog_client_info("MQTT start returned: %s (%d)", esp_err_to_name(start_err), (int)start_err);
         if (start_err != ESP_OK && start_err != ESP_ERR_WIFI_NOT_CONNECT) {

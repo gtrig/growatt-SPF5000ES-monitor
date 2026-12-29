@@ -51,7 +51,7 @@
 
 /* Shown on the right side of the header menu. Bump this whenever the
  * firmware or UI changes. */
-#define ESPGROWATT_VERSION "1.3.3"
+#define ESPGROWATT_VERSION "1.3.4"
 
 /* Syslog (v1.2.0): compile-time enablement for RFC 5424 UDP syslog to
  * Sloggo. Runtime settings (syslog_enabled/host/port/tag/level) are in

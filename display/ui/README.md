@@ -2,7 +2,8 @@
 
 Approved 800×480 layout for the Waveshare ESP32-S3-Touch-LCD-7 wall panel.
 The live firmware is the ESP-IDF project in `display/`. The mockup header
-shows `v1.3.3` (1.3.3: header version bump only; final promotion of
+shows `v1.3.4` (1.3.4: Inverter tab output and charger
+source-priority dropdowns replace the four priority buttons. 1.3.3: header version bump only; final promotion of
 verified 1.3.3-rc6; display LCD unchanged. 1.3.3-rc6: header version
 bump only; inverter web UI dashboard BMS ETA shows only Full or Empty
 depending on charge direction; display LCD unchanged. 1.3.3-rc5: header version bump only; inverter web UI
@@ -79,7 +80,11 @@ you would on the touchscreen.
   beyond `cell_count`; back on Welcome is a no-op.
 - Device detail: Overview with the same solar / grid / inverter / load /
   battery power-flow map as the web dashboard, plus Inverter, Battery,
-  and Controls.
+  and Controls. Inverter has Output source priority and Charger source
+  priority dropdowns between the readout panels and Growatt errors.
+  Picking an option opens the confirmation; the dropdown and readouts
+  keep the reported value afterwards, because the mockup has no inverter
+  to confirm the change.
 - First boot and Settings: first boot walks the Wi-Fi scan / shared MQTT
   broker / device-list wizard; post-setup Settings open the `SETUP_MAIN`
   landing page (v1.2.13) as a 2-column grid of 110 px compact cards

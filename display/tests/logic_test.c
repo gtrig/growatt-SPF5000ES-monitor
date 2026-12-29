@@ -175,6 +175,14 @@ static void test_cmd_table(void)
     assert(strcmp(cmd_word(CMD_PRIO_SBU), "sbu") == 0);
     assert(!cmd_uses_jk(CMD_PRIO_SBU) && !cmd_is_strong(CMD_PRIO_SBU));
 
+    assert(strcmp(cmd_leaf(CMD_CHARGER_SOLAR), "charger") == 0);
+    assert(strcmp(cmd_word(CMD_CHARGER_SOLAR), "solar") == 0);
+    assert(strcmp(cmd_leaf(CMD_CHARGER_SOLAR_UTILITY), "charger") == 0);
+    assert(strcmp(cmd_word(CMD_CHARGER_SOLAR_UTILITY), "solarutility") == 0);
+    assert(strcmp(cmd_leaf(CMD_CHARGER_ONLY_SOLAR), "charger") == 0);
+    assert(strcmp(cmd_word(CMD_CHARGER_ONLY_SOLAR), "onlysolar") == 0);
+    assert(!cmd_uses_jk(CMD_CHARGER_ONLY_SOLAR) && !cmd_is_strong(CMD_CHARGER_ONLY_SOLAR));
+
     assert(strcmp(cmd_leaf(CMD_CHG_ON), "charging") == 0);
     assert(strcmp(cmd_word(CMD_CHG_ON), "on") == 0);
     assert(cmd_uses_jk(CMD_CHG_ON) && !cmd_is_strong(CMD_CHG_ON));

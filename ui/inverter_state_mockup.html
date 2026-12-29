@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- ESPGrowatt — INVERTER STATE MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
-     Updated: 2026-12-29 (v1.3.3: final promotion of verified 1.3.3-rc6;
+     Balancer examples: active with estimated cells, idle, and no data.
+     Updated: 2026-12-29 (v1.3.4: Balancer examples and footer version bump;
+     v1.3.3: final promotion of verified 1.3.3-rc6;
      dashboard BMS ETA card shows only Full while charging or Empty
      while discharging, not both labels;
      v1.3.3-rc5: header language selector has no
@@ -76,6 +78,10 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .bms-cell .n{display:block;color:var(--muted);font-size:.75rem}
 .bms-cell .v{font-weight:700;font-variant-numeric:tabular-nums}
 .bms-cell.min{border-color:var(--warn)} .bms-cell.max{border-color:var(--ok)}
+.balance-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-variant-numeric:tabular-nums}
+.metric.balance-line{grid-column:1/-1}
+.balance-line :empty{display:none}
+.balance-mark{display:block;font-size:.75rem;color:var(--batt)}
 .batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)} .batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round} .batt-gauge .track{stroke:var(--card2)} .batt-gauge .fill{stroke:var(--batt)} .batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
 .status-badge{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--card2);font-weight:700;max-width:100%;white-space:normal;line-height:1.3}
 .status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)} .status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)} .status-badge.info{background:rgba(33,150,243,.15);color:#64b5f6} .status-badge.warn{background:rgba(255,152,0,.15);color:var(--warn)}
@@ -368,6 +374,10 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
     <div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
     <div class="card metric metric-temp"><div class="label">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · charge <span id="dash-bms-charge">—</span> · discharge <span id="dash-bms-discharge">—</span></div></div>
     <div class="card metric"><div class="label">BMS errors</div><div class="value"><span id="dash-bms-errors">—</span></div><div class="sub">Updated <span id="dash-bms-age">—</span></div></div>
+    <div class="card metric metric-batt balance-line">
+      <span class="label">Balancer</span><span id="balance-status" class="status-badge">—</span>
+      <strong id="balance-amps"></strong><span id="balance-cells"></span>
+    </div>
   </div>
   <div class="card" style="margin-top:16px">
     <div class="label muted">Cell voltages</div>
@@ -378,7 +388,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 <footer class="container">
   <p class="footer-row">
     <span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1 · Mockup, not live firmware.</span>
-    <span class="footer-version">Version <span class="fw-version">1.3.3</span></span>
+    <span class="footer-version">Version <span class="fw-version">1.3.4</span></span>
   </p>
 </footer>
 
@@ -396,15 +406,17 @@ const BMS_GIORGIS = {
   battery_voltage:52.30, battery_current:-8.11, battery_power:-424.3, remaining_capacity_ah:168.1,
   avg_cell_voltage:3.268, delta_cell_voltage:0.012, mos_temp:18.5, errors:0,
   charge_mosfet:true, discharge_mosfet:true, last_update_ms:484,
+  balancing_active:true, balance_current_a:-0.527, estimated_high_cell:5, estimated_low_cell:2,
   estimate_valid:false, time_to_full_h:-1, time_to_empty_h:3.67,
   trend_slope_pct_per_h:-4.2, trend_sample_count:4,
-  cells:[3.268,3.265,3.266,3.271,3.275,3.271,3.270,3.270,3.266,3.266,3.267,3.265,3.270,3.268,3.272,3.271]
+  cells:[3.268,3.263,3.266,3.271,3.275,3.271,3.270,3.270,3.266,3.266,3.267,3.265,3.270,3.268,3.272,3.271]
 };
 const BMS_MAMA = {
   online:true, name:'JK_PB2A16S15P', mac:'C8:47:80:11:B6:50', soc:0, cell_count:16,
   battery_voltage:49.76, battery_current:3.66, battery_power:182.1, remaining_capacity_ah:0.3,
   avg_cell_voltage:3.110, delta_cell_voltage:0.229, mos_temp:18.4, errors:0,
   charge_mosfet:true, discharge_mosfet:true, last_update_ms:82,
+  balancing_active:false, balance_current_a:0, estimated_high_cell:null, estimated_low_cell:null,
   estimate_valid:false, time_to_full_h:2.25, time_to_empty_h:-1,
   trend_slope_pct_per_h:8.1, trend_sample_count:3,
   cells:[3.103,3.121,3.142,3.068,3.126,3.126,3.146,2.936,3.166,3.110,3.165,3.085,3.092,3.102,3.137,3.142]
@@ -779,6 +791,14 @@ function renderBms(s){
   $('dash-bms-status').className = 'status-badge ' + (j.online ? 'ok' : 'bad');
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
   const grid = $('dash-bms-cell-grid');
+  const active = j.online && j.balancing_active;
+  setText('balance-status', j.online ? (active ? 'Active' : 'Idle') : '—');
+  $('balance-status').className = 'status-badge' + (active ? ' ok' : '');
+  setText('balance-amps', j.online ? (j.balance_current_a > 0 ? '+' : '') + j.balance_current_a.toFixed(3) + ' A' : '');
+  const high = j.estimated_high_cell, low = j.estimated_low_cell;
+  setText('balance-cells', active && high && low ? `Estimated cells: high #${high} · low #${low}` : '');
+  const balanceMark = n => active && (n === high || n === low)
+    ? '<abbr class="balance-mark" title="Estimated balancing cell based on voltage">Est. balance</abbr>' : '';
   if (!j.online) {
     ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
     if ($('dash-bms-eta-dir')) { $('dash-bms-eta-dir').textContent = ''; $('dash-bms-eta-dir').hidden = true; }
@@ -825,7 +845,7 @@ function renderBms(s){
   setText('dash-bms-errors', '0x' + Number(j.errors).toString(16).padStart(8,'0'));
   setText('dash-bms-age', j.last_update_ms < 1000 ? 'just now' : (Math.round(j.last_update_ms/1000) + ' s ago'));
   setText('dash-bms-note', '');
-  grid.innerHTML = cells.map((v,i) => '<div class="bms-cell' + (i===minI?' min':'') + (i===maxI?' max':'') + '"><span class="n">Cell ' + (i+1) + (i===minI?' min':'') + (i===maxI?' max':'') + '</span><span class="v">' + Number(v).toFixed(3) + ' V</span></div>').join('');
+  grid.innerHTML = cells.map((v,i) => '<div class="bms-cell' + (i===minI?' min':'') + (i===maxI?' max':'') + '"><span class="n">Cell ' + (i+1) + (i===minI?' min':'') + (i===maxI?' max':'') + '</span><span class="v">' + Number(v).toFixed(3) + ' V</span>' + balanceMark(i+1) + '</div>').join('');
 }
 
 function applyScene(id){

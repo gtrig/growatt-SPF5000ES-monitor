@@ -7,10 +7,9 @@
  * asserts that the current task's stack pointer is in internal DRAM
  * (s_task_stack_is_sane_when_cache_frozen()). esp_image_verify() ->
  * esp_mmu_map() has the same requirement for esp_ota_end(). The inverter
- * httpd task stack lives in internal DRAM (web_ui_init() sets only
- * stack_size = 32768, no MALLOC_CAP_SPIRAM), so calling either from
- * the httpd task was the v1.2.2/1.2.4 hang/rollback path; the finalizer
- * task is therefore created early in app_main(), before web_ui_init(),
+ * httpd task also uses internal DRAM, but calling either from that task
+ * was the v1.2.2/1.2.4 hang/rollback path. The finalizer task is
+ * therefore created early in app_main(), before web_ui_init(),
  * with a 16 KiB internal stack, and performs only the freeze-sensitive
  * calls. esp_ota_write() does not freeze caches and still runs on the
  * httpd task.
