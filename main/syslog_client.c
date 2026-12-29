@@ -4,12 +4,16 @@
  * SO_SNDTIMEO. The worker never blocks polling_task, mqtt_client_service,
  * watchdog_heartbeat_task, or the httpd task: enqueue is non-blocking,
  * delivery waits for Wi-Fi readiness and defers while polling_is_paused().
+ * 1.3.2-rc5: on the first ungated loop the worker calls
+ * boot_diag_syslog_report() before draining later queued messages, so
+ * the boot/panic report is not dropped while waiting for STA IP / AP.
  * Backoff on send/resolve failure: 5 s -> 10 s -> 30 s (capped). */
 
 #include "syslog_client.h"
 #include "config.h"
 #include "state.h"
 #include "mqtt_client_app.h"
+#include "boot_diag.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -646,6 +650,7 @@ static void syslog_task(void *arg)
     uint64_t last_socket_fail_ms = 0;
     int backoff_idx = 0;
     int backoff_delays[] = {5000, 10000, 30000};
+    bool boot_report_done = false;
     /* No early exit on !s_started: s_started is set before the task is
      * created, and the task must not return (FreeRTOS "Task should not
      * return"). The loop runs until the task is destroyed at reboot. */
@@ -699,6 +704,17 @@ static void syslog_task(void *arg)
             }
             vTaskDelay(SYSLOG_POLL_MS / portTICK_PERIOD_MS);
             continue;
+        }
+        /* 1.3.2-rc5: emit the boot/panic report only after the worker is
+         * allowed to send (STA IP or AP fallback). Enqueueing it earlier
+         * left those lines at the head of the 32-entry drop-oldest queue,
+         * so polling/JK-BMS/health/watchdog logs during the Wi-Fi wait
+         * could drop them. Call outside s_queue_mux: the report itself
+         * enqueues via syslog_client_* and would deadlock if the mux
+         * were held. Idempotent; AP mode is treated as Wi-Fi ready. */
+        if (!boot_report_done) {
+            boot_report_done = true;
+            boot_diag_syslog_report();
         }
         syslog_lock_queue();
         if (s_queue_count == 0) {

@@ -15,13 +15,162 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.3.1`
+The home header shows the display firmware version as `ESPGrowatt v1.3.2`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.3.1 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.1`).
+`LCD monitor v1.3.2 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.2`).
+Source `DISPLAY_VERSION` is `1.3.2`. Live display `.230`
+currently reports `ui` `1.3.2`, `partition` `ota_0`,
+`boot_count` 707, `rollback_count` 0, `ota_state` 1,
+`health_ok` true, `last_panic_count` 0. Pre-OTA it was
+`1.3.2-rc7` boot 706. `/dev/ttyACM0` was absent; OTA used
+`POST /ota`. `GET /syslog_status`: enabled, host
+`10.0.0.2:5514`, tag `ESPGrowattDisplay`, hostname
+`GRWDisplay`, `sent` 31, `dropped` 0. A 60 s watch held
+`boot_count` 707. LCD layout was not visually confirmed.
+Inverter source is `1.3.2`. Live `.231` currently runs
+inverter `1.3.2` (`ota_0`, `boot_count` 2536). Live `.232`
+currently runs `1.3.2` (`ota_1`, `boot_count` 26). Not
+committed.
+Display ETA consumes the inverter MQTT ETA topics.
+Source inverter `1.3.2` publishes those topics whenever JK is
+fresh, including provisional hours, and rejects absurd hours.
+Display source rejects non-finite / `> 1000` h MQTT hours in
+`battery_estimate_minutes()`. Historical `.231`
+interrupt-watchdog reboots remain a known open issue; the
+stuck path is not proven.
+
+## 1.3.2 — final promotion of verified 1.3.2-rc10 (deployed to `.230`)
+
+- Final promotion only (version strings; no `-rcN` suffix). Both
+  projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in
+  `main/config.h` to `1.3.2`. Display behaviour is the rc10 ETA
+  reject plus the earlier 1.3.2 RC display changes. Display
+  `1.3.2` was OTA'd to `.230` via `POST /ota` (`/dev/ttyACM0`
+  absent). Pre-OTA: `1.3.2-rc7`, `boot_count` 706. Post-OTA:
+  `ui` `1.3.2`, `ota_0`, `boot_count` 707, `health_ok` true.
+  A 60 s watch held boot 707. LCD layout was not visually
+  confirmed. Live inverter `.231` currently runs `1.3.2`.
+  Not committed.
+
+## 1.3.2-rc10 — absurd ETA reject (RC; display not OTA'd)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc10`. Display `battery_estimate_minutes()` now rejects
+  non-finite MQTT hours and hours `> 1000`. Inverter provisional ETA
+  requires `|slope| >= 0.1` %/h. The display was not OTA'd for rc10.
+  At that RC, live `.230` was `1.3.2-rc7` and live inverter `.231`
+  was `1.3.2-rc9`. Not committed. Not deployed.
+
+## 1.3.2-rc9 — version bump only on the display (RC; display not OTA'd)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc9`. Inverter MQTT now publishes provisional ETA hours; display
+  rendering is unchanged. The display was not OTA'd for rc9. At that
+  RC, live `.230` was `1.3.2-rc7` and live inverter `.231` was
+  `1.3.2-rc8`. Not committed. Not deployed.
+
 The syslog queue is 32 × 256 B (`SYSLOG_QUEUE_LEN 256`, `s_work_msg`
 `SYSLOG_QUEUE_LEN - 160` = 96 B, `s_work_sd` 512 B) with heap-allocated
 work buffers and no `record[2048]` on the main-task stack.
+
+## 1.3.2-rc8 — version bump only on the display (RC; display not OTA'd)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc8`. Inverter HTTP/TCP reliability is inverter-only. The
+  display was not OTA'd for rc8. At that RC, live `.230` was
+  `1.3.2-rc7` and live inverter `.231` was `1.3.2-rc8`. Not committed.
+
+## 1.3.2-rc7 — view 1 load % under consumption, ETA block (RC; display OTA'd to `.230`; HTTP verification only)
+
+- View 1 CONSUMPTION watts now show load percent underneath (`11%`, or
+  `-` when metrics are stale), with the previous blue / green / red
+  colouring. The former LOAD% block is replaced by ETA: caption
+  `ETA FULL` / `ETA EMPTY` / `ETA`, value `2h 15m` or `-`.
+- ETA uses existing charge/discharge helpers and `battery_eta_block()`,
+  which shares the MQTT/`estimate_valid` + 60 s freshness gate with
+  `battery_time_estimate_text()`. Last good ETA is retained on stale
+  the same way views 2/3 `soc_sub` already does. Views 2/3 metric
+  columns are unchanged.
+- Version bumped to `1.3.2-rc7` in both projects. Display `1.3.2-rc7`
+  was OTA'd to `.230`. Pre-OTA: `ui` `1.3.2-rc4`, `ota_0`,
+  `boot_count` 705. Post-OTA: `ui` `1.3.2-rc7`, `ota_1`,
+  `boot_count` 706, `health_ok` true. LCD view-1 layout was not
+  visually confirmed; HTTP verification only. Last successful
+  `.231` snapshot earlier was `ui` `1.3.2-rc6`, `boot_count` 2526;
+  at that display OTA, `GET /version` on `.231` still reset the
+  connection. Later HTTP recovery on the same rc6 boot is recorded
+  in the rc8 current-state section. Not committed; not sent to
+  `.232`. Final `1.3.2` only after remaining verification.
+
+## 1.3.2-rc6 — version bump only on the display (RC, build only, not verified or deployed)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc6`. The display ETA UI is unchanged and still consumes the
+  inverter MQTT topics that publish only when fresh and `trend_valid`.
+  Inverter web UI BMS ETA now shows provisional hours and only the
+  relevant direction; that change is inverter-only. The display was not
+  flashed. At the rc6 display bump, live `.231` still ran `1.3.2-rc5`;
+  inverter `1.3.2-rc6` was later OTA'd to `.231`. Not committed;
+  not sent to `.232`. Final `1.3.2` only after remaining verification.
+
+## 1.3.2-rc1 — trend-only ETA (RC, build only, not verified or deployed)
+
+- Display consumes the inverter's precomputed trend estimate via retained
+  MQTT sensor topics `sensor/jk-bms_time_to_full/state` and
+  `sensor/jk-bms_time_to_empty/state` (hours). `model.c` parses them into
+  `device_live_t.time_to_full_h` / `time_to_empty_h`, `estimate_valid` and
+  `estimate_ms`; freshness is gated with existing `JK_FRESH_MS` (60 s).
+  No remaining/nominal-capacity parsing on the display.
+- `logic.c` provides pure `battery_time_estimate_text()` — "ETA full 2h 15m"
+  / "ETA empty 3h 40m" / "—" based on charging/discharging state and the
+  estimate; unit tests in `display/tests/logic_test.c`.
+- `ui_home.c` shows the ETA in the `soc_sub` row, retaining the last good
+  estimate (like `last_soc`) when the estimate goes stale.
+- Version bumped to `1.3.2-rc1` in both projects. Final `1.3.2` only after
+  verified deployment.
+
+## 1.3.2-rc2 — version stamping only (RC, build only, not verified or deployed)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc2`. The display header and boot log already use `DISPLAY_VERSION`,
+  so the display side needed no code change beyond the bump. Final `1.3.2`
+  only after verified deployment.
+
+## 1.3.2-rc3 — version bump only on the display (RC, build only, not verified or deployed)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc3`. The rc1 ETA UI (`soc_sub` / `battery_time_estimate_text()`)
+  is unchanged. Inverter-side stability fixes (PSRAM trend ring, parse
+  under the state lock, `last_update_ms` `%llu`) do not change display
+  MQTT consumption. Final `1.3.2` only after verified deployment.
+
+## 1.3.2-rc5 — version bump only on the display (RC; display not flashed; inverter deployed to `.231` for verification)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc5`. The display ETA UI is unchanged. Inverter boot/panic
+  syslog replay is inverter-only. The display was not flashed.
+  Inverter `1.3.2-rc5` was OTA'd to `.231` for verification; not
+  committed; not sent to `.232`. Final `1.3.2` only after remaining
+  verification.
+
+## 1.3.2-rc4 — version bump only on the display (RC; display not flashed; inverter deployed to `.231` for verification)
+
+- RC increment only. Both projects bumped together: `DISPLAY_VERSION` in
+  `display/main/ui_common.h` and `ESPGROWATT_VERSION` in `main/config.h` to
+  `1.3.2-rc4`. The display ETA UI is unchanged. The inverter dashboard
+  gained a BMS ETA card for time to full / empty. The display was not
+  flashed; the live display was not part of this deploy. Inverter
+  `1.3.2-rc4` was OTA'd to `.231` for verification; not committed; not
+  sent to `.232`. Final `1.3.2` only after remaining verification.
 
 ## 1.3.1-rc2 — httpd handler hang fix (display only, RC increment)
 
@@ -643,26 +792,32 @@ values and the default password `test1234`). `GET /syslog_status`
   power-flow map as the web dashboard. The battery node, home battery
   power, and the Battery tab use green for charging and red for
   discharging.
-- View 1 shows three rows: Row 1 (current W, 108 px) SOLAR /
-  CONSUMPTION / GRID (`pv_w` / `load_w` / `ac_in`); Row 2 (today kWh,
-  flex-grow) SOLAR TODAY / CONSUMPTION TODAY / GRID TODAY
+- View 1 shows three rows: Row 1 (current W, 120 px) SOLAR /
+  CONSUMPTION / GRID (`pv_w` / `load_w` / `ac_in`), with load percent
+  under CONSUMPTION (`LoadPercent`, `%d%%`, blue `COL_GRID` `< 20%`,
+  green `COL_OK` `20–80%`, red `COL_BAD` `> 80%`, `-`/`COL_MUTED` when
+  the snapshot is stale); Row 2 (today kWh, flex-grow) SOLAR TODAY /
+  CONSUMPTION TODAY / GRID TODAY
   (`today_kwh` / `load_today_kwh` / `grid_today_kwh`, displayed as
   `%.1f kWh`; `grid_today_kwh` is total grid import today:
   `Eac_chrToday_H` (registers 56-57) + `Eac_dischrToday_H`
   (registers 64-65)); Row 3 (108 px) BATTERY (SOC icon + power) /
   SELF-SUFFICIENCY (`today_kwh / load_today_kwh * 100`, capped 0–100,
-  `%`, `-` if `load_today_kwh == 0` or the snapshot is stale) / LOAD%
-  (`LoadPercent`, `%d%%`, blue `COL_GRID` `< 20%`, green `COL_OK`
-  `20–80%`, red `COL_BAD` `> 80%`, `-`/`COL_MUTED` when the snapshot is
-  stale). `refresh_home()` guards current/today/LOAD% rows with a
-  freshness check (`metrics_valid` and `now - metrics_ms <=
+  `%`, `-` if `load_today_kwh == 0` or the snapshot is stale) / ETA
+  (caption `ETA FULL` while charging, `ETA EMPTY` while discharging,
+  or `ETA` when idle; value `2h 15m` / `3h 40m` from
+  `battery_eta_block()`, or `-` when idle, stale, or no estimate).
+  View 1 ETA uses the same MQTT/`estimate_valid` + `JK_FRESH_MS` gate
+  as views 2/3 `soc_sub`, and retains the last good estimate on stale
+  via `last_estimate_valid`. `refresh_home()` guards current/today/load-%
+  rows with a freshness check (`metrics_valid` and `now - metrics_ms <=
   METRICS_STALE_MS`, 60 s) instead of bare `metrics_valid`, so a stale
-  snapshot shows `-` instead of a frozen old LOAD% / kWh; SOC retains
+  snapshot shows `-` instead of a frozen old load % / kWh; SOC retains
   its last good value greyed on stale. View 1 has no AVG CELL / CELL
   DIFF / MIN-MAX health strip, no GRID / INVERTER / ENERGY TOTAL detail
   row, and no flow-story / bottom status lines; view 2 keeps its
   flow/note rows. Values are Montserrat 28, captions Montserrat 14,
-  with 6 px `pad_row`. `info` (inverter temperature) / `more`
+  load-% sub Montserrat 16, with 6 px `pad_row`. `info` (inverter temperature) / `more`
   (output/charge/BMS age) as single-line CLIP rows are fixed at 20 px
   and the card's 12 px bottom padding remains the internal bottom margin.
   View 3 is the compact 204 px grid: it reuses view 2's extra/flow/health
@@ -796,8 +951,9 @@ values and the default password `test1234`). `GET /syslog_status`
   required, no global device PIN on the display — LAN only) stops MQTT
   polling before `ota_finalize_begin_ota()`, then `esp_ota_end()` /
   `esp_ota_set_boot_partition()` (run from the internal-DRAM
-  `ota_finalize` task) and reboots. After startup,
-  `esp_ota_mark_app_valid_cancel_rollback()` confirms the new image.
+  `ota_finalize` task) and reboots. After startup, the display health
+  check marks the image valid 15 s after boot
+  (`esp_ota_mark_app_valid_cancel_rollback()`).
   Display bootloader rollback is enabled: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
   is set in `display/sdkconfig.defaults`. On a 30 s
   `ota_finalize_begin()` timeout, pending handle/partition state is

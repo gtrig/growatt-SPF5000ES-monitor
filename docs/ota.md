@@ -33,10 +33,14 @@ Handler (`ota_handler` in `web_ui.c`):
 On begin/write/end/incomplete failure: abort, `polling_resume()`,
 `syslog_client_pause(false)`, return error text. `ota_finalize_start()`
 is created early in `app_main()` before `web_ui_init()`; `web_ui_init()`
-sets only `stack_size = 32768` (internal DRAM) and does not set
-`MALLOC_CAP_SPIRAM`. After startup finishes,
-`esp_ota_mark_app_valid_cancel_rollback()` confirms the new image.
-A crash during startup can roll back to the previous slot. HTTP OTA
+sets `stack_size = 32768` (internal DRAM) and does not set
+`MALLOC_CAP_SPIRAM`. 1.3.2-rc8: `max_open_sockets=10`,
+`lru_purge_enable=true`, 120 s OTA recv/send timeouts unchanged.
+After startup, deferred health marking (see
+below) calls `esp_ota_mark_app_valid_cancel_rollback()` only after the
+health check succeeds; `app_main()` does not mark the image valid
+immediately. A crash during startup can roll back to the previous
+slot. HTTP OTA
 writes only the app image, so a device whose bootloader was not
 reflashed with rollback enabled will not roll back until that bootloader
 is installed.
@@ -55,8 +59,9 @@ unauthenticated (LAN only) and `POST /ota` stops MQTT polling
 runs `esp_ota_begin()` from the internal-DRAM `ota_finalize` task),
 then `esp_ota_end()` / `esp_ota_set_boot_partition()` (also run from
 `ota_finalize`, not the PSRAM-backed httpd task) and reboots. After
-startup, `esp_ota_mark_app_valid_cancel_rollback()` confirms the new
-image, and the boot log reports the running partition. Display
+startup, the display health check marks the image valid 15 s after
+boot (`esp_ota_mark_app_valid_cancel_rollback()`), and the boot log
+reports the running partition. Display
 bootloader rollback is enabled: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`
 is set in `display/sdkconfig.defaults`, so a failed boot rolls back to
 the previous slot. On a 30 s `ota_finalize_begin()` timeout, pending
@@ -680,15 +685,20 @@ A panic before health marking rolls back. `boot_diag_init()` logs
 running/next partition, `ota_state` (including `PENDING_VERIFY`
 explicitly), `boot_count`, `rollback_count` (detected when the running
 partition differs from the last recorded one and the previous boot did
-not mark valid), and the persisted `last_panic` record before marking.
+not mark valid), and the persisted `last_panic` record to serial before
+marking. The syslog copy of that boot/panic report is emitted later by
+the syslog worker on the first ungated send loop
+(`mqtt_client_wifi_ready()` true and not paused; AP mode counts as
+ready).
 In 1.3.0-rc9 the IWDT timeout is raised to 3000 ms (was 800 ms with
 SPIRAM) so a legit 900 ms gap + 1000 ms response poll completes
 before the interrupt watchdog fires. The panic handler stores the
 record in `.rtc_noinit`
 (volatile RAM only; normal `.bss` is cleared on reboot — the rc4 RAM
 record was lost before `boot_diag_init()` could read it). `boot_diag_init()`
-persists it to NVS (generation dedup) and logs it before any health
-marking. A no-inverter Modbus timeout is a recoverable timeout, not a
+persists it to NVS (generation dedup) and logs it to serial before any
+health marking; syslog delivery of that record is deferred until the
+worker can send. A no-inverter Modbus timeout is a recoverable timeout, not a
 panic: `read_header_scan()` / `read_exact()` poll non-blockingly
 (`uart_read_bytes(..., 0)` + `vTaskDelay(10)`) and return after
 `MODBUS_RESPONSE_TIMEOUT_MS`. `esp_ota_end()` frees the handle via its
@@ -707,13 +717,33 @@ never logs inside a critical section. The `1.3.0-rc6` panic was a
 
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": "1.3.1", "partition": ...,
+`GET /version` returns `{"version": ..., "ui": "1.3.2", "partition": ...,
 "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ...,
 "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ...,
 "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` for the
-running partition (both projects are versioned `1.3.1`). `GET /status.json`
-(inverter) adds `boot_count`, `rollback_count`, `ota_state`, `mark_valid_done`,
-`health_ok`, `health_reason`, and `last_panic_*` fields.
+running partition (both projects are versioned `1.3.2` in source).
+Final promotion of verified `1.3.2-rc10`; not committed. Live
+`.231` currently runs inverter `1.3.2`. Current `GET /version`:
+`ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2536,
+`rollback_count` 3, `ota_state` 1 (boot snapshot), `health_ok`
+true, `last_panic_count` 0. Distribution 60 s watch held
+`boot_count` 2536. `version` is still `v1.1.14-17-g2eddae7-dirty`
+because the tree is uncommitted. `.232` currently runs `ui`
+`1.3.2`, `partition` `ota_1`, `boot_count` 26, `rollback_count`
+0, `ota_state` 0, `health_ok` true, `last_panic_count` 0.
+Pre-OTA `.232` was `1.3.0` boot 25. `.232` was updated only
+after `.231` verification passed. rc9 had been OTA'd to `.231`
+only; boot 2529 was the expected software reset. Extra boots
+2530–2534 were `reset=interrupt watchdog(5)`. Rollback did not
+occur. Historical IWDT reboots remain a known open issue; the
+stuck path is not proven. That endpoint also adds `boot_count`,
+`rollback_count`, `ota_state`, `mark_valid_done`, `health_ok`,
+`health_reason`, and `last_panic_*` fields. IWDT does not
+increment `last_panic_count`. Display source is `1.3.2`. Live
+`.230` currently reports `ui` `1.3.2`, `partition` `ota_0`,
+`boot_count` 707, `health_ok` true. Pre-OTA it was `1.3.2-rc7`
+boot 706. `/dev/ttyACM0` was absent; OTA used `POST /ota`.
+LCD layout was not visually confirmed.
 
 ## Known issues
 

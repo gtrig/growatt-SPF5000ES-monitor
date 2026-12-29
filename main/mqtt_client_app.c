@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 static const char *TAG = "mqtt";
 static mqtt_client_t *s_mqtt = NULL;
@@ -1002,6 +1003,15 @@ static float jk_cell_voltage(const jk_bms_state_t *bms, uint8_t cell_num)
     return bms->cell_voltages[idx] ? bms->cell_voltages[idx] : bms->avg_cell_voltage;
 }
 
+static float mqtt_eta_hours_or_none(float hours)
+{
+    /* -1 = no estimate. Reject non-finite / absurd hours so a near-zero
+     * slope cannot publish values such as 1.37e14. 1000 h = 100 % / 0.1 %/h. */
+    if (hours < 0.0f) return hours;
+    if (!isfinite(hours) || hours > 1000.0f) return -1.0f;
+    return hours;
+}
+
 static esp_err_t mqtt_publish_value(const char *topic, float value, int decimals, int retain)
 {
     char buf[32];
@@ -1193,6 +1203,19 @@ esp_err_t mqtt_client_publish_jk_bms(mqtt_client_t *client)
     mqtt_publish_text(topic, off, 1);
 
     if (!jk_fresh) return s_last_publish_err;
+
+    /* Trend-only estimate (retained sensor topics). Publish both
+     * directions whenever JK is fresh, using the hour fields already
+     * computed by jk_bms_trend_update() (provisional or strict).
+     * -1.0 means that direction has no estimate. When fresh with no
+     * provisional result, publish -1 / -1 so retained MQTT values
+     * cannot leave a stale ETA on the display. trend_valid remains
+     * the strict confidence flag and is not the MQTT gate.
+     * Do not change the legacy jk_bms JSON topic. */
+    snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_time_to_full/state", prefix);
+    mqtt_publish_value(topic, mqtt_eta_hours_or_none(bms.time_to_full_h), 2, 1);
+    snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_time_to_empty/state", prefix);
+    mqtt_publish_value(topic, mqtt_eta_hours_or_none(bms.time_to_empty_h), 2, 1);
 
     /* sensors */
     snprintf(topic, sizeof(topic), "%s/sensor/jk-bms_state_of_charge/state", prefix);

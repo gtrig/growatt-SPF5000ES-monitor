@@ -139,6 +139,16 @@ static void parse_jk(device_live_t *d, const char *rest, const char *payload)
         d->soc_seen = true;
         d->soc_ms = now_ms();
     }
+    else if (strstr(rest, "jk-bms_time_to_full")) {
+        d->time_to_full_h = strtof(payload, NULL);
+        d->estimate_valid = true;
+        d->estimate_ms = now_ms();
+    }
+    else if (strstr(rest, "jk-bms_time_to_empty")) {
+        d->time_to_empty_h = strtof(payload, NULL);
+        d->estimate_valid = true;
+        d->estimate_ms = now_ms();
+    }
     else if (strstr(rest, "jk-bms_total_voltage")) d->batt_v = strtof(payload, NULL);
     else if (strstr(rest, "jk-bms_current/")) d->batt_a = strtof(payload, NULL);
     else if (strstr(rest, "jk-bms_power/")) d->batt_w = strtof(payload, NULL);
@@ -277,6 +287,8 @@ void model_reset_device(int index)
 {
     if (!s_dev || index < 0 || index >= DISPLAY_MAX_DEVICES) return;
     memset(&s_dev[index], 0, sizeof(s_dev[index]));
+    s_dev[index].time_to_full_h = -1.0f;
+    s_dev[index].time_to_empty_h = -1.0f;
     s_dev[index].status_code = -1;
     s_dev[index].output_config = -1;
     strncpy(s_dev[index].errors, "No MQTT data", sizeof(s_dev[index].errors) - 1);

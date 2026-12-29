@@ -884,6 +884,46 @@ function renderTables(){
   setText('register-count', `${count} rows` + (mode === 'empty' || mode === 'offline' ? ' · no successful inverter read yet' : mode === 'stale' ? ' · last good reading' : ''));
 }
 
+function bmsEtaText(j){
+  /* Direction from pack current only. Charging shows full ETA,
+   * discharging shows empty ETA. Do not require estimate_valid —
+   * provisional hours from GET /jk_bms are enough. No fallback to
+   * the other direction. */
+  if (!j || !j.online) return '—';
+  const current = Number(j.battery_current || 0);
+  const fullH = Number(j.time_to_full_h);
+  const emptyH = Number(j.time_to_empty_h);
+  if (current > 0.2 && Number.isFinite(fullH) && fullH >= 0 && fullH <= 1000) {
+    return 'ETA full ' + formatEtaHours(fullH);
+  }
+  if (current < -0.2 && Number.isFinite(emptyH) && emptyH >= 0 && emptyH <= 1000) {
+    return 'ETA empty ' + formatEtaHours(emptyH);
+  }
+  return '—';
+}
+
+function formatEtaHours(hours){
+  const h = Number(hours);
+  if (!Number.isFinite(h) || h < 0 || h > 1000) return '—';
+  const totalMinutes = Math.max(0, Math.round(h * 60));
+  return Math.floor(totalMinutes / 60) + 'h ' + (totalMinutes % 60) + 'm';
+}
+
+function renderDashBmsEta(j){
+  let full = '—';
+  let empty = '—';
+  if (j && j.online) {
+    const current = Number(j.battery_current || 0);
+    if (current > 0.2) {
+      full = formatEtaHours(j.time_to_full_h);
+    } else if (current < -0.2) {
+      empty = formatEtaHours(j.time_to_empty_h);
+    }
+  }
+  setText('dash-bms-eta-full', full);
+  setText('dash-bms-eta-empty', empty);
+}
+
 function renderDashBms(){
   if (!$('dash-bms-status')) return;
   const j = state.jk || {};
@@ -895,7 +935,7 @@ function renderDashBms(){
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
   const grid = $('dash-bms-cell-grid');
   if (!j.online) {
-    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta-full','dash-bms-eta-empty','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
     if ($('dash-bms-flow')) $('dash-bms-flow').className = 'status-badge';
     setText('dash-bms-note', j.enabled === false ? 'JK-BMS monitoring is off. Connect a battery on the JK-BMS page.' : 'The JK-BMS is not sending live data.');
     if (grid) grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
@@ -931,6 +971,7 @@ function renderDashBms(){
     setText('dash-bms-flow', 'Idle');
     if (flow) flow.className = 'status-badge';
   }
+  renderDashBmsEta(j);
   setText('dash-bms-avg', Number(j.avg_cell_voltage || 0).toFixed(3));
   setText('dash-bms-delta', Number(j.delta_cell_voltage || 0).toFixed(3));
   setText('dash-bms-min', cells.length ? ((minI + 1) + ' · ' + cells[minI].toFixed(3) + ' V') : '—');
@@ -962,6 +1003,20 @@ function renderJk(){
   setText('jk-summary-soc', j.online ? ((j.soc ?? '—') + '%') : '—');
   setText('jk-summary-power', j.online ? `${(j.battery_voltage || 0).toFixed(2)} V · ${(j.battery_current || 0).toFixed(2)} A` : '—');
   setText('jk-summary-avg', j.online ? `${(j.avg_cell_voltage || 0).toFixed(3)} V / Δ ${(j.delta_cell_voltage || 0).toFixed(3)} V` : '—');
+  /* JK-BMS ETA card (distinct from the dashboard BMS ETA block): reuse the
+   * existing GET /jk_bms poll via state.jk — no new fetch. bmsEtaText()
+   * shows 'ETA full Xh Ym' only while charging and 'ETA empty Xh Ym' only
+   * while discharging, including provisional hours when estimate_valid is
+   * still false. Slope and sample count are shown whenever the BMS is
+   * online (fresh GET /jk_bms data), otherwise cleared. */
+  setText('jk-eta', bmsEtaText(j));
+  if (j.online) {
+    setText('jk-eta-slope', (Number(j.trend_slope_pct_per_h || 0).toFixed(2) + ' %/h'));
+    setText('jk-eta-samples', String(j.trend_sample_count ?? '—'));
+  } else {
+    setText('jk-eta-slope', '—');
+    setText('jk-eta-samples', '—');
+  }
   setText('jk-summary-mos', j.online ? ((j.mos_temp || 0).toFixed(1) + ' °C') : '—');
   setText('jk-summary-errors', j.online ? (jkErrorText(j.errors) + ' · ' + hex32(j.errors)) : '—');
   /* Only show the cells reported in cell_count. Unused trailing entries in

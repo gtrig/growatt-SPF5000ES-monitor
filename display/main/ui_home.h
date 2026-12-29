@@ -17,7 +17,7 @@ lv_obj_t *home_card(lv_obj_t *parent, int index, int pad);
  * title container height (32 for views 1/2, 24 for the compact view 3 grid). */
 void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *font, int height);
 /* Adds SOLAR/LOAD/BATTERY metrics (views 2/3 only; view 1 builds its own
- * SOLAR/CONSUMPTION/GRID, TODAY, and BATTERY/SELF-SUFFICIENCY/LOAD% rows),
+ * SOLAR/CONSUMPTION/GRID, TODAY, and BATTERY/SELF-SUFFICIENCY/ETA rows),
  * including the SOC battery icon with fill and nub.
  * caption_font/sub_font let view 1 use larger caption/sub fonts (v1.1.5) while
  * views 2/3 keep Montserrat 12/14. The battery icon creation is factored

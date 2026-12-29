@@ -52,7 +52,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.3.1</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -103,6 +103,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="grid metrics">
 <div class="card metric metric-batt"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
 <div class="card metric metric-batt"><div class="label">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub">Remaining <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> cells</div></div>
+<div class="card metric metric-batt"><div class="label">BMS ETA</div><div class="value eta-text">Full <span id="dash-bms-eta-full">—</span></div><div class="sub">Empty <span id="dash-bms-eta-empty">—</span></div></div>
 <div class="card metric metric-batt"><div class="label">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
 <div class="card metric metric-batt"><div class="label">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
 <div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
@@ -144,7 +145,7 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.3.1</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -198,7 +199,7 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.3.1</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -319,7 +320,7 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.3.1</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -435,7 +436,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.3.1</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -474,6 +475,9 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <dt>SOC</dt><dd id="jk-summary-soc">—</dd>
 <dt>Battery</dt><dd id="jk-summary-power">—</dd>
 <dt>Average / delta</dt><dd id="jk-summary-avg">—</dd>
+<dt>Time to full / empty</dt><dd id="jk-eta">—</dd>
+<dt>SOC trend</dt><dd id="jk-eta-slope">—</dd>
+<dt>Trend samples</dt><dd id="jk-eta-samples">—</dd>
 <dt>MOS temperature</dt><dd id="jk-summary-mos">—</dd>
 <dt>Errors</dt><dd id="jk-summary-errors">—</dd>
 </dl>
@@ -626,7 +630,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <a href="/settings">Settings</a>
 <a href="/jk-bms">JK-BMS</a>
 <a href="/diagnostics">Diagnostics</a>
-</nav><span class="header-version">Version <span class="fw-version">1.3.1</span></span></header>
+</nav><span class="header-version">Version <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
 <strong id="banner-title">Waiting for inverter data</strong>
@@ -822,10 +826,10 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         g_state->growatt.modbus_online ? "true" : "false",
         g_state->growatt.poll_count,
         g_state->growatt.failure_count,
+        (unsigned long long)poll_age,
         g_state->growatt.poll_successes,
         g_state->growatt.poll_failures,
         g_state->growatt.last_poll_duration_ms,
-        (unsigned long long)poll_age,
         last_error,
         last_request,
         last_response,
@@ -888,8 +892,8 @@ static esp_err_t status_json_handler(httpd_req_t *req)
     if (last_panic.task[0]) strncpy(panic_task, last_panic.task, sizeof(panic_task)-1);
     off = json_append(json, json_size, off,
         ",\"boot_count\":%lu,\"rollback_count\":%lu,\"ota_state\":%d,\"mark_valid_done\":%s,"
-        "\"health_ok\":%s,\"health_reason\":\"%%s\",\"last_panic_count\":%lu,"
-        "\"last_panic_reason\":\"%%s\",\"last_panic_task\":\"%%s\",\"last_panic_pc\":%lu,"
+        "\"health_ok\":%s,\"health_reason\":\"%s\",\"last_panic_count\":%lu,"
+        "\"last_panic_reason\":\"%s\",\"last_panic_task\":\"%s\",\"last_panic_pc\":%lu,"
         "\"last_panic_uptime_ms\":%llu,\"last_panic_free_heap\":%lu,\"last_panic_largest_free\":%lu",
         diag.boot_count, diag.rollback_count, diag.ota_state,
         diag.mark_valid_done ? "true" : "false", diag.health_ok ? "true" : "false",
@@ -1396,6 +1400,15 @@ static size_t jk_json_append(char *buf, size_t size, size_t off, const char *fmt
     return off + (size_t)written;
 }
 
+static float jk_eta_hours_or_none(float hours)
+{
+    /* -1 = no estimate. Reject non-finite / absurd hours. 1000 h is
+     * 100 % / 0.1 %/h, the minimum usable slope. */
+    if (hours < 0.0f) return hours;
+    if (!isfinite(hours) || hours > 1000.0f) return -1.0f;
+    return hours;
+}
+
 static esp_err_t jk_bms_handler(httpd_req_t *req)
 {
     char buf[8192];
@@ -1411,6 +1424,9 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
     json_escape(hw_json, sizeof(hw_json), bms->hw_version);
     json_escape(sw_json, sizeof(sw_json), bms->sw_version);
     for (int i = 0; i < 32; i++) snprintf(commands + i * 2, 3, "%02x", bms->supported_commands[i]);
+    uint64_t now_ms = app_now_ms();
+    bool jk_fresh = bms->online && bms->last_update_ms && now_ms >= bms->last_update_ms &&
+                   (now_ms - bms->last_update_ms) < 15000;
     size_t off = 0;
     off = jk_json_append(buf, sizeof(buf), off,
         "{\"enabled\":%s,\"connected\":%s,\"online\":%s,\"mac\":\"%s\",\"name\":\"%s\",\"hw\":\"%s\",\"sw\":\"%s\","
@@ -1434,11 +1450,12 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         "\"charge_utp\":%.1f,\"charge_utpr\":%.1f,\"discharge_utp\":%.0f,\"discharge_utpr\":%.0f,"
         "\"mosfet_otp\":%.1f,\"mosfet_otpr\":%.1f,\"heating_start_temp\":%.0f,\"heating_stop_temp\":%.0f,"
         "\"smart_sleep_hours\":%.0f,\"request_charge_time_h\":%.1f,\"request_float_time_h\":%.1f,"
-        "\"emergency_duration_min\":%.0f,\"rebulk_soc\":%.0f,\"last_update_ms\":%lu,\"cell_voltages\":[",
+        "\"emergency_duration_min\":%.0f,\"rebulk_soc\":%.0f,\"last_update_ms\":%llu,"
+        "\"time_to_full_h\":%.2f,\"time_to_empty_h\":%.2f,\"estimate_valid\":%s,"
+        "\"trend_slope_pct_per_h\":%.3f,\"trend_sample_count\":%u,\"cell_voltages\":[",
         g_state->jk_bms.enabled ? "true" : "false",
         g_state->jk_bms.connected ? "true" : "false",
-        (bms->online && bms->last_update_ms && app_now_ms() >= bms->last_update_ms &&
-         (app_now_ms() - bms->last_update_ms) < 15000) ? "true" : "false",
+        jk_fresh ? "true" : "false",
         mac_json,
         name_json,
         hw_json,
@@ -1518,7 +1535,15 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         bms->request_float_time_h,
         bms->emergency_duration_min,
         bms->rebulk_soc,
-        (unsigned long long)((bms->last_update_ms && app_now_ms() >= bms->last_update_ms) ? (app_now_ms() - bms->last_update_ms) : 0));
+        (unsigned long long)((bms->last_update_ms && now_ms >= bms->last_update_ms) ? (now_ms - bms->last_update_ms) : 0),
+        /* Hour fields and slope/sample count are exposed while fresh,
+         * including provisional hours before trend_valid. estimate_valid
+         * stays the strict confidence flag. */
+        jk_fresh ? jk_eta_hours_or_none(bms->time_to_full_h) : -1.0f,
+        jk_fresh ? jk_eta_hours_or_none(bms->time_to_empty_h) : -1.0f,
+        (jk_fresh && bms->trend_valid) ? "true" : "false",
+        jk_fresh ? bms->soc_slope_pct_per_h : 0.0f,
+        jk_fresh ? bms->trend_sample_count : 0);
     /* Only emit the cells reported in cell_count (settings frame). Unused
      * trailing cells are 0.000 V and would otherwise make MIN always a
      * non-existent cell. Fall back to the full array only if cell_count is
@@ -2651,6 +2676,15 @@ void web_ui_init(void)
     config.max_uri_handlers = 59; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings, syslog */
     config.recv_wait_timeout = 120; /* OTA uploads are slow on the AP */
     config.send_wait_timeout = 120;
+    /* 10 client sessions + 3 httpd internal sockets = 13, within
+     * CONFIG_LWIP_MAX_SOCKETS=20, leaving 7 sockets for MQTT, syslog UDP,
+     * TCP debug listen+client, and SNTP/DNS. Two dashboards (keep-alive
+     * fetch) plus curl/OTA fit without saturating the default 7.
+     * lru_purge_enable keeps the listen fd in select when sessions are
+     * full so a new client can proceed by closing the LRU idle session
+     * instead of sitting in the backlog until RST. */
+    config.max_open_sockets = 10;
+    config.lru_purge_enable = true;
     config.uri_match_fn = httpd_uri_match_wildcard;
     if (httpd_start(&s_server, &config) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start HTTP server");

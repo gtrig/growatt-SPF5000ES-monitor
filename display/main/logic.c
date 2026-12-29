@@ -37,6 +37,75 @@ bool battery_is_discharging(const device_live_t *d)
     return d->discharging;
 }
 
+/* Shared estimate gate used by both ETA formatters: true when the
+ * MQTT/display freshness rule (estimate_valid + JK_FRESH_MS) holds
+ * and the matching full/empty hour field is >= 0 for the current
+ * charge/discharge direction. Writes rounded minutes and to_full. */
+static bool battery_estimate_minutes(const device_live_t *d, uint32_t now,
+                                     int *minutes, bool *to_full)
+{
+    if (!d || !d->estimate_valid || d->estimate_ms == 0 ||
+        (now - d->estimate_ms) > JK_FRESH_MS) {
+        return false;
+    }
+    float hours = -1.0f;
+    if (battery_is_charging(d) && d->time_to_full_h >= 0.0f) {
+        hours = d->time_to_full_h;
+        if (to_full) *to_full = true;
+    } else if (battery_is_discharging(d) && d->time_to_empty_h >= 0.0f) {
+        hours = d->time_to_empty_h;
+        if (to_full) *to_full = false;
+    } else {
+        return false;
+    }
+    /* Reject non-finite or absurd MQTT hours (near-zero slope). 1000 h
+     * is 100 % / 0.1 %/h, the inverter minimum usable slope. */
+    if (!isfinite(hours) || hours > 1000.0f) {
+        return false;
+    }
+    int total_minutes = (int)lroundf(hours * 60.0f);
+    if (total_minutes < 0) total_minutes = 0;
+    if (minutes) *minutes = total_minutes;
+    return true;
+}
+
+/* Formats the trend estimate into out. */
+void battery_time_estimate_text(const device_live_t *d, uint32_t now, char *out, size_t out_size)
+{
+    if (!out || out_size == 0) return;
+    out[0] = '\0';
+    int total_minutes = 0;
+    bool to_full = false;
+    if (!battery_estimate_minutes(d, now, &total_minutes, &to_full)) {
+        snprintf(out, out_size, "—");
+        return;
+    }
+    snprintf(out, out_size, to_full ? "ETA full %dh %dm" : "ETA empty %dh %dm",
+             total_minutes / 60, total_minutes % 60);
+}
+
+/* View-1 caption + time value from the same helpers as the line formatter. */
+void battery_eta_block(const device_live_t *d, uint32_t now,
+                       char *caption, size_t caption_size,
+                       char *value, size_t value_size)
+{
+    if (caption && caption_size) caption[0] = '\0';
+    if (value && value_size) value[0] = '\0';
+    bool charging = d && battery_is_charging(d);
+    bool discharging = d && !charging && battery_is_discharging(d);
+    if (caption && caption_size) {
+        snprintf(caption, caption_size, charging ? "ETA FULL" :
+                 discharging ? "ETA EMPTY" : "ETA");
+    }
+    if (!value || value_size == 0) return;
+    int total_minutes = 0;
+    if (!battery_estimate_minutes(d, now, &total_minutes, NULL)) {
+        snprintf(value, value_size, "-");
+        return;
+    }
+    snprintf(value, value_size, "%dh %dm", total_minutes / 60, total_minutes % 60);
+}
+
 /* Computes power-flow flags and story from the device snapshot and view state. */
 flow_info_t flows_for(bool has_bms, device_view_state_t st, const device_live_t *d, uint32_t now)
 {

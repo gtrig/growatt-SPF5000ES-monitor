@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ESPGrowatt LCD monitor — UI/UX MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
-     Updated: 2026-12-28 (v1.3.1: header version bump only — final promotion of verified 1.3.1-rc10; v1.3.1-rc10: header version bump only — internal-heap fragmentation fix (SPIRAM_MALLOC_ALWAYSINTERNAL 16384→4096, s_payload/payload_buf/ota_handler buf to PSRAM, watchdog to PSRAM) is firmware-side, no mockup layout change; v1.3.1-rc9: header version bump only — free_internal collapse / wifi:m f null / 49 s MQTT disconnect fix (MQTT buffer 8192→1024, PS_NONE after start) is firmware-side, no mockup layout change; v1.3.1-rc8: header version bump only — watchdog/memory + long-uptime Wi-Fi/MQTT/syslog fixes are firmware-side, no mockup layout change; v1.3.1-rc7: header version bump only — health_check PSRAM panic fix (internal-DRAM stack, revert rc6 PSRAM move) is firmware-side, no mockup layout change; v1.3.1-rc6: header version bump only — Wi-Fi/HTTP/MQTT intermittent fix (persist BSSID lock, duplicate-connect guard, ENOSPC detection, MQTT heap defer, health_check PSRAM) is firmware-side, no mockup layout change; v1.3.1-rc5: header version bump only — Wi-Fi/HTTP stability fix (BSSID lock, all-channel scan, httpd restart on GOT_IP) is firmware-side, no mockup layout change; v1.3.1-rc4: header version bump only — Wi-Fi reconnect deadlock / SSID+password save fix is firmware-side, no mockup layout change; v1.3.1-rc3: header version bump only — httpd handler hang fix (bounded syslog work mutex, lock-free stats/panic snapshots, ENOSPC backoff) is firmware-side, no mockup layout change; v1.3.1-rc1: header version bump only — display intermittent HTTP/Wi-Fi fix (httpd retry, cached panic, Wi-Fi reconnect throttle, syslog work mutex) is firmware-side, no mockup layout change; v1.3.0-rc10: header version bump only — OTA slowness fix (httpd priority / receive buffer / LVGL refresh pause / RSSI+throughput logging) is firmware-side, no mockup change; v1.3.0-rc9: header version bump only — health-check task `vTaskDelete` fix and hostname `GRWDisplay` are firmware-side, no mockup change; v1.2.16: MQTT header icon changed from LV_SYMBOL_ENVELOPE (0xF0E0) to LV_SYMBOL_LOOP (0xF079) — circular/loop symbol for MQTT's publish/subscribe loop; v1.2.15: home header Wi-Fi/MQTT text pills replaced with icon-only status indicators — LV_SYMBOL_WIFI (0xF1EB) and LV_SYMBOL_ENVELOPE (0xF0E0, messaging stand-in for MQTT), green COL_OK when connected / red COL_BAD when down, non-clickable; v1.2.14: Controls Ping/Restart in the same 2-column grid as the six command buttons — 4th row, Ping COL_CARD2, Restart dark red 0x3a1b1b, no separate action row; v1.2.13: flex-stretch fix — explicit 226 px Settings grid / 204 px Edit-device grid, START/no-grow; 2-column Settings cards, 64 px Edit-device fields, 36 px Syslog levels)
+     Updated: 2026-12-29 (v1.3.2: header version bump only — final promotion of verified 1.3.2-rc10; no mockup layout change; v1.3.2-rc10: header version bump only — header version bump to 1.3.2-rc10, no mockup layout change; display ETA rendering rejects absurd MQTT hours; inverter provisional ETA now requires |slope| >= 0.1 %/h; v1.3.2-rc9: header version bump only — header version bump to 1.3.2-rc9, no mockup layout change; inverter MQTT now publishes provisional ETA hours; v1.3.2-rc8: header version bump only — header version bump to 1.3.2-rc8, no mockup layout change; v1.3.2-rc7: view-1 home card shows load % under CONSUMPTION and replaces the LOAD% block with ETA FULL / ETA EMPTY / ETA; display ETA previously waited on the strict MQTT trend_valid publish gate; v1.3.2-rc6: header version bump only — header version bump to 1.3.2-rc6, no mockup layout change; display ETA still uses the strict MQTT trend_valid gate; v1.3.2-rc5: header version bump only — header version bump to 1.3.2-rc5, no mockup layout change; v1.3.2-rc4: header version bump only — header version bump to 1.3.2-rc4, no mockup layout change; v1.3.2-rc3: header version bump only — header version bump to 1.3.2-rc3, no mockup layout change; v1.3.2-rc2: header version bump only — header version bump to 1.3.2-rc2, no mockup layout change; v1.3.2-rc1: home battery soc_sub shows trend-only ETA — "ETA full 2h 15m" / "ETA empty 3h 40m" / "—" — from the inverter's time_to_full_h / time_to_empty_h MQTT sensor topics, retained when stale, mirroring ui_home.c's soc_sub / battery_time_estimate_text(); header version bump to 1.3.2-rc1; v1.3.1: header version bump only — final promotion of verified 1.3.1-rc10; v1.3.1-rc10: header version bump only — internal-heap fragmentation fix (SPIRAM_MALLOC_ALWAYSINTERNAL 16384→4096, s_payload/payload_buf/ota_handler buf to PSRAM, watchdog to PSRAM) is firmware-side, no mockup layout change; v1.3.1-rc9: header version bump only — free_internal collapse / wifi:m f null / 49 s MQTT disconnect fix (MQTT buffer 8192→1024, PS_NONE after start) is firmware-side, no mockup layout change; v1.3.1-rc8: header version bump only — watchdog/memory + long-uptime Wi-Fi/MQTT/syslog fixes are firmware-side, no mockup layout change; v1.3.1-rc7: header version bump only — health_check PSRAM panic fix (internal-DRAM stack, revert rc6 PSRAM move) is firmware-side, no mockup layout change; v1.3.1-rc6: header version bump only — Wi-Fi/HTTP/MQTT intermittent fix (persist BSSID lock, duplicate-connect guard, ENOSPC detection, MQTT heap defer, health_check PSRAM) is firmware-side, no mockup layout change; v1.3.1-rc5: header version bump only — Wi-Fi/HTTP stability fix (BSSID lock, all-channel scan, httpd restart on GOT_IP) is firmware-side, no mockup layout change; v1.3.1-rc4: header version bump only — Wi-Fi reconnect deadlock / SSID+password save fix is firmware-side, no mockup layout change; v1.3.1-rc3: header version bump only — httpd handler hang fix (bounded syslog work mutex, lock-free stats/panic snapshots, ENOSPC backoff) is firmware-side, no mockup layout change; v1.3.1-rc1: header version bump only — display intermittent HTTP/Wi-Fi fix (httpd retry, cached panic, Wi-Fi reconnect throttle, syslog work mutex) is firmware-side, no mockup layout change; v1.3.0-rc10: header version bump only — OTA slowness fix (httpd priority / receive buffer / LVGL refresh pause / RSSI+throughput logging) is firmware-side, no mockup change; v1.3.0-rc9: header version bump only — health-check task `vTaskDelete` fix and hostname `GRWDisplay` are firmware-side, no mockup change; v1.2.16: MQTT header icon changed from LV_SYMBOL_ENVELOPE (0xF0E0) to LV_SYMBOL_LOOP (0xF079) — circular/loop symbol for MQTT's publish/subscribe loop; v1.2.15: home header Wi-Fi/MQTT text pills replaced with icon-only status indicators — LV_SYMBOL_WIFI (0xF1EB) and LV_SYMBOL_ENVELOPE (0xF0E0, messaging stand-in for MQTT), green COL_OK when connected / red COL_BAD when down, non-clickable; v1.2.14: Controls Ping/Restart in the same 2-column grid as the six command buttons — 4th row, Ping COL_CARD2, Restart dark red 0x3a1b1b, no separate action row; v1.2.13: flex-stretch fix — explicit 226 px Settings grid / 204 px Edit-device grid, START/no-grow; 2-column Settings cards, 64 px Edit-device fields, 36 px Syslog levels)
      Status: DESIGN ONLY. Do not implement LVGL or display firmware until this
      mockup is approved. Open in any browser. The panel is exactly 800x480.
      No backend: all values are simulated.
@@ -78,6 +78,13 @@ button,input{font-family:inherit}
 .badge.fault{color:var(--bad);border-color:var(--bad)}
 .badge.offline{color:var(--bad);border-color:var(--bad)}
 .metrics3{display:grid;grid-template-columns:1.2fr 1.2fr .8fr;gap:8px;margin-top:10px}
+.body.v1{display:flex}
+.cardbtn.home-v1{flex:1;width:100%;height:100%;min-height:0}
+.home-v1-rows{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;margin-top:10px}
+.home-v1 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.home-v1 .row3.grow{flex:1;align-content:start}
+.home-v1 .v{font-size:28px}
+.home-v1 .loadpct{font-size:16px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
 .k{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .v{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
 .v small{font-size:14px;color:var(--muted);font-weight:700}
@@ -247,28 +254,28 @@ const devices = [
   {id:1,name:'House',growatt:'growatt',jk:'jk-bms',pin:'2468',ip:'192.168.8.231',enabled:true,state:'live',
    status:'PV Charging',code:5,pvW:1840,pvV:186.4,pvA:9.9,loadW:920,loadPct:28,gridV:231.2,gridHz:50.01,
    acW:0,acIn:0,battV:53.18,soc:78,battW:640,battA:12.0,flow:'Charging',invTemp:41.2,dcdc:38.6,buck:36.1,
-   outV:230.4,outHz:50.00,today:8.4,total:2140,outCfg:'Solar battery utility (SBU)',chgCfg:'Solar first',
+   outV:230.4,outHz:50.00,today:8.4,loadToday:9.2,gridToday:0.4,total:2140,outCfg:'Solar battery utility (SBU)',chgCfg:'Solar first',
    errors:'None',bmsErrors:'None',cells:16,avg:3.324,delta:0.018,min:3.312,max:3.330,mos:29.4,
-   charge:'ON',discharge:'ON',balance:'OFF',age:'just now',
+   charge:'ON',discharge:'ON',balance:'OFF',age:'just now', eta:'ETA full 2h 15m',
    cellV:[3.322,3.324,3.321,3.326,3.323,3.325,3.320,3.324,3.322,3.327,3.312,3.324,3.323,3.330,3.321,3.325]},
   {id:2,name:'Workshop',growatt:'growatt-shop',jk:'jk-shop',pin:'1357',ip:'192.168.8.232',enabled:true,state:'fault',
    status:'Fault',code:3,pvW:0,pvV:12.1,pvA:0,loadW:410,loadPct:14,gridV:229.8,gridHz:49.98,
    acW:410,acIn:410,battV:51.40,soc:62,battW:-410,battA:-8.0,flow:'Discharging',invTemp:47.8,dcdc:44.0,buck:42.2,
-   outV:229.6,outHz:49.98,today:1.1,total:860,outCfg:'Utility first',chgCfg:'Solar and utility',
+   outV:229.6,outHz:49.98,today:1.1,loadToday:2.4,gridToday:1.6,total:860,outCfg:'Utility first',chgCfg:'Solar and utility',
    errors:'Fan is locked (01)',bmsErrors:'None',cells:16,avg:3.212,delta:0.022,min:3.201,max:3.223,mos:33.1,
-   charge:'OFF',discharge:'ON',balance:'OFF',age:'8 s ago',
+   charge:'OFF',discharge:'ON',balance:'OFF',age:'8 s ago', eta:'ETA empty 3h 40m',
    cellV:[3.210,3.214,3.208,3.216,3.211,3.209,3.213,3.215,3.207,3.212,3.201,3.214,3.210,3.223,3.211,3.213]},
   {id:3,name:'Cabin',growatt:'growatt-cabin',jk:'jk-cabin',pin:'',ip:'192.168.8.233',enabled:true,state:'stale',
    status:'Battery Discharging',code:2,pvW:40,pvV:48.0,pvA:0.8,loadW:640,loadPct:22,gridV:0,gridHz:0,
    acW:0,acIn:0,battV:52.10,soc:54,battW:-600,battA:-11.5,flow:'Discharging',invTemp:36.4,dcdc:34.0,buck:33.2,
-   outV:229.1,outHz:49.95,today:3.6,total:540,outCfg:'Solar first',chgCfg:'Only solar',
+   outV:229.1,outHz:49.95,today:3.6,loadToday:4.1,gridToday:0.0,total:540,outCfg:'Solar first',chgCfg:'Only solar',
    errors:'None',bmsErrors:'None',cells:16,avg:3.256,delta:0.015,min:3.248,max:3.263,mos:27.8,
-   charge:'OFF',discharge:'ON',balance:'ON',age:'4 min ago',
+   charge:'OFF',discharge:'ON',balance:'ON',age:'4 min ago', eta:'ETA empty 3h 10m',
    cellV:[3.255,3.258,3.254,3.257,3.256,3.253,3.259,3.255,3.252,3.257,3.248,3.256,3.254,3.263,3.255,3.258]},
   {id:4,name:'Garage',growatt:'growatt-garage',jk:'',pin:'9999',ip:'',enabled:true,state:'offline',
    status:'—',code:null,pvW:null,pvV:null,pvA:null,loadW:null,loadPct:null,gridV:null,gridHz:null,
    acW:null,acIn:null,battV:null,soc:null,battW:null,battA:null,flow:'—',invTemp:null,dcdc:null,buck:null,
-   outV:null,outHz:null,today:null,total:null,outCfg:'—',chgCfg:'—',
+   outV:null,outHz:null,today:null,loadToday:null,gridToday:null,total:null,outCfg:'—',chgCfg:'—',
    errors:'No MQTT data',bmsErrors:'No BMS configured',cells:0,avg:null,delta:null,min:null,max:null,mos:null,
    charge:'—',discharge:'—',balance:'—',age:'never',cellV:[]}
 ];
@@ -294,6 +301,28 @@ function dev(){return devices.find(d=>d.id===ui.selected) || devices[0]}
 function enabledDevices(){return devices.filter(d=>d.enabled)}
 function fmt(v,d){return v==null || Number.isNaN(v) ? '—' : Number(v).toFixed(d)}
 function watts(v){return v==null ? '—' : Math.round(v)}
+function kwh(v){return v==null ? '—' : Number(v).toFixed(1)+' kWh'}
+function metricsLive(d){ return d.state!=='stale' && d.state!=='offline' && d.loadW!=null; }
+function loadPctStyle(d){
+  if(!metricsLive(d) || d.loadPct==null) return {text:'-', color:'var(--muted)'};
+  const p = Math.round(d.loadPct);
+  const color = p<20 ? 'var(--grid)' : p<=80 ? 'var(--ok)' : 'var(--bad)';
+  return {text:p+'%', color};
+}
+function etaBlock(d){
+  const charging = d.battA!=null && d.battA>0.2;
+  const discharging = d.battA!=null && d.battA<-0.2;
+  const cap = charging ? 'ETA FULL' : discharging ? 'ETA EMPTY' : 'ETA';
+  if(!d.eta || d.eta==='—') return {cap, val:'-'};
+  const m = String(d.eta).match(/(\d+h \d+m)/);
+  return {cap, val: m ? m[1] : '-'};
+}
+function ssPct(d){
+  if(!metricsLive(d) || d.today==null || !d.loadToday) return '-';
+  let ss = d.today / d.loadToday * 100;
+  if(ss<0) ss=0; if(ss>100) ss=100;
+  return Math.round(ss)+'%';
+}
 function stateLabel(s){return ({live:'LIVE',stale:'STALE',fault:'FAULT',offline:'OFFLINE'})[s] || s}
 function badgeClass(s){return s==='live'?'live':s==='stale'?'stale':s==='fault'?'fault':'offline'}
 
@@ -337,7 +366,7 @@ function headerHome(){
      loop — replacing the former LV_SYMBOL_ENVELOPE envelope. Green (ok)
      when connected, red (bad) when down. */
   const wifiOk = !!ui.wifiSsid, mqttOk = !!ui.mqttHost;
-  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.3.1</div><div class="grow"></div>
+  return `<div class="hdr"><div class="brand">ESPGrowatt</div><div class="version">v1.3.2</div><div class="grow"></div>
     <span class="hdr-icon ${wifiOk ? 'ok' : 'bad'}" aria-label="Wi-Fi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5c2.8-4.5 6-6.5 8-6.5s5.2 2 8 6.5"/><path d="M7.5 14c2.2-3.5 4.5-5 5.5-5s3.3 1.5 5.5 5"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></svg></span>
     <span class="hdr-icon ${mqttOk ? 'ok' : 'bad'}" aria-label="MQTT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7c3.5-2.5 7.5-2.5 11-1.5"/><path d="M15.5 4.5l2 2.5-2 1"/><path d="M19 17c-3.5 2.5-7.5 2.5-11 1.5"/><path d="M8.5 19.5l-2-2.5 2-1"/></svg></span>
     ${deviceDotsHtml()}
@@ -403,14 +432,51 @@ function homeScreen(){
   const pages = Math.max(1, Math.ceil(list.length / count));
   ui.homePage = pages > 1 ? (((ui.homePage || 0) % pages) + pages) % pages : 0;
   const pageList = list.slice(ui.homePage * count, ui.homePage * count + count);
-  /* v1.2.9: header dots replace the old "n / pages" indicator (see deviceDotsHtml()). */
+  /* v1.2.9: header dots replace the old "n / pages" indicator (see deviceDotsHtml()).
+   * 1.3.2-rc7: a single-card page (view 1) renders the full-page card with
+   * load % under CONSUMPTION and ETA FULL / ETA EMPTY / ETA instead of LOAD%.
+   * Views 2/3 keep the generic metrics3 card. */
+  if(pageList.length===1){
+    const d = pageList[0];
+    const live = metricsLive(d);
+    const lp = loadPctStyle(d);
+    const eta = etaBlock(d);
+    const battMode = d.battA==null ? '—' : (d.battA>0.2 ? 'CHG' : d.battA<-0.2 ? 'DIS' : 'IDLE');
+    const battPwr = d.battW==null ? '—' : Math.abs(Math.round(d.battW))+' W  '+battMode;
+    return `<section class="screen">${headerHome()}<div class="body v1">
+      <button class="cardbtn home-v1 ${d.state==='fault'?'fault':d.state==='stale'?'stale':d.state==='offline'?'offline':''}" data-open="${d.id}">
+        <div class="top"><div class="name">${d.name}</div><span class="badge ${badgeClass(d.state)}">${stateLabel(d.state)}</span></div>
+        <div class="home-v1-rows">
+          <div class="row3">
+            <div><div class="k">Solar</div><div class="v">${live?watts(d.pvW)+'<small> W</small>':'-'}</div></div>
+            <div><div class="k">Consumption</div><div class="v">${live?watts(d.loadW)+'<small> W</small>':'-'}</div>
+              <div class="loadpct" style="color:${lp.color}">${lp.text}</div></div>
+            <div><div class="k">Grid</div><div class="v">${live?watts(d.acIn)+'<small> W</small>':'-'}</div></div>
+          </div>
+          <div class="row3 grow">
+            <div><div class="k">Solar today</div><div class="v">${live?kwh(d.today):'-'}</div></div>
+            <div><div class="k">Consumption today</div><div class="v">${live?kwh(d.loadToday):'-'}</div></div>
+            <div><div class="k">Grid today</div><div class="v">${live?kwh(d.gridToday):'-'}</div></div>
+          </div>
+          <div class="row3">
+            <div><div class="k">Battery</div><div class="v">${d.soc==null?'—':d.soc}<small>%</small></div>
+              <div class="sub">${d.jk?battPwr:(d.jk===''?'No BMS':'—')}</div></div>
+            <div><div class="k">Self-sufficiency</div><div class="v">${ssPct(d)}</div></div>
+            <div><div class="k">${eta.cap}</div><div class="v">${eta.val}</div></div>
+          </div>
+        </div>
+        <div class="note ${d.state==='fault'||d.state==='offline'?'bad':d.state==='stale'?'warn':'ok'}">${
+          d.state==='live' ? d.status : d.state==='stale' ? 'Last update '+d.age : d.errors}</div>
+      </button>
+    </div></section>`;
+  }
   return `<section class="screen">${headerHome()}<div class="body"><div class="grid4">${
     pageList.map(d=>`<button class="cardbtn ${d.state==='fault'?'fault':d.state==='stale'?'stale':d.state==='offline'?'offline':''}" data-open="${d.id}">
       <div class="top"><div class="name">${d.name}</div><span class="badge ${badgeClass(d.state)}">${stateLabel(d.state)}</span></div>
       <div class="metrics3">
         <div><div class="k">Solar</div><div class="v">${watts(d.pvW)}<small> W</small></div></div>
         <div><div class="k">Load</div><div class="v">${watts(d.loadW)}<small> W</small></div></div>
-        <div><div class="k">Battery</div><div class="v">${d.soc==null?'—':d.soc}<small>%</small></div></div>
+        <div><div class="k">Battery</div><div class="v">${d.soc==null?'—':d.soc}<small>%</small></div><div class="sub">${d.eta || '—'}</div></div>
       </div>
       <div class="note ${d.state==='fault'||d.state==='offline'?'bad':d.state==='stale'?'warn':'ok'}">${
         d.state==='live' ? d.status : d.state==='stale' ? 'Last update '+d.age : d.errors}</div>
@@ -604,6 +670,7 @@ function batteryBody(d){
       <div class="tile batt"><div class="k">Pack</div><div class="v">${fmt(d.battV,2)}<small> V</small></div><div class="sub">${fmt(d.battA,1)} A · ${fmt(d.battW,0)} W</div></div>
       <div class="tile"><div class="k">Cells</div><div class="v">${fmt(d.avg,3)}<small> V</small></div><div class="sub">Δ ${fmt(d.delta,3)} V</div></div>
       <div class="tile"><div class="k">MOSFET</div><div class="v">${fmt(d.mos,1)}<small> °C</small></div><div class="sub">Updated ${d.age}</div></div>
+      <div class="tile batt"><div class="k">Estimate</div><div class="v">${d.eta || '—'}</div><div class="sub">Trend-only ETA</div></div>
     </div>
     <div class="panel" style="margin-top:8px">
       <div class="kv"><span>Charge / discharge / balance</span><b>${d.charge} · ${d.discharge} · ${d.balance}</b></div>

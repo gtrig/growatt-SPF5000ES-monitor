@@ -14,6 +14,14 @@ CONFIG_ESP_TASK_WDT_INIT=n
 CONFIG_ESP_INT_WDT_TIMEOUT_MS=3000
 CONFIG_ESP_INT_WDT_CHECK_CPU1=y
 CONFIG_LWIP_SNTP_MAX_SERVERS=2
+# Inverter shares one lwIP socket table across httpd (listen + 2 UDP ctrl
+# + clients), MQTT, syslog UDP, TCP debug listen+client, and SNTP/DNS.
+# Default CONFIG_LWIP_MAX_SOCKETS=10 is exhausted once dashboards hold
+# HTTP keep-alives: new HTTP/TCP-debug accepts then fail and the client
+# sees connect-then-RST while MQTT/Modbus/ICMP continue. Match the display
+# cap (20) and TCP/IP task stack (4096).
+CONFIG_LWIP_MAX_SOCKETS=20
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"

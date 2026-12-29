@@ -22,7 +22,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.3.1` | UI version shown on the right side of the header menu (all six pages) |
+| `ESPGROWATT_VERSION` | `1.3.2` | UI version shown on the right side of the header menu (all six pages). Final promotion of verified `1.3.2-rc10`; not committed. Live `.231` currently runs inverter `1.3.2`. Current `GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2536, `health_ok` true. Display live `.230` currently reports `1.3.2`. `.232` currently runs `1.3.2` |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -31,6 +31,12 @@
 - Custom dual-OTA partition table (`partitions.csv`): `ota_0` / `ota_1`,
   each `0x300000` (3 MB). Device flash is **8 MB**.
   Bootloader rollback is enabled.
+- 1.3.2-rc8: `CONFIG_LWIP_MAX_SOCKETS=20` and
+  `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`. The inverter shares one
+  lwIP socket table across httpd, MQTT, syslog UDP, TCP debug, and
+  SNTP/DNS. Default `CONFIG_LWIP_MAX_SOCKETS=10` is exhausted once
+  dashboards hold HTTP keep-alives. Live `.231` and `.232`
+  currently run `1.3.2`, which includes this socket budget.
 - PSRAM (inverter, mirroring `display/sdkconfig.defaults`):
   `CONFIG_SPIRAM=y`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_SPIRAM_SPEED_80M=y`,
   `CONFIG_SPIRAM_USE_MALLOC=y`, `CONFIG_SPIRAM_MEMTEST=n`,
@@ -41,6 +47,22 @@
   DRAM only), the init returns without starting the task, and
   `GET /syslog_status` reports `enabled:true` with `sent`/`dropped`/`queued`
   all zero — an allocation failure, not a Wi-Fi or `sendto()` gate.
+  1.3.2-rc3: the JK-BMS trend sample ring (256 samples) is also allocated
+  with `heap_caps_malloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)`, with
+  an internal-heap fallback if PSRAM is unavailable. The estimate remains
+  RAM-only (no NVS) and resets on reboot. 1.3.2-rc6: hour fields are
+  filled as soon as ≥2 samples, a non-zero span, and
+  fresh JK data (< 15 s) exist; `trend_valid` / `estimate_valid` remain
+  the strict flag (≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h).
+  1.3.2-rc9: MQTT ETA topics publish those hour fields whenever JK is
+  fresh, including provisional hours and `-1` / `-1` when there is no
+  estimate; `trend_valid` is not the MQTT publish gate. 1.3.2-rc10:
+  provisional hours require `|slope| >= 0.1` %/h; non-finite or
+  `> 1000` h results stay `-1`. 1.3.2-rc7:
+  display view 1 shows load % under CONSUMPTION and an ETA FULL /
+  ETA EMPTY / ETA block; views 2/3 keep `soc_sub`. Current source
+  is `1.3.2`. Live `.231` currently runs `1.3.2`; current
+  `GET /version`: `boot_count` 2536 and `health_ok` true.
 - NimBLE: `CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
   `CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y`.
 - LVGL (display only): `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the
@@ -49,7 +71,8 @@
 - `main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `growatt_modbus.c`, `growatt_decode.c`, `state.c`, `web_ui.c`,
   `tcp_debug.c`, `jk_bms_ble.c`, `mqtt_client_app.c`, `settings.c`,
-  `wifi_scan.c`, `error_log.c`, `syslog_client.c`, `ota_finalize.c`;
+  `wifi_scan.c`, `error_log.c`, `syslog_client.c`, `ota_finalize.c`,
+  `boot_diag.c`, `panic_capture.c`;
   embedded web assets `web/app.css` and `web/app.js`; `REQUIRES` `esp_wifi`,
   `esp_http_server`, `esp_netif`, `esp_driver_uart`, `nvs_flash`,
   `esp_system`, `esp_common`, `freertos`, `app_update`, `esp_partition`,
@@ -57,13 +80,16 @@
   `esp_ota_begin()`, `esp_ota_end()`, and `esp_ota_set_boot_partition()`
   from a 16 KiB internal-DRAM task created early in `app_main()` before
   `web_ui_init()` (blocking, 30 s timeout, abort on timeout); `esp_ota_write()`
-  stays on the httpd task. `web_ui_init()` sets only `stack_size = 32768`
+  stays on the httpd task. `web_ui_init()` sets `stack_size = 32768`
   (internal DRAM) and does **not** set `MALLOC_CAP_SPIRAM`.
+  1.3.2-rc8: `max_open_sockets=10`, `lru_purge_enable=true`, 120 s
+  OTA recv/send timeouts unchanged.
 - `display/main/CMakeLists.txt` (`idf_component_register`): sources are
   `main.c`, `settings.c`, `wifi_app.c`, `mqtt_mon.c`, `model.c`, `logic.c`,
   `ui.c`, `ui_common.c`, `ui_state.c`, `ui_flow.c`, `ui_home.c`,
   `ui_device.c`, `ui_setup.c`, `ota_http.c`, `ota_finalize.c`,
-  `syslog_client.c`, `device_ping.c`; `REQUIRES`
+  `boot_diag.c`, `panic_capture.c`, `syslog_client.c`, `device_ping.c`;
+  `REQUIRES`
   `nvs_flash`, `esp_wifi`, `esp_netif`, `esp_event`, `mqtt`, `json`,
   `mbedtls`, `waveshare_rgb_lcd_port`, `esp_lvgl_adapter`, `lvgl`,
   `esp_http_server`, `esp_partition`, `app_update`, `esp_system`, `lwip`.
@@ -79,11 +105,14 @@ with a 15 s timeout, subscribes idle tasks on both cores
 A dedicated high-priority `watchdog_heartbeat_task` (priority 13,
 above the NimBLE host task at 12 and `polling_task`/`tcp_debug_task` at 10)
 adds itself via `esp_task_wdt_add()` and calls `esp_task_wdt_reset()` every
-1000 ms. The watchdog is fed only from this task — never from `polling_task`,
-the httpd task, or other tasks that may block. v1.3.0-rc9: the heartbeat
+1000 ms. `polling_task` also subscribes with `esp_task_wdt_add()` and
+feeds the watchdog on every loop iteration; the httpd task does not.
+v1.3.0-rc9: the heartbeat
 measures reset deltas, logs reset errors immediately, and logs a throttled
 (10 s or delta > 1100 ms) diagnostic line with uptime, reset count, last
 delta, free heap, largest free internal block, and `esp_task_wdt_status()`.
+1.3.2-rc5: each heartbeat also refreshes the RTC breadcrumb (uptime /
+free internal heap / largest free block) without writing NVS.
 `watchdog_init()` logs the config (timeout, `idle_core_mask`, `trigger_panic`)
 and heartbeat creation success/failure with stack size. In 1.3.0-rc9 the
 `esp_task_wdt_isr_user_handler()` sets a deferred flag only (no locks, no
@@ -114,17 +143,45 @@ On next boot `boot_diag_init()` reads the RAM record, persists it to
 NVS `settings` (inverter) / `lcdmon` (display) via
 `boot_diag_panic_ram_persist()` (normal task context, proper error
 handling, generation-based dedup) and logs `Last panic: ...` via
-`ESP_LOGE` + `syslog_client_error()`; the RAM record is not cleared
-until the next panic. In 1.3.0-rc9 the RAM record lives in `.rtc_noinit`
+`ESP_LOGE` on serial. The RAM record is not cleared until the next
+panic. In 1.3.0-rc9 the RAM record lives in `.rtc_noinit`
 (`RTC_NOINIT_ATTR`) with a magic guard — normal `.bss` was cleared on
 reboot, so the rc4 RAM record was lost and `Last panic (RAM)` never
 appeared. Limitations: no record if the panic occurs before
 `nvs_flash_init()`. `GET /version` and `GET /status.json` (inverter)
 expose `last_panic_count/reason/task/pc/uptime_ms`; the display exposes
 them via `GET /version` and `GET /syslog_status`.
-`GET /version` and `GET /status.json` (inverter) expose
-`last_panic_count/reason/task/pc/uptime_ms`; the display exposes them via
-`GET /version` and `GET /syslog_status`. Clean `esp_restart()` boots are logged separately from panics in the boot log.
+Clean `esp_restart()` boots are logged separately from panics in the boot log.
+
+**Syslog boot report (inverter, 1.3.2-rc5):** `boot_diag_init()` runs
+before `init_wifi()` and `syslog_client_init()`, so it no longer calls
+`syslog_client_*` (those calls were dropped with `dropped_not_started`).
+Syslog still starts only after `settings_load` and `init_wifi`.
+`init_wifi()` does not wait for STA IP, and the worker gates sends
+while `!mqtt_client_wifi_ready()` or while polling/syslog is paused.
+The worker therefore calls `boot_diag_syslog_report()` once, on the
+first ungated loop (`mqtt_client_wifi_ready()` true and not paused;
+AP mode counts as ready), before draining later queued messages.
+`app_main()` does not enqueue the report immediately after
+`syslog_client_init()`. Other early `syslog_client_*` calls (watchdog
+init, CRC, Wi-Fi join) still happen before syslog start and can
+increment `dropped_not_started`. The report is a short multi-line set:
+human-readable reset reason
+(`panic`, `interrupt watchdog`, `task watchdog`, `brownout`,
+`power-on`, `software reset`, and the other `esp_reset_reason()`
+values), `boot_count`, stored NVS panic record if valid, RAM panic
+record if valid, previous-boot RTC breadcrumb if valid, and current
+free internal heap / largest free block. The worker does not call the
+report while holding `s_queue_mux`. Panic-handler capture stays
+ISR/panic-safe (no syslog, locks, heap, or NVS).
+A `.rtc_noinit` breadcrumb is refreshed from the watchdog heartbeat
+(uptime/heap) and the polling loop (`polling` / `poll_off` / `modbus`);
+breadcrumb updates do not write NVS. This RC was OTA'd to `.231` for
+verification; collector content was not readable, so the boot_diag
+syslog lines were not observed on the collector. Device counters
+showed syslog sending after that boot, with boot-time drops remaining
+(`dropped_not_started` 11, `queue_drops` 8). The inverter reboot
+cause is not closed (`last_panic_count` is still 0).
 
 **Panic-flow audit (1.3.0-rc9):** the `1.3.0-rc6` loop was not an IWDT
 timeout (0 IWDT panics, 28 `IllegalInstruction` in ~90 s) but a lock-held
@@ -139,10 +196,11 @@ holds `s_queue_mux` only for queue formatting and never logs inside it;
 ISR-safe (no locks/heap/NVS/scheduler) and defer NVS persistence to boot.
 The display's `GET /version` unreachable on `192.168.8.230` is an
 ARP-incomplete/network issue, not a panic loop.
-logged separately from panics in the boot log. `boot_diag_init()` also
-persists `boot_count` / `rollback_count` / `last_running` /
-`health_ok` / `health_reason` and detects rollback when the running
-partition changes without `mark_valid`.
+Clean `esp_restart()` boots are logged separately from panics in the
+boot log. `boot_diag_init()` also persists `boot_count` /
+`rollback_count` / `last_running` / `health_ok` / `health_reason` and
+detects rollback when the running partition changes without
+`mark_valid`.
 
 **Health-check task (1.3.0-rc9):** `health_check_task()` in
 `main/boot_diag.c` (and `display/main/boot_diag.c`) never returns — after
@@ -502,7 +560,13 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display firmware is v1.3.1 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# Display firmware is v1.3.2 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# Live display .230 currently reports 1.3.2, ota_0, boot_count 707,
+# health_ok true. LCD layout was not visually confirmed.
+# Inverter source is 1.3.2. Live .231 currently runs 1.3.2.
+# Current GET /version: ui 1.3.2, ota_0, boot_count 2536, health_ok true.
+# Live .232 currently runs 1.3.2, ota_1, boot_count 26, health_ok true.
+# Not committed. GET /version version is still v1.1.14-17-g2eddae7-dirty.
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,
 # dot-truncated status + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT

@@ -56,12 +56,41 @@ typedef struct {
     uint64_t last_mark_valid_ms;
 } boot_diag_info_t;
 
+/* RTC .rtc_noinit breadcrumb (1.3.2-rc5): updated during normal running
+ * (watchdog heartbeat / polling loop). Survives panic/watchdog/brownout
+ * resets; magic guards cold-boot garbage. No NVS on update. */
+typedef struct {
+    uint32_t magic;
+    uint32_t seq;
+    uint64_t uptime_ms;
+    uint32_t free_heap;
+    uint32_t largest_free;
+    char action[32];
+} boot_breadcrumb_t;
+
+#define BOOT_BREADCRUMB_MAGIC 0xBCBC0001u
+
 /* Initialise boot diagnostics: log running/next partition, ota state,
  * increment boot_count, detect rollback (running != last_running and
- * previous boot did not mark valid), and log the last panic record if
- * present. Must be called after nvs_flash_init() and app_state_init().
- * Safe to call from app_main() only (not from panic handler). */
+ * previous boot did not mark valid), persist a RAM panic record, and
+ * snapshot the last panic / previous-boot breadcrumb. Serial ESP_LOG
+ * only — syslog is deferred to boot_diag_syslog_report(), which the
+ * syslog worker calls on the first ungated loop. Must be called after
+ * nvs_flash_init() and app_state_init(). Safe to call from app_main()
+ * only (not from panic handler). */
 void boot_diag_init(void);
+/* Replay the cached boot diagnostic report over syslog (and serial).
+ * Called once by the syslog worker on the first loop where it is not
+ * gated (STA IP or AP fallback), before draining later queued messages.
+ * Idempotent. Normal task context only (not ISR / panic). */
+void boot_diag_syslog_report(void);
+/* Human-readable esp_reset_reason() name (panic, task watchdog, …). */
+const char *boot_diag_reset_reason_str(int reason);
+/* Update the RTC breadcrumb. action==NULL refreshes uptime/heap only.
+ * Normal task context; no NVS, no syslog. */
+void boot_diag_breadcrumb_update(const char *action);
+/* Snapshot of the previous boot's breadcrumb (valid==false if none). */
+bool boot_diag_breadcrumb_get_prev(boot_breadcrumb_t *out);
 /* Start the deferred health-check task (1.3.0-rc9). Marks the image valid
  * only after first successful poll + MQTT connect (or MQTT fallback), or
  * after a graceful no-inverter poll timeout (poll_failures > 0, no panic

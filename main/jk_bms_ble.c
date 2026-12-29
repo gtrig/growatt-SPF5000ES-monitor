@@ -16,10 +16,12 @@
 #include "services/gap/ble_svc_gap.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_heap_caps.h"
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <math.h>
 
 static const char *TAG = "jk_bms_ble";
 static jk_bms_ble_t *s_ble = NULL;
@@ -108,15 +110,152 @@ static void jk_bms_log(const char *fmt, ...)
     syslog_client_info("[JK-BMS] %s", buf);
 }
 
-static void jk_bms_store_bms(jk_bms_ble_t *ble, const jk_bms_state_t *src)
+/* Caller holds app_state lock. Mutate live state in place — no full
+ * jk_bms_state_t copy on the 8192-byte jk_bms_ble task stack. */
+static void jk_bms_mark_updated_locked(jk_bms_state_t *bms)
 {
-    app_state_take_lock();
-    if (s_ble) {
-        s_ble->bms = *src;
-        s_ble->bms.online = true;
-        s_ble->bms.last_update_ms = app_now_ms();
+    if (!bms) return;
+    bms->online = true;
+    bms->last_update_ms = app_now_ms();
+}
+
+/* 1.3.2-rc1: trend-only SOC estimate. RAM-only ring buffer, no NVS.
+ * 1.3.2-rc3: ring lives in PSRAM (inverter already uses SPIRAM malloc)
+ * so the 4096-byte buffer is not in internal .bss. */
+#define JK_TREND_MAX_SAMPLES 256
+#define JK_TREND_MIN_INTERVAL_MS 30000ULL
+#define JK_TREND_MIN_SAMPLES 10
+#define JK_TREND_MIN_SPAN_MS 300000ULL
+#define JK_TREND_MIN_SLOPE_PCT_PER_H 0.1f
+#define JK_TREND_FRESH_MS 15000ULL
+/* Provisional ETA for GET /jk_bms, the web UI, and MQTT: a slope from
+ * the samples already collected. Hours require the same minimum
+ * |slope| as trend_valid (0.1 %/h) so a near-zero slope cannot
+ * produce absurd (100-soc)/slope results. trend_valid remains the
+ * strict confidence flag (10 samples, 5 min span, 0.1 %/h). */
+#define JK_TREND_PROVISIONAL_MIN_SAMPLES 2
+/* 100 % / 0.1 %/h. Hours above this, or non-finite, are rejected. */
+#define JK_TREND_MAX_ETA_H 1000.0f
+
+typedef struct {
+    uint64_t timestamp_ms;
+    uint8_t soc;
+    float current;
+} jk_trend_sample_t;
+
+static jk_trend_sample_t *s_trend_samples = NULL;
+static size_t s_trend_count = 0;
+static size_t s_trend_next = 0;
+static uint64_t s_last_trend_sample_ms = 0;
+
+static bool jk_bms_trend_ensure_ring(void)
+{
+    if (s_trend_samples) return true;
+    size_t bytes = JK_TREND_MAX_SAMPLES * sizeof(*s_trend_samples);
+    s_trend_samples = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_trend_samples) {
+        /* Last resort if PSRAM is unavailable; estimator still works. */
+        s_trend_samples = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
-    app_state_give_lock();
+    if (!s_trend_samples) {
+        ESP_LOGE(TAG, "JK trend ring alloc failed (%u bytes)", (unsigned)bytes);
+        return false;
+    }
+    memset(s_trend_samples, 0, bytes);
+    return true;
+}
+
+static void jk_bms_trend_reset(void)
+{
+    s_trend_count = 0;
+    s_trend_next = 0;
+    s_last_trend_sample_ms = 0;
+    if (s_trend_samples) {
+        memset(s_trend_samples, 0, JK_TREND_MAX_SAMPLES * sizeof(*s_trend_samples));
+    }
+}
+
+static void jk_bms_trend_update(jk_bms_state_t *bms, uint64_t now_ms)
+{
+    if (!jk_bms_trend_ensure_ring()) {
+        bms->time_to_full_h = -1.0f;
+        bms->time_to_empty_h = -1.0f;
+        bms->trend_valid = false;
+        return;
+    }
+    if (s_last_trend_sample_ms != 0 && now_ms - s_last_trend_sample_ms < JK_TREND_MIN_INTERVAL_MS) {
+        return;
+    }
+    s_last_trend_sample_ms = now_ms;
+    s_trend_samples[s_trend_next].timestamp_ms = now_ms;
+    s_trend_samples[s_trend_next].soc = bms->soc;
+    s_trend_samples[s_trend_next].current = bms->battery_current;
+    if (s_trend_count < JK_TREND_MAX_SAMPLES) {
+        s_trend_count++;
+    }
+    s_trend_next = (s_trend_next + 1) % JK_TREND_MAX_SAMPLES;
+    bms->trend_sample_count = (uint16_t)s_trend_count;
+
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    double sum_xy = 0.0;
+    double sum_x2 = 0.0;
+    uint64_t min_ts = UINT64_MAX;
+    uint64_t max_ts = 0;
+    for (size_t i = 0; i < s_trend_count; i++) {
+        const jk_trend_sample_t *s = &s_trend_samples[i];
+        double x = (double)s->timestamp_ms / 3600000.0;
+        double y = (double)s->soc;
+        sum_x += x;
+        sum_y += y;
+        sum_xy += x * y;
+        sum_x2 += x * x;
+        if (s->timestamp_ms < min_ts) min_ts = s->timestamp_ms;
+        if (s->timestamp_ms > max_ts) max_ts = s->timestamp_ms;
+    }
+    double denom = (double)s_trend_count * sum_x2 - sum_x * sum_x;
+    float slope = 0.0f;
+    if (denom != 0.0) {
+        slope = (float)(((double)s_trend_count * sum_xy - sum_x * sum_y) / denom);
+    }
+    if (!isfinite(slope)) {
+        slope = 0.0f;
+    }
+    uint64_t span_ms = (max_ts > min_ts) ? (max_ts - min_ts) : 0;
+    bool fresh = bms->last_update_ms != 0 && now_ms >= bms->last_update_ms &&
+                 (now_ms - bms->last_update_ms) < JK_TREND_FRESH_MS;
+    bool slope_usable = isfinite(slope) &&
+                        fabsf(slope) >= JK_TREND_MIN_SLOPE_PCT_PER_H;
+    bool valid = s_trend_count >= JK_TREND_MIN_SAMPLES &&
+                 span_ms >= JK_TREND_MIN_SPAN_MS &&
+                 slope_usable && fresh;
+    bool provisional = s_trend_count >= JK_TREND_PROVISIONAL_MIN_SAMPLES &&
+                       span_ms > 0 && slope_usable && fresh;
+    bms->soc_slope_pct_per_h = slope;
+    bms->time_to_full_h = -1.0f;
+    bms->time_to_empty_h = -1.0f;
+    bms->trend_valid = false;
+    /* Fill hour fields as soon as a usable slope exists so the web UI
+     * and MQTT can show an improving estimate. Inactive direction stays
+     * -1. Reject non-finite or absurd hours. trend_valid stays the
+     * strict confidence flag. */
+    if (provisional) {
+        float hours = -1.0f;
+        if (slope > 0.0f) {
+            hours = (100.0f - (float)bms->soc) / slope;
+            if (isfinite(hours) && hours >= 0.0f && hours <= JK_TREND_MAX_ETA_H) {
+                bms->time_to_full_h = hours;
+            }
+        } else if (slope < 0.0f) {
+            hours = (float)bms->soc / fabsf(slope);
+            if (isfinite(hours) && hours >= 0.0f && hours <= JK_TREND_MAX_ETA_H) {
+                bms->time_to_empty_h = hours;
+            }
+        }
+    }
+    if (valid) {
+        bms->trend_valid = true;
+    }
 }
 
 void jk_bms_ble_init(jk_bms_ble_t *ble)
@@ -129,96 +268,127 @@ void jk_bms_ble_init(jk_bms_ble_t *ble)
     ble->connected = false;
     /* Preserve persisted MAC if already set (settings_load runs after init). */
     memset(&ble->bms, 0, sizeof(ble->bms));
+    /* memset leaves hour fields at 0.0, which is a valid 100%/0% ETA.
+     * -1.0 means "no estimate" so MQTT/HTTP do not publish 0 h before
+     * the first cell-info trend update. */
+    ble->bms.time_to_full_h = -1.0f;
+    ble->bms.time_to_empty_h = -1.0f;
+    jk_bms_trend_ensure_ring();
+    jk_bms_trend_reset();
     s_ble = ble;
 }
 
 static void jk_bms_parse_cell_info(jk_bms_ble_t *ble, const uint8_t *f, size_t len)
 {
-    if (len < 300) return;
-    jk_bms_state_t bms = ble->bms;
+    if (len < 300 || !ble) return;
+    uint8_t log_soc = 0;
+    float log_v = 0.0f, log_i = 0.0f, log_avg = 0.0f, log_delta = 0.0f;
+    uint32_t log_errors = 0;
+    bool have_errors = false;
+    bool do_log = false;
+    uint64_t now = 0;
+
+    app_state_take_lock();
+    jk_bms_state_t *bms = &ble->bms;
     /* cell_count comes from the settings frame (0x96). Until it arrives,
      * fall back to JK_BMS_MAX_CELLS; once set, never parse beyond it, so
      * unused trailing cells read 0.000 V and do not win MIN/MAX. */
-    int cell_count = bms.cell_count;
+    int cell_count = bms->cell_count;
     if (cell_count <= 0 || cell_count > JK_BMS_MAX_CELLS) {
         cell_count = JK_BMS_MAX_CELLS;
     }
     // cell voltages 6-69, 2 bytes each, 0.001 V
     for (int i = 0; i < cell_count && 6 + i*2 + 1 < len; i++) {
-        bms.cell_voltages[i] = ((uint16_t)f[6+i*2] | ((uint16_t)f[6+i*2+1] << 8)) * 0.001f;
+        bms->cell_voltages[i] = ((uint16_t)f[6+i*2] | ((uint16_t)f[6+i*2+1] << 8)) * 0.001f;
     }
     for (int i = cell_count; i < JK_BMS_MAX_CELLS; i++) {
-        bms.cell_voltages[i] = 0.0f;
-        bms.cell_resistances[i] = 0.0f;
+        bms->cell_voltages[i] = 0.0f;
+        bms->cell_resistances[i] = 0.0f;
     }
     if (len > 73) {
-        bms.avg_cell_voltage = ((uint16_t)f[74] | ((uint16_t)f[75] << 8)) * 0.001f;
-        bms.delta_cell_voltage = ((uint16_t)f[76] | ((uint16_t)f[77] << 8)) * 0.001f;
-        bms.max_cell_num = f[78];
-        bms.min_cell_num = f[79];
+        bms->avg_cell_voltage = ((uint16_t)f[74] | ((uint16_t)f[75] << 8)) * 0.001f;
+        bms->delta_cell_voltage = ((uint16_t)f[76] | ((uint16_t)f[77] << 8)) * 0.001f;
+        bms->max_cell_num = f[78];
+        bms->min_cell_num = f[79];
         /* Clamp 1-based min/max to the reported cell count. */
-        if (bms.max_cell_num > (uint8_t)cell_count) bms.max_cell_num = (uint8_t)cell_count;
-        if (bms.min_cell_num > (uint8_t)cell_count) bms.min_cell_num = (uint8_t)cell_count;
+        if (bms->max_cell_num > (uint8_t)cell_count) bms->max_cell_num = (uint8_t)cell_count;
+        if (bms->min_cell_num > (uint8_t)cell_count) bms->min_cell_num = (uint8_t)cell_count;
     }
     if (len > 144) {
         for (int i = 0; i < cell_count && 80 + i*2 + 1 < len; i++) {
-            bms.cell_resistances[i] = ((uint16_t)f[80+i*2] | ((uint16_t)f[80+i*2+1] << 8)) * 0.001f;
+            bms->cell_resistances[i] = ((uint16_t)f[80+i*2] | ((uint16_t)f[80+i*2+1] << 8)) * 0.001f;
         }
     }
-    if (len > 145) bms.mos_temp = ((int16_t)(f[144] | ((uint16_t)f[145] << 8))) * 0.1f;
+    if (len > 145) bms->mos_temp = ((int16_t)(f[144] | ((uint16_t)f[145] << 8))) * 0.1f;
     if (len > 153) {
-        bms.battery_voltage = (uint32_t)(f[150] | ((uint32_t)f[151] << 8) | ((uint32_t)f[152] << 16) | ((uint32_t)f[153] << 24)) * 0.001f;
+        bms->battery_voltage = (uint32_t)(f[150] | ((uint32_t)f[151] << 8) | ((uint32_t)f[152] << 16) | ((uint32_t)f[153] << 24)) * 0.001f;
     }
     if (len > 161) {
-        bms.battery_current = (int32_t)(f[158] | ((uint32_t)f[159] << 8) | ((uint32_t)f[160] << 16) | ((uint32_t)f[161] << 24)) * 0.001f;
+        bms->battery_current = (int32_t)(f[158] | ((uint32_t)f[159] << 8) | ((uint32_t)f[160] << 16) | ((uint32_t)f[161] << 24)) * 0.001f;
     }
-    bms.battery_power = bms.battery_voltage * bms.battery_current;
+    bms->battery_power = bms->battery_voltage * bms->battery_current;
     if (len > 163) {
-        bms.temp_sensors[0] = ((int16_t)(f[162] | ((uint16_t)f[163] << 8))) * 0.1f;
+        bms->temp_sensors[0] = ((int16_t)(f[162] | ((uint16_t)f[163] << 8))) * 0.1f;
     }
     if (len > 165) {
-        bms.temp_sensors[1] = ((int16_t)(f[164] | ((uint16_t)f[165] << 8))) * 0.1f;
+        bms->temp_sensors[1] = ((int16_t)(f[164] | ((uint16_t)f[165] << 8))) * 0.1f;
     }
     if (len > 169) {
-        bms.errors_bitmask = (int32_t)(f[166] | ((uint32_t)f[167] << 8) | ((uint32_t)f[168] << 16) | ((uint32_t)f[169] << 24));
-        error_log_note_jk((uint32_t)bms.errors_bitmask);
+        bms->errors_bitmask = (int32_t)(f[166] | ((uint32_t)f[167] << 8) | ((uint32_t)f[168] << 16) | ((uint32_t)f[169] << 24));
+        have_errors = true;
+        log_errors = (uint32_t)bms->errors_bitmask;
     }
     if (len > 171) {
-        bms.balance_current_mA = (int16_t)(f[170] | ((uint16_t)f[171] << 8));
+        bms->balance_current_mA = (int16_t)(f[170] | ((uint16_t)f[171] << 8));
     }
-    if (len > 172) bms.balancing_action = f[172];
-    if (len > 173) bms.soc = f[173];
+    if (len > 172) bms->balancing_action = f[172];
+    if (len > 173) bms->soc = f[173];
     if (len > 181) {
-        bms.remaining_capacity_mAh = (uint32_t)(f[174] | ((uint32_t)f[175] << 8) | ((uint32_t)f[176] << 16) | ((uint32_t)f[177] << 24));
-        bms.nominal_capacity_mAh = (uint32_t)(f[178] | ((uint32_t)f[179] << 8) | ((uint32_t)f[180] << 16) | ((uint32_t)f[181] << 24));
+        bms->remaining_capacity_mAh = (uint32_t)(f[174] | ((uint32_t)f[175] << 8) | ((uint32_t)f[176] << 16) | ((uint32_t)f[177] << 24));
+        bms->nominal_capacity_mAh = (uint32_t)(f[178] | ((uint32_t)f[179] << 8) | ((uint32_t)f[180] << 16) | ((uint32_t)f[181] << 24));
     }
     if (len > 185) {
-        bms.cycle_count = (uint32_t)(f[182] | ((uint32_t)f[183] << 8) | ((uint32_t)f[184] << 16) | ((uint32_t)f[185] << 24));
+        bms->cycle_count = (uint32_t)(f[182] | ((uint32_t)f[183] << 8) | ((uint32_t)f[184] << 16) | ((uint32_t)f[185] << 24));
     }
-    if (len > 189) bms.soh = f[190];
+    if (len > 189) bms->soh = f[190];
     if (len > 197) {
-        bms.total_runtime_s = (uint32_t)(f[194] | ((uint32_t)f[195] << 8) | ((uint32_t)f[196] << 16) | ((uint32_t)f[197] << 24));
+        bms->total_runtime_s = (uint32_t)(f[194] | ((uint32_t)f[195] << 8) | ((uint32_t)f[196] << 16) | ((uint32_t)f[197] << 24));
     }
     if (len > 198) {
-        bms.charge_mosfet = f[198] != 0;
-        bms.discharge_mosfet = f[199] != 0;
+        bms->charge_mosfet = f[198] != 0;
+        bms->discharge_mosfet = f[199] != 0;
     }
     if (len > 257) {
-        bms.temp_sensors[3] = ((int16_t)(f[256] | ((uint16_t)f[257] << 8))) * 0.1f;
+        bms->temp_sensors[3] = ((int16_t)(f[256] | ((uint16_t)f[257] << 8))) * 0.1f;
     }
     if (len > 259) {
-        bms.temp_sensors[2] = ((int16_t)(f[258] | ((uint16_t)f[259] << 8))) * 0.1f;
+        bms->temp_sensors[2] = ((int16_t)(f[258] | ((uint16_t)f[259] << 8))) * 0.1f;
     }
     if (len > 219) {
-        bms.emergency_countdown_s = (uint16_t)f[218] | ((uint16_t)f[219] << 8);
-        bms.emergency_enabled = bms.emergency_countdown_s > 0;
+        bms->emergency_countdown_s = (uint16_t)f[218] | ((uint16_t)f[219] << 8);
+        bms->emergency_enabled = bms->emergency_countdown_s > 0;
     }
-    bms.last_frame_type = 2;
-    jk_bms_store_bms(ble, &bms);
-    uint64_t now = app_now_ms();
+    bms->last_frame_type = 2;
+    now = app_now_ms();
+    bms->last_update_ms = now;
+    jk_bms_trend_update(bms, now);
+    jk_bms_mark_updated_locked(bms);
+    log_soc = bms->soc;
+    log_v = bms->battery_voltage;
+    log_i = bms->battery_current;
+    log_avg = bms->avg_cell_voltage;
+    log_delta = bms->delta_cell_voltage;
+    log_errors = (uint32_t)bms->errors_bitmask;
     if (now - s_last_cell_log_ms >= 5000) {
         s_last_cell_log_ms = now;
-        jk_bms_log("Cell info: SOC=%u%% V=%.2fV I=%.2fA avg=%.3fV delta=%.3fV errors=0x%08x", bms.soc, bms.battery_voltage, bms.battery_current, bms.avg_cell_voltage, bms.delta_cell_voltage, (uint32_t)bms.errors_bitmask);
+        do_log = true;
+    }
+    app_state_give_lock();
+
+    if (have_errors) error_log_note_jk(log_errors);
+    if (do_log) {
+        jk_bms_log("Cell info: SOC=%u%% V=%.2fV I=%.2fA avg=%.3fV delta=%.3fV errors=0x%08x",
+                   log_soc, log_v, log_i, log_avg, log_delta, log_errors);
     }
 }
 
@@ -234,89 +404,104 @@ static int32_t jk_i32(const uint8_t *f, int off)
 
 static void jk_bms_parse_settings(jk_bms_ble_t *ble, const uint8_t *f, size_t len)
 {
-    if (len < 300) return;
-    jk_bms_state_t bms = ble->bms;
-    bms.smart_sleep_voltage = jk_u32(f, 6) * 0.001f;
-    bms.cell_uvp = jk_u32(f, 10) * 0.001f;
-    bms.cell_uvpr = jk_u32(f, 14) * 0.001f;
-    bms.cell_ovp = jk_u32(f, 18) * 0.001f;
-    bms.cell_ovpr = jk_u32(f, 22) * 0.001f;
-    bms.balance_trigger = jk_u32(f, 26) * 0.001f;
-    bms.soc100_voltage = jk_u32(f, 30) * 0.001f;
-    bms.soc0_voltage = jk_u32(f, 34) * 0.001f;
-    bms.request_charge_voltage = jk_u32(f, 38) * 0.001f;
-    bms.request_float_voltage = jk_u32(f, 42) * 0.001f;
-    bms.power_off_voltage = jk_u32(f, 46) * 0.001f;
-    bms.max_charge_current = jk_u32(f, 50) * 0.001f;
-    bms.charge_ocp_delay_s = (float)jk_u32(f, 54);
-    bms.charge_ocp_recovery_s = (float)jk_u32(f, 58);
-    bms.max_discharge_current = jk_u32(f, 62) * 0.001f;
-    bms.discharge_ocp_delay_s = (float)jk_u32(f, 66);
-    bms.discharge_ocp_recovery_s = (float)jk_u32(f, 70);
-    bms.scp_recovery_s = (float)jk_u32(f, 74);
-    bms.max_balance_current = jk_u32(f, 78) * 0.001f;
-    bms.charge_otp = jk_u32(f, 82) * 0.1f;
-    bms.charge_otpr = jk_u32(f, 86) * 0.1f;
-    bms.discharge_otp = jk_u32(f, 90) * 0.1f;
-    bms.discharge_otpr = jk_u32(f, 94) * 0.1f;
-    bms.charge_utp = jk_i32(f, 98) * 0.1f;
-    bms.charge_utpr = jk_i32(f, 102) * 0.1f;
-    bms.mosfet_otp = jk_i32(f, 106) * 0.1f;
-    bms.mosfet_otpr = jk_i32(f, 110) * 0.1f;
-    bms.cell_count = f[114] > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : f[114];
-    bms.charge_enabled = f[118] != 0;
-    bms.discharge_enabled = f[122] != 0;
-    bms.balancer_enabled = f[126] != 0;
-    bms.nominal_capacity_ah = jk_u32(f, 130) * 0.001f;
-    bms.scp_delay_us = (float)jk_u32(f, 134);
-    bms.balance_start = jk_u32(f, 138) * 0.001f;
-    bms.precharge_time_s = (float)jk_u32(f, 274);
-    bms.heating_enabled = (f[282] & 0x01) != 0;
-    bms.disable_temp_sensors = (f[282] & 0x02) != 0;
-    bms.display_always_on = (f[282] & 0x10) != 0;
-    bms.smart_sleep_enabled = (f[282] & 0x40) != 0;
-    bms.disable_pcl_module = (f[282] & 0x80) != 0;
-    bms.timed_stored_data = (f[283] & 0x01) != 0;
-    bms.charging_float_mode = (f[283] & 0x02) != 0;
-    bms.emergency_button_trigger = (f[283] & 0x04) != 0;
-    bms.dry_contact_intermittent = (f[283] & 0x08) != 0;
-    bms.discharge_ocp2_enabled = (f[283] & 0x10) != 0;
-    bms.discharge_ocp3_enabled = (f[283] & 0x20) != 0;
-    bms.gps_locked_charging = (f[283] & 0x40) != 0;
-    bms.gps_locked_discharging = (f[283] & 0x80) != 0;
-    bms.heating_start_temp = (float)(int8_t)f[284];
-    bms.heating_stop_temp = (float)(int8_t)f[285];
-    bms.smart_sleep_hours = (float)f[286];
-    bms.discharge_utp = (float)(int8_t)f[296];
-    bms.discharge_utpr = (float)(int8_t)f[297];
-    bms.settings_valid = true;
-    bms.last_frame_type = 1;
-    jk_bms_store_bms(ble, &bms);
-    jk_bms_log("Settings: cells=%u, maxChg=%.2fA maxDis=%.2fA UVP=%.3fV OVP=%.3fV nom=%.1fAh", bms.cell_count, bms.max_charge_current, bms.max_discharge_current, bms.cell_uvp, bms.cell_ovp, bms.nominal_capacity_ah);
+    if (len < 300 || !ble) return;
+    uint8_t log_cells = 0;
+    float log_chg = 0.0f, log_dis = 0.0f, log_uvp = 0.0f, log_ovp = 0.0f, log_nom = 0.0f;
+
+    app_state_take_lock();
+    jk_bms_state_t *bms = &ble->bms;
+    bms->smart_sleep_voltage = jk_u32(f, 6) * 0.001f;
+    bms->cell_uvp = jk_u32(f, 10) * 0.001f;
+    bms->cell_uvpr = jk_u32(f, 14) * 0.001f;
+    bms->cell_ovp = jk_u32(f, 18) * 0.001f;
+    bms->cell_ovpr = jk_u32(f, 22) * 0.001f;
+    bms->balance_trigger = jk_u32(f, 26) * 0.001f;
+    bms->soc100_voltage = jk_u32(f, 30) * 0.001f;
+    bms->soc0_voltage = jk_u32(f, 34) * 0.001f;
+    bms->request_charge_voltage = jk_u32(f, 38) * 0.001f;
+    bms->request_float_voltage = jk_u32(f, 42) * 0.001f;
+    bms->power_off_voltage = jk_u32(f, 46) * 0.001f;
+    bms->max_charge_current = jk_u32(f, 50) * 0.001f;
+    bms->charge_ocp_delay_s = (float)jk_u32(f, 54);
+    bms->charge_ocp_recovery_s = (float)jk_u32(f, 58);
+    bms->max_discharge_current = jk_u32(f, 62) * 0.001f;
+    bms->discharge_ocp_delay_s = (float)jk_u32(f, 66);
+    bms->discharge_ocp_recovery_s = (float)jk_u32(f, 70);
+    bms->scp_recovery_s = (float)jk_u32(f, 74);
+    bms->max_balance_current = jk_u32(f, 78) * 0.001f;
+    bms->charge_otp = jk_u32(f, 82) * 0.1f;
+    bms->charge_otpr = jk_u32(f, 86) * 0.1f;
+    bms->discharge_otp = jk_u32(f, 90) * 0.1f;
+    bms->discharge_otpr = jk_u32(f, 94) * 0.1f;
+    bms->charge_utp = jk_i32(f, 98) * 0.1f;
+    bms->charge_utpr = jk_i32(f, 102) * 0.1f;
+    bms->mosfet_otp = jk_i32(f, 106) * 0.1f;
+    bms->mosfet_otpr = jk_i32(f, 110) * 0.1f;
+    bms->cell_count = f[114] > JK_BMS_MAX_CELLS ? JK_BMS_MAX_CELLS : f[114];
+    bms->charge_enabled = f[118] != 0;
+    bms->discharge_enabled = f[122] != 0;
+    bms->balancer_enabled = f[126] != 0;
+    bms->nominal_capacity_ah = jk_u32(f, 130) * 0.001f;
+    bms->scp_delay_us = (float)jk_u32(f, 134);
+    bms->balance_start = jk_u32(f, 138) * 0.001f;
+    bms->precharge_time_s = (float)jk_u32(f, 274);
+    bms->heating_enabled = (f[282] & 0x01) != 0;
+    bms->disable_temp_sensors = (f[282] & 0x02) != 0;
+    bms->display_always_on = (f[282] & 0x10) != 0;
+    bms->smart_sleep_enabled = (f[282] & 0x40) != 0;
+    bms->disable_pcl_module = (f[282] & 0x80) != 0;
+    bms->timed_stored_data = (f[283] & 0x01) != 0;
+    bms->charging_float_mode = (f[283] & 0x02) != 0;
+    bms->emergency_button_trigger = (f[283] & 0x04) != 0;
+    bms->dry_contact_intermittent = (f[283] & 0x08) != 0;
+    bms->discharge_ocp2_enabled = (f[283] & 0x10) != 0;
+    bms->discharge_ocp3_enabled = (f[283] & 0x20) != 0;
+    bms->gps_locked_charging = (f[283] & 0x40) != 0;
+    bms->gps_locked_discharging = (f[283] & 0x80) != 0;
+    bms->heating_start_temp = (float)(int8_t)f[284];
+    bms->heating_stop_temp = (float)(int8_t)f[285];
+    bms->smart_sleep_hours = (float)f[286];
+    bms->discharge_utp = (float)(int8_t)f[296];
+    bms->discharge_utpr = (float)(int8_t)f[297];
+    bms->settings_valid = true;
+    bms->last_frame_type = 1;
+    jk_bms_mark_updated_locked(bms);
+    log_cells = bms->cell_count;
+    log_chg = bms->max_charge_current;
+    log_dis = bms->max_discharge_current;
+    log_uvp = bms->cell_uvp;
+    log_ovp = bms->cell_ovp;
+    log_nom = bms->nominal_capacity_ah;
+    app_state_give_lock();
+    jk_bms_log("Settings: cells=%u, maxChg=%.2fA maxDis=%.2fA UVP=%.3fV OVP=%.3fV nom=%.1fAh",
+               log_cells, log_chg, log_dis, log_uvp, log_ovp, log_nom);
 }
 
 static void jk_bms_parse_device_info(jk_bms_ble_t *ble, const uint8_t *f, size_t len)
 {
-    if (len < 300) return;
-    jk_bms_state_t bms = ble->bms;
+    if (len < 300 || !ble) return;
     char name[32] = {0};
     char hw[16] = {0};
     char sw[16] = {0};
     jk_bms_copy_name(name, sizeof(name), f + 46, 16);
     memcpy(hw, f + 22, 8); hw[8] = '\0';
     memcpy(sw, f + 30, 8); sw[8] = '\0';
-    strncpy(bms.name, name, sizeof(bms.name) - 1);
-    strncpy(bms.hw_version, hw, sizeof(bms.hw_version) - 1);
-    strncpy(bms.sw_version, sw, sizeof(bms.sw_version) - 1);
-    memcpy(bms.supported_commands, f + 150, sizeof(bms.supported_commands));
-    bms.request_charge_time_h = f[266] * 0.1f;
-    bms.request_float_time_h = f[267] * 0.1f;
-    bms.emergency_duration_min = (float)f[269];
-    bms.rebulk_soc = (float)f[278];
-    bms.device_info_valid = true;
-    bms.last_frame_type = 3;
-    jk_bms_store_bms(ble, &bms);
-    jk_bms_log("Device info: name=%s hw=%s sw=%s", bms.name, bms.hw_version, bms.sw_version);
+
+    app_state_take_lock();
+    jk_bms_state_t *bms = &ble->bms;
+    strncpy(bms->name, name, sizeof(bms->name) - 1);
+    strncpy(bms->hw_version, hw, sizeof(bms->hw_version) - 1);
+    strncpy(bms->sw_version, sw, sizeof(bms->sw_version) - 1);
+    memcpy(bms->supported_commands, f + 150, sizeof(bms->supported_commands));
+    bms->request_charge_time_h = f[266] * 0.1f;
+    bms->request_float_time_h = f[267] * 0.1f;
+    bms->emergency_duration_min = (float)f[269];
+    bms->rebulk_soc = (float)f[278];
+    bms->device_info_valid = true;
+    bms->last_frame_type = 3;
+    jk_bms_mark_updated_locked(bms);
+    app_state_give_lock();
+    jk_bms_log("Device info: name=%s hw=%s sw=%s", name, hw, sw);
 }
 
 void jk_bms_ble_parse_frame(const uint8_t *data, size_t len)

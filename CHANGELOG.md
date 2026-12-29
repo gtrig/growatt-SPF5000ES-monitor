@@ -2,6 +2,562 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.2 (final — deployed to `.231`, `.232`, and display `.230`; not committed) — 2026-12-29
+
+- Final promotion only (no `-rcN` suffix, no major/minor/patch change
+  beyond removing the RC suffix). The `1.3.2-rc10` image was verified
+  on inverter `.231` only after OTA: `GET /version` `ui` `1.3.2-rc10`,
+  `partition` `ota_1`, `boot_count` 2535, `health_ok` true,
+  `last_panic_count` 0. A 180 s watch held `boot_count` 2535.
+  MQTT ETA matched HTTP: `time_to_full` `9.78`, `time_to_empty`
+  `-1.00`; later HTTP `time_to_full_h` 6.52, `estimate_valid` true,
+  SOC 36, charging. No absurd ETA hours were observed. rc9 had
+  failed earlier with interrupt-watchdog reboots and garbage ETA;
+  the rc10 ETA clamp (`|slope| >= 0.1` %/h; reject non-finite or
+  `> 1000` h) is in this source and was verified on `.231`.
+  Historical interrupt-watchdog reboots remain a known open issue;
+  this promotion does not claim they are fixed.
+- Version bumped to `1.3.2` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  mockup headers, `README.md`, `display/README.md`,
+  `display/ui/README.md`, `docs/README.md`, `docs/configuration.md`,
+  `docs/architecture.md`, `docs/web-ui.md`, `docs/ota.md`,
+  `docs/tcp-debug.md`, `docs/mqtt.md`, `docs/jk-bms-ble.md`.
+  `GET /version` in source now reports `ui: "1.3.2"`. Previous
+  `1.3.2-rc1`–`1.3.2-rc10` entries below are historical.
+- 1.3.2 release contents (from the RC series, no new behaviour in
+  this promotion): trend-only SOC ETA on the inverter (PSRAM sample
+  ring, provisional hours, MQTT publish of the same hour fields);
+  ETA clamp that rejects near-zero slopes and absurd hours; web and
+  display ETA presentation; syslog boot-report replay; inverter
+  HTTP/TCP socket budget and TCP debug `SO_RCVTIMEO`; boot/panic
+  diagnostics. See the RC entries below for the per-increment detail.
+- Final `1.3.2` was deployed to all three devices. Not committed.
+  `GET /version` `version` on the inverters is still
+  `v1.1.14-17-g2eddae7-dirty` because the tree is uncommitted.
+- `.231` after final OTA: `GET /version` `ui` `1.3.2`, `partition`
+  `ota_0`, `boot_count` 2536, `rollback_count` 3, `ota_state` 1
+  (boot snapshot), `health_ok` true, `last_panic_count` 0.
+  `/status.json`: Modbus online, `poll_failures` 0. `/jk_bms`:
+  online, SOC 37, current 28.4, `time_to_full_h` 6.68,
+  `time_to_empty_h` -1, `estimate_valid` true. Distribution 60 s
+  watch held `boot_count` 2536.
+- `.232` was updated only after `.231` verification passed.
+  Pre-OTA it was `1.3.0`, `boot_count` 25. After OTA:
+  `GET /version` `ui` `1.3.2`, `partition` `ota_1`, `boot_count`
+  26, `rollback_count` 0, `ota_state` 0, `health_ok` true,
+  `last_panic_count` 0. `/status.json`: Modbus online,
+  `poll_failures` 0. `/jk_bms`: online, SOC 40, current 33.31,
+  `time_to_full_h` 3.0, `time_to_empty_h` -1, `estimate_valid`
+  false. Distribution 60 s watch held `boot_count` 26.
+- Display `.230` after OTA: `GET /version` `ui` `1.3.2`,
+  `partition` `ota_0`, `boot_count` 707, `rollback_count` 0,
+  `ota_state` 1, `health_ok` true, `last_panic_count` 0.
+  Pre-OTA: `1.3.2-rc7`, `boot_count` 706. `/dev/ttyACM0` was
+  absent; OTA used `POST /ota`. `/syslog_status`: enabled, host
+  `10.0.0.2:5514`, tag `ESPGrowattDisplay`, hostname `GRWDisplay`,
+  `sent` 31, `dropped` 0. Distribution 60 s watch held
+  `boot_count` 707. LCD layout was not visually confirmed.
+
+## 1.3.2-rc10 (RC — source only; not committed; not deployed; live `.231` still `1.3.2-rc9`; display `.230` still `1.3.2-rc7`) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  AGENTS.md single-digit rule is written for `major.minor.patch`; this
+  project already used `1.3.0-rc10` and `1.3.1-rc10`, so the next RC
+  after `1.3.2-rc9` is `1.3.2-rc10`. Not final `1.3.2`.
+- Provisional SOC ETA hours now require the same minimum
+  `|slope| >= 0.1` %/h as the strict `trend_valid` gate. The previous
+  provisional check was `slope != 0.0f`, so a near-zero slope that
+  printed as `0.000` still produced `(100-soc)/slope` or `soc/|slope|`
+  values such as `137579060002816.00` on `GET /jk_bms`, the web UI,
+  and MQTT. `jk_bms_trend_update()` now rejects non-finite slopes and
+  non-finite or absurd hours (`> 1000` h, i.e. 100 % / 0.1 %/h).
+  Inactive direction stays `-1`. HTTP, MQTT publish, the web UI, and
+  display ETA formatters also reject non-finite / `> 1000` h values.
+  `trend_valid` remains the strict confidence flag (≥10 samples,
+  ≥300 s span, |slope| ≥ 0.1 %/h, fresh). Provisional hours still
+  appear from ≥2 samples and a non-zero span once the slope is usable.
+- Post-OTA reboot investigation on live `.231` after the rc9 OTA:
+  syslog `boot_diag` proved the extra boots 2530–2534 were
+  `reset=interrupt watchdog(5)`, with RAM panic
+  `Interrupt wdt timeout` and previous breadcrumb `act=modbus`.
+  Boot 2529 was the expected OTA `software reset` /
+  `PENDING_VERIFY`. `rollback_count` stayed 3; image stayed rc9.
+  HTTP `last_panic_count` stayed 0 because IWDT logs
+  `interrupt watchdog reset, no persisted panic`. The same IWDT
+  signature also appears on earlier boots today, including
+  2527 → 2528 on rc8. addr2line of the IWDT PCs lands in FreeRTOS
+  `vListInsert` / `spinlock_acquire` / `esp_cpu_compare_and_set`,
+  not a single application line. The interrupt-off path that held
+  a core past `CONFIG_ESP_INT_WDT_TIMEOUT_MS=3000` is not proven,
+  so this RC does not invent an IWDT fix. Rollback, AP retry,
+  MQTT `command/reset`, and FAILSAFE are not the observed cause.
+- Version bumped to `1.3.2-rc10` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  mockup headers, `README.md`, `display/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/architecture.md`, `docs/web-ui.md`,
+  `docs/ota.md`, `docs/tcp-debug.md`, `docs/mqtt.md`,
+  `docs/jk-bms-ble.md`, `display/ui/README.md`. Display ETA
+  formatters reject absurd MQTT hours; layout is otherwise unchanged.
+  `GET /version` in source now reports `ui: "1.3.2-rc10"`.
+- Both projects built for this RC. Not committed. Not final `1.3.2`.
+  Not deployed: live `.231` remains inverter `1.3.2-rc9` (`ota_0`,
+  `boot_count` 2534 at the last check in this change), live display
+  `.230` remains `1.3.2-rc7`, `.232` remains `1.3.0`. Hardware
+  verification of the ETA gate needs a later OTA of this RC to
+  `.231` only.
+
+## 1.3.2-rc9 (RC — OTA'd to `.231` for verification; failed; not committed; display `.230` still `1.3.2-rc7`) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Inverter MQTT now publishes the same provisional SOC ETA hours that
+  `GET /jk_bms` and the web UI already show. `mqtt_client_publish_jk_bms()`
+  publishes retained `sensor/jk-bms_time_to_full/state` and
+  `sensor/jk-bms_time_to_empty/state` as `%.2f` hours whenever JK data is
+  fresh (< 15 s), using `time_to_full_h` / `time_to_empty_h` from
+  `jk_bms_trend_update()`. Those fields are filled as soon as a
+  provisional slope exists (≥2 samples, non-zero span, non-zero slope,
+  fresh) and remain filled when the strict `trend_valid` gate later
+  passes. `-1` is published for a direction with no estimate. When JK
+  is fresh but there is no provisional estimate, both topics publish
+  `-1` / `-1` so retained MQTT values cannot leave a stale ETA on the
+  display. `trend_valid` / `estimate_valid` remain the strict confidence
+  flag (≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h, fresh). The web UI
+  gate is unchanged. Display rendering is unchanged: `model.c` sets
+  `estimate_valid` when either ETA topic arrives, and `battery_eta_block()`
+  shows the matching direction, including `-1` for the inactive one.
+- `jk_bms_ble_init()` now sets `time_to_full_h` / `time_to_empty_h` to
+  `-1.0` after the BMS memset. Settings/device frames can mark JK fresh
+  before the first cell-info trend update; without this, MQTT/HTTP would
+  publish `0.00`, which is a valid 100%/0% ETA.
+- Version bumped to `1.3.2-rc9` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  mockup headers, `README.md`, `display/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/architecture.md`, `docs/web-ui.md`,
+  `docs/ota.md`, `docs/tcp-debug.md`, `docs/mqtt.md`,
+  `docs/jk-bms-ble.md`, `display/ui/README.md`. Display functional
+  code is unchanged aside from the version bump.
+  `GET /version` in source now reports `ui: "1.3.2-rc9"`. Previous
+  `1.3.2-rc8` entry below is historical.
+- Both projects built successfully. Not committed. Not final `1.3.2`.
+  Later OTA'd to `.231` only for verification. Post-OTA `ui`
+  `1.3.2-rc9`, `ota_0`; extra boots 2530–2534 were interrupt-watchdog
+  resets and MQTT/HTTP published absurd provisional hours. Display
+  `.230` remains `1.3.2-rc7`, `.232` remains `1.3.0`. Verification
+  failed; do not treat rc9 as stable.
+
+## 1.3.2-rc8 (RC — inverter observed live on `.231`; not committed; not sent to `.232`; display not OTA'd) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Inverter HTTP/TCP reliability: raise the lwIP socket table and httpd
+  session budget so dashboard keep-alives cannot exhaust sockets while
+  MQTT/Modbus/ICMP continue. `sdkconfig.defaults` sets
+  `CONFIG_LWIP_MAX_SOCKETS=20` and `CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096`.
+  `web_ui_init()` sets `max_open_sockets=10` and `lru_purge_enable=true`.
+  120 s OTA recv/send timeouts are unchanged. The httpd stack remains
+  32768 bytes in internal DRAM.
+- `main/tcp_debug.c` sets client `SO_RCVTIMEO` to 60 s. An idle or
+  stuck debug client is closed so it cannot hold a socket forever.
+  The TCP debug command set is unchanged.
+- Version bumped to `1.3.2-rc8` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  mockup headers, `README.md`, `display/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/architecture.md`, `docs/web-ui.md`,
+  `docs/ota.md`, `docs/tcp-debug.md`, `docs/mqtt.md`,
+  `docs/jk-bms-ble.md`, `display/ui/README.md`. Display functional
+  code is unchanged aside from the version bump.
+  `GET /version` in source now reports
+  `ui: "1.3.2-rc8"`. Previous `1.3.2-rc7` entry below is historical.
+- Both projects built successfully. Not committed. Not final `1.3.2`.
+  `.232` was not updated and remains `ui` `1.3.0`, `boot_count` 25.
+  Display source is `1.3.2-rc8`; display `.230` was not OTA'd and
+  remains `ui` `1.3.2-rc7`, `ota_1`, `boot_count` 706.
+- Around 11:07–11:09 on 2026-12-29, live `.231` ping worked and MQTT
+  `growatt/*` / `jk-bms/*` kept publishing, but HTTP port 80 and TCP
+  debug 1234 accepted then reset/closed with no payload. This host
+  had dashboard keep-alive sockets from Chrome and Cursor to
+  `.231:80`. At 11:14 HTTP recovered without a reboot on the then
+  live rc6 image. `GET /version`: `ui` `1.3.2-rc6`, `partition`
+  `ota_0`, `boot_count` 2526, `rollback_count` 3, `ota_state` 2,
+  `health_ok` true, `last_panic_count` 0. The stall matches lwIP
+  socket / httpd session exhaustion: MQTT/Modbus/ICMP continued, new
+  HTTP/TCP-debug accepts RST, then HTTP recovered on the same boot.
+  Exact live socket occupancy was not dumped.
+- After that rc6 recovery snapshot, `.231` later answered
+  `GET /version` with `ui` `1.3.2-rc8`, `partition` `ota_1`,
+  `boot_count` 2527, `ota_state` 1, `health_ok` true. This PM
+  session did not run that OTA; the live image is recorded as
+  observed. Shortly after, `/version` timed out once, then the
+  device was on `boot_count` 2528. Early 2528 snapshot: uptime ~7 s,
+  `poll_count` 1, `health_ok` false, JK offline, MQTT not yet
+  connected. `last_panic_count` remained 0. A 60 s watch on boot
+  2528 kept `ui` `1.3.2-rc8`, `ota_1`, and `boot_count` 2528;
+  `health_ok` became true; `ota_state` became 2.
+- Later PM snapshot on boot 2528: `GET /version` `ui` `1.3.2-rc8`,
+  `partition` `ota_1`, `boot_count` 2528, `rollback_count` 3,
+  `ota_state` 2, `health_ok` true, `health_reason`
+  `first successful poll + MQTT connected`, `last_panic_count` 0.
+  `GET /status.json`: `modbus_online` true, `poll_count` 8,
+  `poll_failures` 0, `status_text` `PV Charging + Discharge`,
+  `mark_valid_done` true, STA `192.168.8.231`. `GET /jk_bms`:
+  online, SOC 31, `battery_current` 26.18, `estimate_valid` false,
+  `trend_sample_count` 3, `time_to_full_h` 1.15, `time_to_empty_h`
+  -1. TCP debug banner present; HEAP/STATUS `free_heap` ~6896959,
+  `uptime` 79750 ms, polls 8, failures 0, polling ENABLED, online
+  YES. `GET /mqtt_status`: connected, `disconnects` 0,
+  `publish_success` 460, `publish_failed` 0. `GET /syslog_status`:
+  enabled, host `10.0.0.2:5514`, hostname `Home`, `sent` 157,
+  `dropped` 12, `queue_drops` 11, `dropped_not_started` 11,
+  `wifi_disconnects` 0, `mqtt_disconnects` 0. Concurrent 8×
+  `GET /version` all returned HTTP 200 with `1.3.2-rc8` / boot
+  2528 / `health_ok` true. A long soak of the socket fix was not
+  run. The extra reboot 2527 → 2528 after the rc8 image came up
+  remains unexplained; `last_panic_count` stayed 0. Historical
+  `.231` reboots with `last_panic_count` 0 remain open.
+
+## 1.3.2-rc7 (RC — display OTA'd to `.230` for verification; inverter source not deployed; no commit) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Display view 1 home card: load percent moves under the CONSUMPTION
+  watts as a Montserrat 16 sub (`11%`, or `-` when metrics are stale),
+  keeping the previous colouring (blue `< 20%`, green `20–80%`, red
+  `> 80%`). The former LOAD% block is replaced by an ETA block: caption
+  `ETA FULL` while charging, `ETA EMPTY` while discharging, or `ETA`
+  when idle; value is the matching time (`2h 15m` / `3h 40m`) or `-`
+  when idle, stale, or no estimate.
+- View 1 ETA uses existing `battery_is_charging()` /
+  `battery_is_discharging()` and a companion `battery_eta_block()` that
+  shares the same MQTT/`estimate_valid` + `JK_FRESH_MS` gate as
+  `battery_time_estimate_text()`. The display does not use the inverter
+  web UI provisional-hour rule. Last good ETA is retained on stale the
+  same way views 2/3 `soc_sub` already does (`last_estimate_valid`).
+  Views 2/3 metric structure is unchanged; `soc_sub` still shows the
+  combined `"ETA full 2h 15m"` line.
+- `display/ui/lcd_monitor_mockup.html` renders the view-1 card (one
+  device on the page) with load % under consumption and the ETA block.
+  Views 2/3 keep the generic `metrics3` card.
+- Version bumped to `1.3.2-rc7` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  `display/ui/lcd_monitor_mockup.html` header, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`, `docs/jk-bms-ble.md`,
+  `docs/mqtt.md`, `docs/ota.md`, `docs/architecture.md`,
+  `ui/inverter_state_mockup.html`. Inverter functional code is unchanged
+  aside from the version bump.
+  `GET /version` in source now reports `ui: "1.3.2-rc7"`. Previous
+  `1.3.2-rc6` entry below is historical.
+- Display `1.3.2-rc7` was OTA'd to `192.168.8.230` via `POST /ota`.
+  `/dev/ttyACM0` was not present. Pre-OTA, `.230` was `ui`
+  `1.3.2-rc4`, `partition` `ota_0`, `boot_count` 705, `health_ok`
+  true. Post-OTA PM recheck: `GET /version` returned `ui`
+  `1.3.2-rc7`, `partition` `ota_1`, `boot_count` 706,
+  `rollback_count` 0, `ota_state` 1, `health_ok` true,
+  `last_panic_count` 0. `GET /syslog_status`: enabled, host
+  `10.0.0.2:5514`, tag `ESPGrowattDisplay`, hostname `GRWDisplay`,
+  `sent` 35, `dropped` 0. A 60 s distribution watch kept
+  `boot_count` at 706 and `health_ok` true. `ota_state` 1 is the
+  boot snapshot (`ESP_OTA_IMG_PENDING_VERIFY`); that field is not
+  refreshed after mark-valid. LCD view-1 layout was not visually
+  confirmed on the physical panel; verification is HTTP only.
+  Inverter source was `1.3.2-rc7` at that display OTA and was not
+  deployed by it. Last successful `.231` snapshot earlier was `ui`
+  `1.3.2-rc6`, `boot_count` 2526, `health_ok` true. At that display
+  OTA, `GET /version` on `.231` still reset the connection. Later
+  HTTP recovery on the same rc6 boot is recorded in the rc8 entry.
+  `.232` remains `1.3.0`, `ota_0`, `boot_count` 25. Not committed.
+  Do not claim the inverter reboot cause is closed, or final `1.3.2`.
+
+## 1.3.2-rc6 (RC — inverter OTA'd to `.231` for verification; not committed; not sent to `.232`) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Web UI BMS ETA now uses the samples already collected and shows only
+  the relevant direction. `jk_bms_trend_update()` still computes a
+  least-squares SOC slope from the RAM ring. As soon as a slope can be
+  computed (≥2 samples, non-zero time span, JK data fresh < 15 s) and
+  the slope is non-zero, it fills `time_to_full_h` when the slope is
+  positive and `time_to_empty_h` when the slope is negative. That
+  provisional fill happens even before the strict 10-sample / 300 s /
+  0.1 %/h thresholds. `trend_valid` / `estimate_valid` remain the
+  existing strict confidence flag.
+- `GET /jk_bms` exposes the provisional hour fields while fresh, even
+  when `estimate_valid` is false. Slope and sample count remain visible
+  while fresh so the UI can show the improving estimate.
+- Dashboard BMS ETA card (`renderDashBmsEta()` in `main/web/app.js`):
+  charging (`battery_current > 0.2` A) shows Full from `time_to_full_h`
+  when that value is ≥ 0, and Empty is `—`; discharging
+  (`battery_current < -0.2` A) shows Empty from `time_to_empty_h` when
+  that value is ≥ 0, and Full is `—`; idle or offline shows both `—`.
+  The card does not require `estimate_valid`. If the pack is charging
+  or discharging but the matching hour field is still `-1` (fewer than
+  2 samples, or slope not yet in that direction), `—` is shown.
+- `/jk-bms` ETA text uses the same direction rule: `ETA full …` only
+  while charging, `ETA empty …` only while discharging, with no
+  fallback to the other direction. Slope and sample count are shown
+  whenever the BMS is online and fresh data exists, even if
+  `estimate_valid` is false.
+- MQTT still publishes `sensor/jk-bms_time_to_full/state` and
+  `sensor/jk-bms_time_to_empty/state` only when fresh and `trend_valid`
+  (≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h). Display ETA UI stays
+  on that strict MQTT gate. `ui/inverter_state_mockup.html` matches the
+  new web direction rule and can show a provisional ETA while
+  `estimate_valid` is false.
+- Version bumped to `1.3.2-rc6` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  `display/ui/lcd_monitor_mockup.html` header, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`, `docs/jk-bms-ble.md`,
+  `docs/mqtt.md`, `docs/ota.md`, `docs/architecture.md`,
+  `ui/inverter_state_mockup.html`. Display functional code is unchanged
+  aside from the version bump.
+  `GET /version` in source now reports `ui: "1.3.2-rc6"`. Previous
+  `1.3.2-rc5` entry below is historical.
+- Later deployed to `.231` (`192.168.8.231`) via OTA for verification
+  only. Pre-OTA, `.231` was still on `1.3.2-rc5`. After OTA,
+  `GET /version` on `.231` returned `ui` `1.3.2-rc6`, `partition`
+  `ota_0`, `boot_count` 2525, `health_ok` true. An extra reboot then
+  raised `boot_count` to 2526. HTTP reset for a window after that
+  OTA; HTTP later recovered. Last successful earlier `GET /version`
+  succeeded: `ui` `1.3.2-rc6`, `partition` `ota_0`, `boot_count`
+  2526, `rollback_count` 3, `ota_state` 2, `health_ok` true,
+  `health_reason` `first successful poll + MQTT connected`,
+  `last_panic_count` 0. Last successful earlier `GET /status.json`:
+  `modbus_online` true, `poll_failures` 0, `status_text`
+  `PV Charging + Discharge`, `mark_valid_done` true, `boot_count`
+  2526. Last successful earlier `GET /jk_bms`: online, SOC 31,
+  `battery_current` -0.37, `estimate_valid` true,
+  `trend_sample_count` 16, `trend_slope_pct_per_h` 2.653,
+  `time_to_full_h` 26.01, `time_to_empty_h` -1. The live homepage
+  and `/app.js` then contained the rc6 web ETA code (`1.3.2-rc6` in
+  HTML; provisional-hour JS present). The inverter reboot cause is not
+  closed. `.232` was not updated and remains `1.3.0`, `boot_count`
+  25. Not committed. At that inverter OTA the display was not
+  flashed. Later display `1.3.2-rc7` OTA to `.230` is recorded in
+  the rc7 entry. Do not claim final `1.3.2`. A later `GET /version`
+  on `.231` then reset the connection; the recovered HTTP snapshot
+  above was the last successful earlier reading at that time. HTTP
+  later recovered on the same rc6 boot without a reboot; that
+  recovery is recorded in the rc8 entry.
+
+## 1.3.2-rc5 (RC — deployed to `.231` for verification; not committed; not sent to `.232`) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Inverter boot/panic diagnostics are replayed over syslog after
+  the syslog worker is allowed to send. `boot_diag_init()` still runs
+  before Wi-Fi and syslog, so it logs to serial only.
+  `syslog_client_init()` still starts only after `settings_load` and
+  `init_wifi`. `init_wifi()` does not wait for STA IP, and the worker
+  gates sends while `!mqtt_client_wifi_ready()` or while polling/syslog
+  is paused. The worker therefore calls `boot_diag_syslog_report()` once,
+  on the first ungated loop (`mqtt_client_wifi_ready()` true and not
+  paused; AP mode counts as ready), before draining later queued
+  messages.
+  `app_main()` no longer enqueues the report immediately after
+  `syslog_client_init()`, so those lines are not sitting at the head of
+  the 32-entry drop-oldest queue during the Wi-Fi wait. The report is
+  not called while holding `s_queue_mux`.
+- The replayed report includes a human-readable `esp_reset_reason()`
+  (panic, interrupt watchdog, task watchdog, brownout, power-on,
+  software reset, and the other IDF values), `boot_count`, stored NVS
+  panic record if valid (reason, task, pc, uptime, heap), RAM panic
+  record if valid, previous-boot RTC breadcrumb if valid, and current
+  free internal heap / largest free block. Lines are kept short so the
+  96-byte syslog MSG buffer does not drop the useful fields.
+- Panic capture remains ISR/panic-safe: `__wrap_esp_panic_handler()` /
+  `boot_diag_panic_ram_capture()` still write only the `.rtc_noinit`
+  RAM record (no syslog, no locks, no heap, no NVS).
+- New RTC `.rtc_noinit` breadcrumb (`boot_diag_breadcrumb_update()`)
+  stores uptime, free internal heap, largest free block, and last
+  action. The watchdog heartbeat refreshes uptime/heap; the polling
+  loop records `polling` / `poll_off` / `modbus`. No NVS write on
+  breadcrumb update. `boot_diag_init()` snapshots the previous boot's
+  breadcrumb before resetting the live record.
+- `GET /version` and `GET /status.json` panic fields are unchanged.
+- Version bumped to `1.3.2-rc5` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  `display/ui/lcd_monitor_mockup.html` header, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`, `docs/ota.md`,
+  `docs/architecture.md`. Display functional code is unchanged aside
+  from the version bump. `GET /version` in source now reports
+  `ui: "1.3.2-rc5"`. Previous `1.3.2-rc4` entry below is historical.
+- Deployed to `.231` (`192.168.8.231`) via OTA for verification only.
+  Pre-OTA, `.231` was `ui` `1.3.2-rc4`, `partition` `ota_0`,
+  `boot_count` 2523. After OTA, `GET /version` on `.231` returned
+  `ui` `1.3.2-rc5`, `partition` `ota_1`, `boot_count` 2524,
+  `rollback_count` 3, `ota_state` 1, `health_ok` true,
+  `health_reason` `"first successful poll + MQTT connected"`,
+  `last_panic_count` 0. `ota_state` 1 is the boot snapshot
+  (`ESP_OTA_IMG_PENDING_VERIFY`); that field is not refreshed after
+  mark-valid. `GET /status.json` also reported `mark_valid_done` true
+  and the same `health_ok` / `health_reason`; `polling_enabled` true,
+  `modbus_online` true, `poll_failures` 0, Wi-Fi STA `192.168.8.231`,
+  status `"PV Charging + Discharge"`. `GET /jk_bms`: connected/online,
+  16 cells, SOC 30 then 29–30, ~53.4 V, `errors` 0,
+  `settings_valid` true, `trend_sample_count` 6, `estimate_valid`
+  false (expected so soon after reboot). `GET /syslog_status`:
+  enabled, host `10.0.0.2:5514`, level 0, hostname `Home`. After
+  boot, `sent` was growing (297 at PM recheck), `dropped` 9,
+  `queue_drops` 8, `dropped_not_started` 11, `send_failed` 1,
+  `gated` 58, `wifi_disconnects` 0. Device counters show syslog
+  sending after boot; boot-time drops remain. The syslog collector
+  content was not readable (HTTPS 404 / UDP 5514), so the
+  `boot_diag` syslog lines were not observed on the collector. A
+  60-second watch after health, and a later PM recheck, kept
+  `boot_count` at 2524. This is still an RC (`1.3.2-rc5`); remaining
+  verification continues from this `.231` boot. Do not claim the
+  inverter reboot cause is closed (`last_panic_count` is still 0).
+  Not committed. `.232` was not updated and remains `ui` `1.3.0`,
+  `ota_0`, `boot_count` 25, `health_ok` true. The display was not
+  flashed.
+
+## 1.3.2-rc4 (RC — deployed to `.231` for verification; not committed; not sent to `.232`) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Dashboard JK-BMS section gains a dedicated **BMS ETA** metric card
+  (`main/web_ui.c`, rendered by `renderDashBmsEta()` in `main/web/app.js`
+  from the existing `GET /jk_bms` poll). The card shows time to full
+  (`time_to_full_h`) and time to empty (`time_to_empty_h`) as `Xh Ym`
+  when the BMS is `online` and `estimate_valid`; otherwise both values
+  are `—`. The unused direction stays `-1` from the inverter and renders
+  as `—`. The previous one-line ETA in the BMS current card subtitle is
+  removed so the two hour values have their own block. The `/jk-bms`
+  page ETA rows are unchanged.
+- Version bumped to `1.3.2-rc4` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  `display/ui/lcd_monitor_mockup.html` header, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`. Display functional ETA UI
+  is unchanged aside from the version bump. `GET /version` now returns
+  `ui: "1.3.2-rc4"` in both projects. Previous `1.3.2-rc3` entry below
+  is historical.
+- Deployed to `.231` (`192.168.8.231`) via OTA for verification only.
+  After OTA, `GET /version` on `.231` returned `ui` `1.3.2-rc4`,
+  `partition` `ota_0`, `boot_count` 2522, `health_ok` true,
+  `health_reason` `"first successful poll + MQTT connected"`.
+  `GET /status.json`: `modbus_online` true, `poll_failures` 0.
+  `GET /jk_bms`: `online` true; `estimate_valid` still false shortly
+  after boot because the RAM trend buffer needs more samples. A
+  60-second watch kept `boot_count` at 2522. This is still an RC
+  (`1.3.2-rc4`); remaining verification continues from this `.231`
+  snapshot. Not committed. `.232` was not updated and remains `1.3.0`.
+  The display was not flashed; `DISPLAY_VERSION` in source is
+  `1.3.2-rc4`, and the live display was not part of this deploy.
+
+## 1.3.2-rc3 (RC, build only — not verified or deployed; no commit) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Stability fixes so the 1.3.2 trend-only SOC ETA can be kept without
+  the reboot/instability risk found in review. Estimator behaviour is
+  unchanged: 30 s interval, 10 samples, 300 s span,
+  |slope| ≥ 0.1 %/h, 15 s freshness, RAM-only (no NVS), reset on reboot.
+- `GET /jk_bms` (`jk_bms_handler` in `main/web_ui.c`): `last_update_ms`
+  is an age in milliseconds computed as `unsigned long long` but was
+  formatted with `%lu`. The format is now `%llu`. The rest of that
+  format string still matches its arguments, including the rc1 ETA
+  fields `time_to_full_h`, `time_to_empty_h`, `estimate_valid`,
+  `trend_slope_pct_per_h`, and `trend_sample_count`.
+- JK parse (`main/jk_bms_ble.c`): settings / cell / device frames no
+  longer copy a full `jk_bms_state_t` onto the 8192-byte `jk_bms_ble`
+  task stack. Parse mutates live state under the existing app-state
+  lock. Cell-count clamping, CRC validation in notify reassembly, and
+  parse staying off the 4 KB NimBLE host task are unchanged. Logging
+  and `error_log_note_jk()` run after the lock is released.
+- Trend ring: the 256-sample buffer (~4096 bytes) is allocated in PSRAM
+  (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)`), with
+  an internal-heap fallback if PSRAM is unavailable. Still no NVS
+  persistence.
+- MQTT still publishes `sensor/jk-bms_time_to_full/state` and
+  `sensor/jk-bms_time_to_empty/state` only when fresh and `trend_valid`.
+  The legacy `jk_bms` JSON topic is unchanged. Display ETA UI from rc1
+  is unchanged aside from the version bump.
+- Version bumped to `1.3.2-rc3` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  `display/ui/lcd_monitor_mockup.html` header, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`, `docs/mqtt.md`,
+  `docs/jk-bms-ble.md`. `GET /version` now
+  returns `ui: "1.3.2-rc3"` in both projects. Do not claim the feature
+  is verified or deployed. Previous `1.3.2-rc2` entry below is historical.
+
+## 1.3.2-rc2 (RC, build only — not verified or deployed; no commit) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Version stamping fix: the six `PAGE_*_HTML` header lines in `main/web_ui.c`
+  hard-coded the literal `1.3.2-rc1` inside raw string literals; each is now
+  split at the version point so the header uses `ESPGROWATT_VERSION` via
+  string-literal concatenation (`)HTML" ESPGROWATT_VERSION R"HTML(`). No
+  hard-coded `1.3.2-rc1` / `1.3.2-rc2` literal remains in `main/web_ui.c`.
+  `main/web/app.js` already overwrites `.fw-version` from `GET /version`
+  (`ui: ESPGROWATT_VERSION`), so the runtime display is unchanged. No other
+  hard-coded version literal in `main/` (comments in `jk_bms_ble.c` / `.h`,
+  `mqtt_client_app.c` are history, not version stamps).
+- Version bumped to `1.3.2-rc2` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`,
+  `display/ui/lcd_monitor_mockup.html` header, `README.md`,
+  `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`. `docs/mqtt.md` and
+  `docs/jk-bms-ble.md` keep their `1.3.2-rc1` feature attributions
+  (the trend-only ETA feature was introduced in rc1). `GET /version` now
+  returns `ui: "1.3.2-rc2"` in both projects. Do not claim the feature is
+  verified or deployed. Previous `1.3.2-rc1` entry below is historical.
+
+## 1.3.2-rc1 (RC, build only — not verified or deployed; no commit) — 2026-12-29
+
+- RC increment only (no major/minor/patch bump until verified deployment).
+  Trend-only SOC estimate, computed on the inverter from a RAM ring buffer
+  of 256 `0x02` cell-info samples (≥30 s apart, least-squares SOC vs.
+  time). Valid only with ≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h and
+  fresh data (<15 s); `time_to_full_h = (100 − soc) / slope` when slope
+  > 0, `time_to_empty_h = soc / |slope|` when slope < 0 (100%/0% → 0,
+  still valid). RAM-only (no NVS); estimate resets on reboot. Exposed in
+  `GET /jk_bms` as `time_to_full_h`, `time_to_empty_h`, `estimate_valid`,
+  `trend_slope_pct_per_h`, `trend_sample_count` under the 15 s freshness
+  gate, and as retained MQTT sensor topics
+  `sensor/jk-bms_time_to_full/state` / `sensor/jk-bms_time_to_empty/state`
+  (hours, only when fresh and `trend_valid`). The legacy `jk_bms` JSON
+  topic is unchanged.
+- Display: `model.c` parses the two MQTT topics into `device_live_t`
+  (`time_to_full_h`, `time_to_empty_h`, `estimate_valid`, `estimate_ms`),
+  freshness gated with `JK_FRESH_MS` (60 s); no remaining/nominal-capacity
+  parsing. `logic.c` provides pure `battery_time_estimate_text()` —
+  "ETA full 2h 15m" / "ETA empty 3h 40m" / "—" — with unit tests in
+  `display/tests/logic_test.c`. `ui_home.c` shows the ETA in the `soc_sub`
+  row, retaining the last good estimate (like `last_soc`) when stale.
+  Mockup (`display/ui/lcd_monitor_mockup.html`) mirrors the new display.
+- Web UI: the dashboard JK-BMS card now shows the trend estimate as
+  `dash-bms-eta` (next to `dash-bms-flow` / `dash-bms-flow-w`) in
+  `main/web_ui.c` / `main/web/app.js`, rendered from the existing
+  `GET /jk_bms` poll as `ETA full Xh Ym` / `ETA empty Xh Ym` /
+  `—` (rounded to the nearest minute; `0h 0m` when the corresponding
+  hour is 0) when `estimate_valid` and `online`, otherwise `—`.
+  Build-only, not verified or deployed.
+- Web UI: the `/jk-bms` page now has its own JK-BMS ETA card (distinct
+  from the dashboard `dash-bms-eta`), in `main/web_ui.c` (`jk-eta`,
+  `jk-eta-slope`, `jk-eta-samples` next to `jk-summary-soc` /
+  `jk-summary-power` / `jk-summary-avg`) and rendered by `renderJk()`
+  in `main/web/app.js` from the existing `GET /jk_bms` poll via
+  `state.jk` (no new fetch). When `estimate_valid` and `online`, it
+  shows `ETA full Xh Ym` from `time_to_full_h` when charging
+  (`battery_current > 0.2` A or `trend_slope_pct_per_h > 0`), `ETA empty
+  Xh Ym` from `time_to_empty_h` when discharging, or `0h 0m` when the
+  corresponding hour value is 0 (rounded to the nearest minute), plus
+  the slope (`trend_slope_pct_per_h`) and sample count
+  (`trend_sample_count`); otherwise `—` and slope/samples cleared.
+  Build-only, not verified or deployed.
+- `status_json_handler` fix (1.3.2-rc1, build only — not verified or
+  deployed): the diagnostic tail now uses `%s` (not `%%s`) for
+  `health_reason` / `last_panic_reason` / `last_panic_task` and passes
+  `last_poll_ms` (poll age), `poll_successes`, `poll_failures`, and
+  `last_poll_duration_ms` in format order. The pre-fix build emitted
+  literal `%s` strings and shifted values between these fields.
+- Version bumped to `1.3.2-rc1` in both projects: `ESPGROWATT_VERSION` in
+  `main/config.h`, `DISPLAY_VERSION` in `display/main/ui_common.h`, six
+  `main/web_ui.c` header strings, `display/ui/lcd_monitor_mockup.html`,
+  `README.md`, `display/README.md`, `display/ui/README.md`, `docs/README.md`,
+  `docs/configuration.md`, `docs/web-ui.md`, `docs/mqtt.md`,
+  `docs/jk-bms-ble.md`. `GET /version` now returns `ui: "1.3.2-rc1"` in
+  both projects. Do not claim the feature is verified or deployed.
+
 ## 1.3.1 (final — promoted from verified 1.3.1-rc10; no commit, no deployment yet) — 2026-12-28
 
 - Final promotion only (no `-rcN` suffix, no major/minor/patch change

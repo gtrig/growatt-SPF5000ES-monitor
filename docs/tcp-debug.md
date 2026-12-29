@@ -35,3 +35,11 @@ unauthenticated. If no device PIN is set, `PIN <pin>` is rejected.
 
 Live log lines (`Input poll ...`, `Holding poll ...`, `TX: ...`, `RX: ...`)
 are also streamed to any connected TCP client as they happen.
+
+1.3.2-rc8: each accepted client sets `SO_RCVTIMEO` to 60 s. An idle
+or stuck debug client is closed so it cannot hold a socket forever
+and starve HTTP/MQTT of the lwIP table. Interactive sessions stay up
+while the client keeps sending. The command set is unchanged.
+Current source is `1.3.2`. Live `.231` currently runs inverter
+`1.3.2`. Live `.232` currently runs `1.3.2`. This final
+distribution snapshot did not re-read TCP debug.

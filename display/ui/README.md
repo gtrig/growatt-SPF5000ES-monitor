@@ -2,7 +2,23 @@
 
 Approved 800×480 layout for the Waveshare ESP32-S3-Touch-LCD-7 wall panel.
 The live firmware is the ESP-IDF project in `display/`. The mockup header
-shows `v1.3.1` (1.3.1 final promotion of the verified 1.3.1-rc10 was header-only — no mockup layout change; 1.3.1-rc10 internal-heap fragmentation fix was firmware-side only — no mockup layout change; 1.3.1-rc9 free_internal / `wifi:m f null` / MQTT disconnect fix was firmware-side only — no mockup layout change; 1.3.1-rc4 Wi-Fi reconnect deadlock / SSID+password save fix was firmware-side only — no mockup layout change; 1.3.1-rc3 httpd_start LWIP_MAX_SOCKETS / register-retry fix was firmware-side only — no mockup layout change; 1.3.1-rc2 httpd handler hang fix was firmware-side only — no mockup layout change; 1.3.1-rc1 display fix was firmware-side only — no mockup layout change; 1.3.0-rc9 health-check task fix was firmware-side only —
+shows `v1.3.2` (1.3.2: header version bump only — final promotion of
+verified 1.3.2-rc10; 1.3.2-rc10: header version bump only; display ETA
+rejects absurd MQTT hours; inverter provisional ETA requires
+|slope| >= 0.1 %/h; 1.3.2-rc9: header version bump only; inverter MQTT
+now publishes provisional ETA hours; display rendering unchanged; 1.3.2-rc8: header version bump only; 1.3.2-rc7: view-1 home card shows load % under
+CONSUMPTION and replaces LOAD% with ETA FULL / ETA EMPTY / ETA; display
+`1.3.2-rc7` was OTA'd to `.230` with HTTP verification only — LCD
+view-1 was not visually confirmed; source inverter `1.3.2`
+publishes MQTT ETA topics whenever JK is fresh, including provisional
+hours; live `.231` currently runs `1.3.2`; live display `.230`
+currently reports `1.3.2`; 1.3.2-rc6: header version
+bump only; 1.3.2-rc5: header version bump only; 1.3.2-rc4: header version bump only;
+1.3.2-rc3: header version bump only;
+1.3.2-rc2: header version bump only;
+1.3.2-rc1: home battery `soc_sub` shows the trend-only
+ETA — "ETA full 2h 15m" / "ETA empty 3h 40m" / "—" — retained when stale,
+mirroring `ui_home.c`; 1.3.1 final promotion of the verified 1.3.1-rc10 was header-only — no mockup layout change; 1.3.1-rc10 internal-heap fragmentation fix was firmware-side only — no mockup layout change; 1.3.1-rc9 free_internal / `wifi:m f null` / MQTT disconnect fix was firmware-side only — no mockup layout change; 1.3.1-rc4 Wi-Fi reconnect deadlock / SSID+password save fix was firmware-side only — no mockup layout change; 1.3.1-rc3 httpd_start LWIP_MAX_SOCKETS / register-retry fix was firmware-side only — no mockup layout change; 1.3.1-rc2 httpd handler hang fix was firmware-side only — no mockup layout change; 1.3.1-rc1 display fix was firmware-side only — no mockup layout change; 1.3.0-rc9 health-check task fix was firmware-side only —
 no mockup change) and, on the home screen, one 16×16 circular dot per enabled
 device (config order) in the header — filled green for `LIVE`, amber for
 `STALE`, red for `FAULT` / `OFFLINE`, with a 2 px border on dots whose
@@ -28,17 +44,24 @@ you would on the touchscreen.
   live / fault / stale / offline states. The home header shows one 16×16
   circular dot per enabled device (state colours, 2 px border when on the
   current page); tapping a dot jumps to that device's page. View 1 shows SOLAR /
-  CONSUMPTION / GRID (W), SOLAR TODAY / CONSUMPTION TODAY / GRID TODAY
-  (kWh), and BATTERY (SOC icon + power) / SELF-SUFFICIENCY / LOAD%;
+  CONSUMPTION (with load % underneath) / GRID (W), SOLAR TODAY /
+  CONSUMPTION TODAY / GRID TODAY (kWh), and BATTERY (SOC icon + power) /
+  SELF-SUFFICIENCY / ETA FULL, ETA EMPTY, or ETA when idle (time
+  value, or `-`);
   view 1 has no flow-story, bottom status lines, or GRID / INVERTER /
   ENERGY TOTAL detail row (view 2 keeps its flow/note rows). View 3
   reuses view 2's extra/flow/health rows in compact 36 px form with
   Montserrat 14 values, a 24 px title and 48 px metrics, and drops the
-  info/more/note tail. Metrics are 108 px, extra/health values Montserrat
+  info/more/note tail. View 1 current row is 120 px (to fit the load-%
+  sub), battery row 108 px, extra/health values Montserrat
   28, MIN/MAX Montserrat 20, captions Montserrat 14, metrics subs
   Montserrat 16, using only already-enabled Montserrat 12/14/16/20/24/28
   sizes. Overview retains the last good SOC on stale instead of clearing
-  the arc to 0; Battery cell tiles are 44 px and hide unused cells
+  the arc to 0; views 2/3 home Battery `soc_sub` shows the 1.3.2-rc1 trend-only
+  ETA ("ETA full 2h 15m" / "ETA empty 3h 40m" / "—"), retained when stale;
+  view 1 shows the same estimate as ETA FULL / ETA EMPTY / ETA with a
+  time value or `-`;
+  Battery cell tiles are 44 px and hide unused cells
   beyond `cell_count`; back on Welcome is a no-op.
 - Device detail: Overview with the same solar / grid / inverter / load /
   battery power-flow map as the web dashboard, plus Inverter, Battery,
@@ -74,6 +97,9 @@ you would on the touchscreen.
 Each saved device uses its own MQTT prefixes on one shared broker.
 Commands always name the selected device.
 
-Note: the mockup's home rendering is generic (`metrics3` + note) and
-does not yet render the compact view-3 extra/flow/health rows, but it
-documents the view-3 behaviour in the comment below the home screen.
+Note: when a home page has one card, the mockup renders the view-1
+layout (load % under consumption, ETA block). Views 2/3 still use the
+generic `metrics3` + note card and do not yet render the compact
+view-3 extra/flow/health rows, but the comment below the home screen
+documents the view-3 behaviour. Set Home display to 1 device per page
+to review the view-1 card.

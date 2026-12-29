@@ -53,6 +53,19 @@ bool soc_fresh(const device_live_t *d, uint32_t now);
 bool battery_is_charging(const device_live_t *d);
 /* Derives discharging from the current sign, falling back to the MOSFET flag near zero. */
 bool battery_is_discharging(const device_live_t *d);
+/* Formats the trend estimate into out: "ETA full 2h 15m" when charging,
+ * "ETA empty 3h 40m" when discharging, otherwise "—". Uses the estimate
+ * only when estimate_valid and estimate_ms is within JK_FRESH_MS of now;
+ * 100%/0% SOC with a valid estimate formats as 0h 0m. */
+void battery_time_estimate_text(const device_live_t *d, uint32_t now, char *out, size_t out_size);
+/* View-1 ETA block companion: caption is "ETA FULL" / "ETA EMPTY" / "ETA"
+ * from the same charge/discharge helpers; value is "2h 15m" / "3h 40m"
+ * from the same estimate gate as battery_time_estimate_text(), or "-"
+ * when idle, stale, or no matching estimate. Does not invent a new
+ * estimator. */
+void battery_eta_block(const device_live_t *d, uint32_t now,
+                       char *caption, size_t caption_size,
+                       char *value, size_t value_size);
 
 /* has_bms is whether the device has a JK prefix configured (settings lookup
  * is done by the caller). jk_fresh() still decides freshness. */

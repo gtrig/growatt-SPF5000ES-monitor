@@ -18,6 +18,10 @@
 #define TCP_DEBUG_PORT 1234
 #define TCP_DEBUG_STACK 8192
 #define TCP_DEBUG_RECV_SIZE 512
+/* Drop an idle/stuck debug client so it cannot hold a socket forever
+ * and starve HTTP/MQTT of the lwIP table. Interactive sessions stay up
+ * as long as the client keeps sending; a silent probe is closed. */
+#define TCP_DEBUG_RECV_TIMEOUT_S 60
 
 static const char *TAG = "tcp_debug";
 static int s_tcp_client_sock = -1;
@@ -323,6 +327,8 @@ static void tcp_debug_task(void *arg)
             ESP_LOGI(TAG, "TCP client connected");
             struct timeval send_timeout = { .tv_sec = 0, .tv_usec = 200000 };
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
+            struct timeval recv_timeout = { .tv_sec = TCP_DEBUG_RECV_TIMEOUT_S, .tv_usec = 0 };
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout));
             s_tcp_client_sock = client;
             s_tcp_authed = false;
             tcp_debug_send_line(client, "ESPGrowatt TCP debug ready.\n");
@@ -330,7 +336,20 @@ static void tcp_debug_task(void *arg)
 
             char buf[TCP_DEBUG_RECV_SIZE];
             ssize_t n;
-            while ((n = recv(client, buf, sizeof(buf) - 1, 0)) > 0) {
+            while (true) {
+                n = recv(client, buf, sizeof(buf) - 1, 0);
+                if (n < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                        ESP_LOGW(TAG, "TCP client idle timeout");
+                    }
+                    break;
+                }
+                if (n == 0) {
+                    break;
+                }
                 buf[n] = '\0';
                 ESP_LOGI(TAG, "TCP cmd: %s", buf);
                 /* Handle multiple lines in one packet */

@@ -94,6 +94,8 @@ static void watchdog_heartbeat_task(void *arg)
         }
         last_reset_ms = now_ms;
         reset_count++;
+        /* 1.3.2-rc5: RTC breadcrumb (uptime/heap); no NVS, no syslog. */
+        boot_diag_breadcrumb_update(NULL);
         esp_err_t reset_err = esp_task_wdt_reset();
         if (reset_err != ESP_OK) {
             ESP_LOGE(TAG, "watchdog_heartbeat: esp_task_wdt_reset failed: %s (%d) uptime=%llu reset_count=%u last_delta=%llu",
@@ -682,6 +684,7 @@ static void polling_task(void *arg)
         }
         last_loop_start_ms = loop_start_ms;
         esp_task_wdt_reset();
+        boot_diag_breadcrumb_update(s_polling_enabled ? "polling" : "poll_off");
         if (!s_polling_enabled) {
             uint64_t service_start_ms = app_now_ms();
             mqtt_client_service();
@@ -698,6 +701,7 @@ static void polling_task(void *arg)
         }
         ESP_LOGI(TAG, "polling_uart_begin at %llu ms", (unsigned long long)loop_start_ms);
         syslog_client_info("polling_uart_begin at %llu ms", (unsigned long long)loop_start_ms);
+        boot_diag_breadcrumb_update("modbus");
         polling_uart_begin();
         if (!s_polling_enabled) {
             polling_uart_end();
@@ -933,10 +937,12 @@ void app_main(void)
         }
     }
     app_state_init();
-    /* 1.3.0-rc2: boot diagnostics before watchdog_init()/ota_finalize_start():
+    /* Boot diagnostics before watchdog_init()/ota_finalize_start():
      * logs running/next partition, ota state, boot_count, rollback detection
-     * and the persisted last-panic record. Must run after nvs_flash_init()
-     * and app_state_init(), before the deferred health check. */
+     * and the persisted last-panic record to serial. Syslog replay is
+     * deferred until the syslog worker is allowed to send. Must run after
+     * nvs_flash_init() and app_state_init(), before the deferred health
+     * check. */
     boot_diag_init();
     error_log_init();
     watchdog_init();
@@ -964,6 +970,12 @@ void app_main(void)
      * init_wifi() so the worker can gate on mqtt_client_wifi_ready() and
      * polling_is_paused(). SYSLOG_ENABLED=0 makes this a no-op. */
     syslog_client_init();
+    /* Boot/panic syslog report is emitted by the syslog worker on the
+     * first ungated loop (STA IP or AP fallback), before draining later
+     * queued messages. Do not enqueue it here: init_wifi() does not wait
+     * for STA IP, and the 32-entry drop-oldest queue can lose those
+     * lines during the Wi-Fi wait. Syslog still starts only after
+     * settings_load and init_wifi. */
     syslog_client_info("Boot: ESPGrowatt starting (CRC self-test %s)", crc == 0x0A84 ? "OK" : "FAILED");
     wifi_scan_init();
     xTaskCreate(wifi_monitor_task, "wifi_monitor", 2048, NULL, 8, NULL);

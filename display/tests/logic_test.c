@@ -197,6 +197,91 @@ static void test_cmd_table(void)
     printf("PASS cmd table\n");
 }
 
+static void test_battery_time_estimate(void)
+{
+    char buf[32];
+    device_live_t d = {0};
+    d.estimate_valid = true;
+    d.estimate_ms = 1000;
+    d.time_to_full_h = 2.25f;
+    d.time_to_empty_h = -1.0f;
+    d.batt_a = 5.0f; /* charging */
+    battery_time_estimate_text(&d, 1000, buf, sizeof(buf));
+    assert(strcmp(buf, "ETA full 2h 15m") == 0);
+
+    d.batt_a = -5.0f;
+    d.time_to_full_h = -1.0f;
+    d.time_to_empty_h = 3.6667f; /* 3h 40m */
+    battery_time_estimate_text(&d, 1000, buf, sizeof(buf));
+    assert(strcmp(buf, "ETA empty 3h 40m") == 0);
+
+    /* 100% / 0% SOC: estimate 0 is still valid. */
+    d.time_to_empty_h = 0.0f;
+    battery_time_estimate_text(&d, 1000, buf, sizeof(buf));
+    assert(strcmp(buf, "ETA empty 0h 0m") == 0);
+
+    /* Stale estimate (> JK_FRESH_MS) -> "—". */
+    battery_time_estimate_text(&d, 1000 + JK_FRESH_MS + 1, buf, sizeof(buf));
+    assert(strcmp(buf, "—") == 0);
+
+    /* Invalid estimate -> "—". */
+    d.estimate_valid = false;
+    battery_time_estimate_text(&d, 1000, buf, sizeof(buf));
+    assert(strcmp(buf, "—") == 0);
+
+    /* Idle / no direction: charging with only empty estimate -> "—". */
+    d.estimate_valid = true;
+    d.batt_a = 0.0f;
+    d.charging = false;
+    d.discharging = false;
+    d.time_to_full_h = -1.0f;
+    d.time_to_empty_h = 1.0f;
+    battery_time_estimate_text(&d, 1000, buf, sizeof(buf));
+    assert(strcmp(buf, "—") == 0);
+
+    char cap[16];
+    char val[16];
+    d.estimate_valid = true;
+    d.estimate_ms = 1000;
+    d.batt_a = 5.0f;
+    d.time_to_full_h = 2.25f;
+    d.time_to_empty_h = -1.0f;
+    battery_eta_block(&d, 1000, cap, sizeof(cap), val, sizeof(val));
+    assert(strcmp(cap, "ETA FULL") == 0);
+    assert(strcmp(val, "2h 15m") == 0);
+
+    d.batt_a = -5.0f;
+    d.time_to_full_h = -1.0f;
+    d.time_to_empty_h = 3.6667f;
+    battery_eta_block(&d, 1000, cap, sizeof(cap), val, sizeof(val));
+    assert(strcmp(cap, "ETA EMPTY") == 0);
+    assert(strcmp(val, "3h 40m") == 0);
+
+    d.batt_a = 0.0f;
+    d.charging = false;
+    d.discharging = false;
+    battery_eta_block(&d, 1000, cap, sizeof(cap), val, sizeof(val));
+    assert(strcmp(cap, "ETA") == 0);
+    assert(strcmp(val, "-") == 0);
+
+    d.batt_a = 5.0f;
+    battery_eta_block(&d, 1000 + JK_FRESH_MS + 1, cap, sizeof(cap), val, sizeof(val));
+    assert(strcmp(cap, "ETA FULL") == 0);
+    assert(strcmp(val, "-") == 0);
+
+    /* Near-zero slope garbage from MQTT must not render as hours. */
+    d.estimate_valid = true;
+    d.estimate_ms = 1000;
+    d.batt_a = 5.0f;
+    d.time_to_full_h = 137579060002816.0f;
+    d.time_to_empty_h = -1.0f;
+    battery_time_estimate_text(&d, 1000, buf, sizeof(buf));
+    assert(strcmp(buf, "—") == 0);
+    battery_eta_block(&d, 1000, cap, sizeof(cap), val, sizeof(val));
+    assert(strcmp(val, "-") == 0);
+    printf("PASS battery_time_estimate\n");
+}
+
 static void test_home_paging(void)
 {
     /* Page counts: 0 devices -> 0 pages; 1..4 at count 1/2/4. */
@@ -249,6 +334,7 @@ int main(void)
     test_flows_bms_states();
     test_flows_bypass_and_standby();
     test_cmd_table();
+    test_battery_time_estimate();
     test_home_paging();
     printf("All logic tests passed\n");
     return 0;

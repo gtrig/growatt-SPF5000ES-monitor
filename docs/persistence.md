@@ -93,7 +93,23 @@ the legacy default; custom hosts are untouched.
 - `settings_save_syslog()` — on `POST /syslog_config`. No reboot.
 
 All `settings_save_*()` delegate to `settings_save_internal()` (opens,
-writes, commits, closes). `settings_load()` is the only reader.
+writes, commits, closes). `settings_load()` is the only reader of
+`persisted_settings_t`.
+
+## Boot / panic keys
+
+The same NVS namespace `settings` also stores boot diagnostics, separate
+from `persisted_settings_t`: `boot_count`, `rollback_count`,
+`last_running`, `last_mark_valid`, `health_ok`, `health_reason`,
+`last_mark_valid_ms`, and `last_panic_*` (count, generation, reason,
+description, task, core, pc, sp, exception, uptime, heap, largest,
+ota/wifi/mqtt/paused/poll flags). `boot_diag_init()` loads and updates
+the boot-count / last-running / panic keys on boot and persists a RAM
+panic record; `boot_diag_mark_valid()` persists health. `GET /version`
+and `GET /status.json` read the stored panic record via
+`boot_diag_get_last_panic()`, which reopens NVS (inverter). The
+1.3.2-rc5 RTC `.rtc_noinit` breadcrumb is RAM-only and is not written
+to NVS.
 
 ## Caveats
 

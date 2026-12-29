@@ -43,6 +43,16 @@ typedef struct {
     bool charge_sw_seen, discharge_sw_seen, emergency_sw_seen;
     char bms_errors[160];
     char last_cmd[48];
+    /* 1.3.2-rc1: trend-only estimate from the inverter. time_to_full_h /
+     * time_to_empty_h are hours (-1.0f = no estimate for that direction),
+     * estimate_valid gates freshness with JK_FRESH_MS, estimate_ms is
+     * when the estimate topic was last received. No remaining/nominal
+     * capacity parsing on the display: it only consumes the precomputed
+     * estimate. */
+    float time_to_full_h;
+    float time_to_empty_h;
+    bool estimate_valid;
+    uint32_t estimate_ms;
 } device_live_t;
 
 /* Initialises the model mutexes, the PSRAM message queue, and resets all devices. */
