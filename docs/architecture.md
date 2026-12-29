@@ -169,9 +169,9 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    health marking). Source boot log is
    `LCD monitor v1.3.4 ready`. Source
    `DISPLAY_VERSION` is `1.3.4`.
-   View 1 shows load % under CONSUMPTION and an ETA FULL /
+   Home views 1 and 2 show load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
-   `estimate_valid` gate; views 2/3 keep `soc_sub`. Inverter
+   `estimate_valid` gate; view 3 shows no ETA. Inverter
    source publishes those topics whenever JK is
    fresh, including provisional hours, and rejects absurd hours.
    Display `battery_estimate_minutes()` rejects non-finite /

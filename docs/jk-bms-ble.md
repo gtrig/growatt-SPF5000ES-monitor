@@ -158,9 +158,9 @@ array slots. MQTT and LCD behaviour are unchanged.
   `sensor/jk-bms_time_to_full/state` and `sensor/jk-bms_time_to_empty/state`
   into `device_live_t` and formats them as "ETA full / ETA empty" via
   `battery_time_estimate_text()` (freshness `JK_FRESH_MS` = 60 s); it does
-  not parse remaining/nominal capacity for the estimate. View 1 shows
+  not parse remaining/nominal capacity for the estimate. Home views 1 and 2 show
   the same estimate as an ETA FULL / ETA EMPTY / ETA block via
-  `battery_eta_block()`; views 2/3 keep the combined `soc_sub` line.
+  `battery_eta_block()`; view 3 shows no ETA.
   The inverter publishes those MQTT topics whenever JK
   is fresh, including provisional hours with `|slope| >= 0.1` %/h;
   `trend_valid` is not the MQTT publish gate.

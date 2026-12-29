@@ -787,7 +787,8 @@ values and the default password `test1234`). `GET /syslog_status`
   power-flow map as the web dashboard. The battery node, home battery
   power, and the Battery tab use green for charging and red for
   discharging.
-- View 1 shows three rows: Row 1 (current W, 120 px) SOLAR /
+- Views 1 and 2 show the same fields in three rows, plus the `info` /
+  `more` lines. Sizes below are view 1's: Row 1 (current W, 120 px) SOLAR /
   CONSUMPTION / GRID (`pv_w` / `load_w` / `ac_in`), with load percent
   under CONSUMPTION (`LoadPercent`, `%d%%`, blue `COL_GRID` `< 20%`,
   green `COL_OK` `20–80%`, red `COL_BAD` `> 80%`, `-`/`COL_MUTED` when
@@ -802,24 +803,30 @@ values and the default password `test1234`). `GET /syslog_status`
   (caption `ETA FULL` while charging, `ETA EMPTY` while discharging,
   or `ETA` when idle; value `2h 15m` / `3h 40m` from
   `battery_eta_block()`, or `-` when idle, stale, or no estimate).
-  View 1 ETA uses the same MQTT/`estimate_valid` + `JK_FRESH_MS` gate
-  as views 2/3 `soc_sub`, and retains the last good estimate on stale
-  via `last_estimate_valid`. `refresh_home()` guards current/today/load-%
+  ETA uses the MQTT/`estimate_valid` + `JK_FRESH_MS` gate and retains
+  the last good estimate on stale via `last_estimate_valid`. `refresh_home()` guards current/today/load-%
   rows with a freshness check (`metrics_valid` and `now - metrics_ms <=
   METRICS_STALE_MS`, 60 s) instead of bare `metrics_valid`, so a stale
   snapshot shows `-` instead of a frozen old load % / kWh; SOC retains
-  its last good value greyed on stale. View 1 has no AVG CELL / CELL
-  DIFF / MIN-MAX health strip, no GRID / INVERTER / ENERGY TOTAL detail
-  row, and no flow-story / bottom status lines; view 2 keeps its
-  flow/note rows. Values are Montserrat 28, captions Montserrat 14,
+  its last good value greyed on stale. Views 1 and 2 have no AVG CELL /
+  CELL DIFF / MIN-MAX health strip, flow story, or bottom status line, so
+  a fault shows as the `FAULT` badge and red border; the error text is on
+  the Inverter and Battery tabs. View 1 values are Montserrat 28, captions Montserrat 14,
   load-% sub Montserrat 16, with 6 px `pad_row`. `info` (inverter temperature) / `more`
   (output/charge/BMS age) as single-line CLIP rows are fixed at 20 px
   and the card's 12 px bottom padding remains the internal bottom margin.
-  View 3 is the compact 204 px grid: it reuses view 2's extra/flow/health
-  rows in 36 px form with Montserrat 14 values, a 24 px title and 48 px
-  metrics, and drops the info/more/note tail. Views 2/3 keep their
-  SOLAR/LOAD/BATTERY metrics (with subs) and Montserrat 12/14 metrics
-  captions/subs.
+  View 2 fits these fields in a 385×408 px card (10 px padding, 8 px
+  between rows): 84 px current row, flex-grow today row, and 88 px battery
+  row. Row 1 values are Montserrat 24; today, self-sufficiency, and ETA
+  values 20; battery power and load-% 16; captions 12. Columns are
+  112 / 123 / 112 px, and the `TODAY` captions use two lines. The
+  output/charge/BMS-age line has room for two lines, and a long device
+  name is dot-truncated before the badge.
+  View 3 is the compact grid for three or four devices: SOLAR / LOAD /
+  BATTERY metrics (48 px, no subs), then SOLAR TODAY / LOAD TODAY /
+  BATTERY power, flow-story, and battery-health rows (36 px each,
+  Montserrat 14 values) under a 24 px title. It has no `info` / `more`
+  lines and no ETA.
 - `POST /ota` shows a centred, non-dismissible OTA popup while the upload
   is in progress: `ota_http.c` sets `ui_set_ota_updating(true)` (flag only,
   no LVGL access from the httpd task) before `ota_finalize_begin_ota()`,

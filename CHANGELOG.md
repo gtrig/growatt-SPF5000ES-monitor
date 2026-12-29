@@ -2,6 +2,19 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.4 follow-up (display only; built, not deployed or verified on hardware)
+
+- Home view 2 (two devices per page) now shows the same fields as view 1
+  on each card. Added: GRID, GRID TODAY, SELF-SUFFICIENCY, and the
+  ETA FULL / ETA EMPTY block. Load % moved under CONSUMPTION (was LOAD).
+  Removed: PV volts/amps, output volts, flow story, AVG CELL / CELL DIFF /
+  MIN-MAX, and the bottom status/error line.
+- Fixes view 2 text that did not fit: the status line was drawn below the
+  card, and battery power and ETA were cut off.
+- Views 1 and 2 share the same row builders. Views 1 and 3 are unchanged.
+- `DISPLAY_VERSION` stays `1.3.4`, so `ui` in `GET /version` does not
+  distinguish this build from the deployed `1.3.4`.
+
 ## 1.3.4 (final — deployed to `.231`, `.232`, and display `.230`) — 2026-12-29
 
 - Web UI hang and watchdog stability (inverter):

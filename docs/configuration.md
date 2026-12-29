@@ -58,8 +58,8 @@
   estimate; `trend_valid` is not the MQTT publish gate. 1.3.2-rc10:
   provisional hours require `|slope| >= 0.1` %/h; non-finite or
   `> 1000` h results stay `-1`. 1.3.2-rc7:
-  display view 1 shows load % under CONSUMPTION and an ETA FULL /
-  ETA EMPTY / ETA block; views 2/3 keep `soc_sub`.
+  the display shows load % under CONSUMPTION and an ETA FULL /
+  ETA EMPTY / ETA block (home views 1 and 2; view 3 shows no ETA).
 - Inverter allocation policy: with PSRAM present, `app_main()` calls
   `heap_caps_malloc_extmem_enable(512)` before networking starts. Plain
   `malloc()`/`calloc()` requests above 512 bytes prefer PSRAM; smaller

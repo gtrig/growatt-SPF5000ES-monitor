@@ -58,24 +58,21 @@ you would on the touchscreen.
   columns), or view 3 (filled grid for three or four devices), with
   live / fault / stale / offline states. The home header shows one 16×16
   circular dot per enabled device (state colours, 2 px border when on the
-  current page); tapping a dot jumps to that device's page. View 1 shows SOLAR /
+  current page); tapping a dot jumps to that device's page. Views 1 and 2 show SOLAR /
   CONSUMPTION (with load % underneath) / GRID (W), SOLAR TODAY /
   CONSUMPTION TODAY / GRID TODAY (kWh), and BATTERY (SOC icon + power) /
   SELF-SUFFICIENCY / ETA FULL, ETA EMPTY, or ETA when idle (time
   value, or `-`);
-  view 1 has no flow-story, bottom status lines, or GRID / INVERTER /
-  ENERGY TOTAL detail row (view 2 keeps its flow/note rows). View 3
-  reuses view 2's extra/flow/health rows in compact 36 px form with
-  Montserrat 14 values, a 24 px title and 48 px metrics, and drops the
-  info/more/note tail. View 1 current row is 120 px (to fit the load-%
-  sub), battery row 108 px, extra/health values Montserrat
-  28, MIN/MAX Montserrat 20, captions Montserrat 14, metrics subs
-  Montserrat 16, using only already-enabled Montserrat 12/14/16/20/24/28
+  then inverter temperature and output / charge / BMS age. They have no
+  flow-story, battery-health, or bottom status lines. View 2 uses smaller
+  fonts and two-line TODAY captions. View 3 has compact 36 px
+  extra/flow/health rows with Montserrat 14 values, a 24 px title and
+  48 px metrics, and no info/more lines. View 1 current row is 120 px (to fit the load-%
+  sub), battery row 108 px, values Montserrat 28, captions Montserrat 14,
+  load-% sub Montserrat 16, using only already-enabled Montserrat 12/14/16/20/24/28
   sizes. Overview retains the last good SOC on stale instead of clearing
-  the arc to 0; views 2/3 home Battery `soc_sub` shows the 1.3.2-rc1 trend-only
-  ETA ("ETA full 2h 15m" / "ETA empty 3h 40m" / "—"), retained when stale;
-  view 1 shows the same estimate as ETA FULL / ETA EMPTY / ETA with a
-  time value or `-`;
+  the arc to 0; the views 1/2 ETA retains the last good estimate when
+  stale, and view 3 shows no ETA;
   Battery cell tiles are 44 px and hide unused cells
   beyond `cell_count`; back on Welcome is a no-op.
 - Device detail: Overview with the same solar / grid / inverter / load /
@@ -116,9 +113,9 @@ you would on the touchscreen.
 Each saved device uses its own MQTT prefixes on one shared broker.
 Commands always name the selected device.
 
-Note: when a home page has one card, the mockup renders the view-1
-layout (load % under consumption, ETA block). Views 2/3 still use the
-generic `metrics3` + note card and do not yet render the compact
-view-3 extra/flow/health rows, but the comment below the home screen
-documents the view-3 behaviour. Set Home display to 1 device per page
-to review the view-1 card.
+Note: when a home page has one or two cards, the mockup renders the
+view-1 / view-2 cards. The SOC battery icon is shown as a plain
+percentage. View 3 still uses the generic `metrics3` + note card and does
+not yet render the compact extra/flow/health rows, but the comment in
+`homeScreen()` documents the view-3 behaviour. Set Home display to 1 or 2
+devices per page to review those cards.

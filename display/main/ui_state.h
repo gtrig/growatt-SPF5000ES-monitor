@@ -52,7 +52,6 @@ typedef struct {
      * trailing click and cleared on the next card press, so a swipe whose
      * release was truncated by the rebuild does not swallow the next tap. */
     lv_obj_t *cards[DISPLAY_MAX_DEVICES];
-    int view[DISPLAY_MAX_DEVICES]; /* 1 = single-device, 2 = dual, 3 = grid; set by home_fill_card() */
     lv_obj_t *name[DISPLAY_MAX_DEVICES];
     lv_obj_t *badge[DISPLAY_MAX_DEVICES];
     lv_obj_t *pv[DISPLAY_MAX_DEVICES];
@@ -70,10 +69,6 @@ typedef struct {
     float last_time_to_empty_h[DISPLAY_MAX_DEVICES];
     bool last_estimate_valid[DISPLAY_MAX_DEVICES];
     uint32_t last_estimate_ms[DISPLAY_MAX_DEVICES];
-    lv_obj_t *note[DISPLAY_MAX_DEVICES];
-    lv_obj_t *pv_sub[DISPLAY_MAX_DEVICES];
-    lv_obj_t *load_sub[DISPLAY_MAX_DEVICES];
-    lv_obj_t *soc_sub[DISPLAY_MAX_DEVICES];
     lv_obj_t *info[DISPLAY_MAX_DEVICES];
     lv_obj_t *more[DISPLAY_MAX_DEVICES];
     lv_obj_t *today[DISPLAY_MAX_DEVICES];
@@ -81,9 +76,9 @@ typedef struct {
     lv_obj_t *grid[DISPLAY_MAX_DEVICES];
     lv_obj_t *grid_today[DISPLAY_MAX_DEVICES];
     lv_obj_t *self_sufficiency[DISPLAY_MAX_DEVICES];
-    lv_obj_t *load_pct[DISPLAY_MAX_DEVICES]; /* view 1: load % under CONSUMPTION */
-    lv_obj_t *eta_caption[DISPLAY_MAX_DEVICES]; /* view 1: ETA FULL / ETA EMPTY / ETA */
-    lv_obj_t *eta[DISPLAY_MAX_DEVICES]; /* view 1: ETA time value, e.g. 2h 15m */
+    lv_obj_t *load_pct[DISPLAY_MAX_DEVICES]; /* views 1/2: load % under CONSUMPTION */
+    lv_obj_t *eta_caption[DISPLAY_MAX_DEVICES]; /* views 1/2: ETA FULL / ETA EMPTY / ETA */
+    lv_obj_t *eta[DISPLAY_MAX_DEVICES]; /* views 1/2: ETA time value, e.g. 2h 15m */
     lv_obj_t *batt_pwr[DISPLAY_MAX_DEVICES];
     lv_obj_t *flow[DISPLAY_MAX_DEVICES];
     lv_obj_t *avg_cell[DISPLAY_MAX_DEVICES];

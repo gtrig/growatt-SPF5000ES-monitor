@@ -177,8 +177,8 @@ retained MQTT values cannot leave a stale ETA on the display.
 the MQTT publish gate. 1.3.2-rc10: provisional hours require
 `|slope| >= 0.1` %/h; MQTT publishes `-1.00` for non-finite or
 `> 1000` h values. Display ETA remains on those MQTT topics;
-1.3.2-rc7 view 1 shows the estimate as ETA FULL / ETA EMPTY / ETA,
-while views 2/3 keep `soc_sub`. Current source is `1.3.4`.
+home views 1 and 2 show the estimate as ETA FULL / ETA EMPTY / ETA;
+view 3 shows no ETA. Current source is `1.3.4`.
 Prefix is the configurable
 `jk_bms_topic` (default `jk-bms`):
 

@@ -149,15 +149,15 @@ void home_title(lv_obj_t *card, int index, const char *name, const lv_font_t *fo
 }
 
 /* Battery icon: outline with terminal nub, fill bar showing SOC,
- * and the SOC % text centered inside the icon. Responsive to layout:
- * single 120px, dual 115px (the dual column is 115px wide), quad 104px.
+ * and the SOC % text centered inside the icon. Sized from the row height:
+ * view 1 120 px, views 2/3 104 px (their columns are only 112-119 px wide).
  * The nub protrudes past the right edge of the outline as a terminal, not
- * inside it. Reused by home_metrics() (views 2/3) and view 1's BATTERY
- * row, so the icon logic is defined once. Text colour is set per refresh:
- * dark only when the fill covers the glyphs, light otherwise. Vertical
- * centring: LVGL draws text at the top of the label object, so a label
- * set to the full icon height appears offset up. Set the label height to
- * the font line height and centre the label in the icon instead, so the
+ * inside it. Used by home_batt_row() (views 1/2) and home_metrics()
+ * (view 3), so the icon logic is defined once. Text colour is set per
+ * refresh: dark only when the fill covers the glyphs, light otherwise.
+ * Vertical centring: LVGL draws text at the top of the label object, so a
+ * label set to the full icon height appears offset up. Set the label height
+ * to the font line height and centre the label in the icon instead, so the
  * glyphs are truly centred. */
 static void home_batt_icon(lv_obj_t *col, int index, int height)
 {
@@ -216,12 +216,10 @@ static void home_batt_icon(lv_obj_t *col, int index, int height)
     lv_obj_move_foreground(home_state.soc[index]);
 }
 
-/* Adds SOLAR/LOAD/BATTERY metrics (views 2/3 only), including the SOC battery icon
- * with fill and nub via home_batt_icon(). View 1 builds its own rows.
- * caption_font/sub_font let view 1 use larger caption/sub fonts (v1.1.5) while
- * views 2/3 keep Montserrat 12/14. */
-void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool with_sub, int height,
-                  const lv_font_t *caption_font, const lv_font_t *sub_font)
+/* Adds SOLAR/LOAD/BATTERY metrics (view 3 only), including the SOC battery
+ * icon with fill and nub via home_batt_icon(). Views 1/2 build their own rows. */
+void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, int height,
+                  const lv_font_t *caption_font)
 {
     lv_obj_t *metrics = lv_obj_create(card);
     make_non_clickable(metrics);
@@ -236,7 +234,6 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
     const char *caps[] = {"SOLAR", "LOAD", "BATTERY"};
     uint32_t colors[] = {COL_PV, COL_TEXT, COL_BATT};
     lv_obj_t **vals[] = {&home_state.pv[index], &home_state.load[index], &home_state.soc[index]};
-    lv_obj_t **subs[] = {&home_state.pv_sub[index], &home_state.load_sub[index], &home_state.soc_sub[index]};
     for (int m = 0; m < 3; m++) {
         lv_obj_t *col = lv_obj_create(metrics);
         make_non_clickable(col);
@@ -252,23 +249,52 @@ void home_metrics(lv_obj_t *card, int index, const lv_font_t *value_font, bool w
         } else {
             *vals[m] = label(col, "-", value_font, colors[m]);
         }
-        if (with_sub) *subs[m] = label(col, "", sub_font, COL_MUTED);
     }
 }
 
-/* View 1 row 1 (current W): SOLAR / CONSUMPTION / GRID, Montserrat 28
- * values, Montserrat 14 captions. Uses pv_w / load_w / ac_in.
- * 1.3.2-rc7: CONSUMPTION also shows load_pct as a Montserrat 16 sub
+/* Geometry and fonts of the three rows shared by views 1 and 2. Both views
+ * show the same fields; only the sizes differ. */
+typedef struct {
+    int current_h;                /* row 1 height; row 2 flex-grows */
+    int batt_h;                   /* row 3 height */
+    int pad_row;                  /* caption/value gap inside a column */
+    uint8_t side_grow, mid_grow;  /* column widths, equal in every row */
+    const lv_font_t *caption;
+    const lv_font_t *current;     /* row 1 values */
+    const lv_font_t *value;       /* row 2, SELF-SUFFICIENCY and ETA values */
+    const lv_font_t *batt_pwr;
+    const char *today_caps[3];
+} home_rows_layout_t;
+
+static const home_rows_layout_t s_rows_single = {
+    .current_h = 120, .batt_h = 108, .pad_row = 6, .side_grow = 1, .mid_grow = 1,
+    .caption = &lv_font_montserrat_14, .current = &lv_font_montserrat_28,
+    .value = &lv_font_montserrat_28, .batt_pwr = &lv_font_montserrat_28,
+    .today_caps = {"SOLAR TODAY", "CONSUMPTION TODAY", "GRID TODAY"},
+};
+
+/* View 2: the card content is 363 px wide, so columns are 112 / 123 / 112 px.
+ * The middle one holds the widest captions (SELF-SUFFICIENCY is 120 px in
+ * Montserrat 12). CONSUMPTION TODAY is 142 px, so all three TODAY captions
+ * break over two lines, which keeps their values aligned. */
+static const home_rows_layout_t s_rows_dual = {
+    .current_h = 84, .batt_h = 88, .pad_row = 6, .side_grow = 10, .mid_grow = 11,
+    .caption = &lv_font_montserrat_12, .current = &lv_font_montserrat_24,
+    .value = &lv_font_montserrat_20, .batt_pwr = &lv_font_montserrat_16,
+    .today_caps = {"SOLAR\nTODAY", "CONSUMPTION\nTODAY", "GRID\nTODAY"},
+};
+
+/* Views 1/2 row 1 (current W): SOLAR / CONSUMPTION / GRID. Uses pv_w /
+ * load_w / ac_in. CONSUMPTION also shows load_pct as a Montserrat 16 sub
  * (`11%`, or `-` when metrics are stale), coloured in refresh_home(). */
-static void home_current_row(lv_obj_t *card, int index, int height,
-                             const lv_font_t *caption_font, const lv_font_t *value_font, int pad_row)
+static void home_current_row(lv_obj_t *card, int index, const home_rows_layout_t *l)
 {
     lv_obj_t *row = lv_obj_create(card);
     make_non_clickable(row);
     style_screen(row);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, height);
+    lv_obj_set_height(row, l->current_h);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_set_style_pad_column(row, 8, 0);
@@ -280,13 +306,13 @@ static void home_current_row(lv_obj_t *card, int index, int height,
         make_non_clickable(col);
         style_screen(col);
         lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_flex_grow(col, m == 1 ? l->mid_grow : l->side_grow);
         lv_obj_set_height(col, LV_PCT(100));
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(col, pad_row, 0);
+        lv_obj_set_style_pad_row(col, l->pad_row, 0);
         lv_obj_add_flag(col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(col, caps[m], caption_font, COL_MUTED);
-        *vals[m] = label(col, "-", value_font, colors[m]);
+        label(col, caps[m], l->caption, COL_MUTED);
+        *vals[m] = label(col, "-", l->current, colors[m]);
         lv_obj_set_width(*vals[m], LV_PCT(100));
         lv_label_set_long_mode(*vals[m], LV_LABEL_LONG_WRAP);
         lv_obj_add_flag(*vals[m], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
@@ -299,22 +325,20 @@ static void home_current_row(lv_obj_t *card, int index, int height,
     }
 }
 
-/* View 1 row 2 (today kWh): SOLAR TODAY / CONSUMPTION TODAY / GRID TODAY,
- * Montserrat 28 values, Montserrat 14 captions. Uses today_kwh /
- * load_today_kwh / grid_today_kwh, displayed as %.1f kWh. */
-static void home_today_row(lv_obj_t *card, int index, bool grow,
-                           const lv_font_t *caption_font, const lv_font_t *value_font, int pad_row)
+/* Views 1/2 row 2 (today kWh, flex-grow): SOLAR TODAY / CONSUMPTION TODAY /
+ * GRID TODAY. Uses today_kwh / load_today_kwh / grid_today_kwh, displayed
+ * as %.1f kWh. */
+static void home_today_row(lv_obj_t *card, int index, const home_rows_layout_t *l)
 {
     lv_obj_t *row = lv_obj_create(card);
     make_non_clickable(row);
     style_screen(row);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_width(row, LV_PCT(100));
-    if (grow) lv_obj_set_flex_grow(row, 1);
+    lv_obj_set_flex_grow(row, 1);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_set_style_pad_column(row, 8, 0);
-    const char *caps[3] = {"SOLAR TODAY", "CONSUMPTION TODAY", "GRID TODAY"};
     uint32_t colors[3] = {COL_PV, COL_TEXT, COL_GRID};
     lv_obj_t **vals[3] = {&home_state.today[index], &home_state.load_today[index], &home_state.grid_today[index]};
     for (int m = 0; m < 3; m++) {
@@ -322,34 +346,32 @@ static void home_today_row(lv_obj_t *card, int index, bool grow,
         make_non_clickable(col);
         style_screen(col);
         lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_flex_grow(col, m == 1 ? l->mid_grow : l->side_grow);
         lv_obj_set_height(col, LV_PCT(100));
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(col, pad_row, 0);
+        lv_obj_set_style_pad_row(col, l->pad_row, 0);
         lv_obj_add_flag(col, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        label(col, caps[m], caption_font, COL_MUTED);
-        *vals[m] = label(col, "-", value_font, colors[m]);
+        label(col, l->today_caps[m], l->caption, COL_MUTED);
+        *vals[m] = label(col, "-", l->value, colors[m]);
         lv_obj_set_width(*vals[m], LV_PCT(100));
         lv_label_set_long_mode(*vals[m], LV_LABEL_LONG_WRAP);
         lv_obj_add_flag(*vals[m], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     }
 }
 
-/* View 1 row 3 (battery / self-sufficiency / ETA): BATTERY (SOC icon +
+/* Views 1/2 row 3 (battery / self-sufficiency / ETA): BATTERY (SOC icon +
  * power, via home_batt_icon()), SELF-SUFFICIENCY (today_kwh /
  * load_today_kwh * 100, capped 0-100, % in refresh_home()), and ETA
  * (caption ETA FULL / ETA EMPTY / ETA, value 2h 15m or -, via
- * battery_eta_block() in refresh_home()). Captions Montserrat 14,
- * values Montserrat 28, SOC text Montserrat 16. */
-static void home_batt_row(lv_obj_t *card, int index, int height,
-                          const lv_font_t *caption_font, const lv_font_t *value_font, int pad_row)
+ * battery_eta_block() in refresh_home()). */
+static void home_batt_row(lv_obj_t *card, int index, const home_rows_layout_t *l)
 {
     lv_obj_t *row = lv_obj_create(card);
     make_non_clickable(row);
     style_screen(row);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, height);
+    lv_obj_set_height(row, l->batt_h);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_set_style_pad_column(row, 8, 0);
@@ -358,14 +380,14 @@ static void home_batt_row(lv_obj_t *card, int index, int height,
     make_non_clickable(batt);
     style_screen(batt);
     lv_obj_set_style_bg_opa(batt, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_grow(batt, 1);
+    lv_obj_set_flex_grow(batt, l->side_grow);
     lv_obj_set_height(batt, LV_PCT(100));
     lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(batt, pad_row, 0);
+    lv_obj_set_style_pad_row(batt, l->pad_row, 0);
     lv_obj_add_flag(batt, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    label(batt, "BATTERY", caption_font, COL_MUTED);
-    home_batt_icon(batt, index, height);
-    home_state.batt_pwr[index] = label(batt, "-", value_font, COL_BATT);
+    label(batt, "BATTERY", l->caption, COL_MUTED);
+    home_batt_icon(batt, index, l->batt_h);
+    home_state.batt_pwr[index] = label(batt, "-", l->batt_pwr, COL_BATT);
     lv_obj_set_width(home_state.batt_pwr[index], LV_PCT(100));
     lv_label_set_long_mode(home_state.batt_pwr[index], LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(home_state.batt_pwr[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
@@ -374,13 +396,13 @@ static void home_batt_row(lv_obj_t *card, int index, int height,
     make_non_clickable(self);
     style_screen(self);
     lv_obj_set_style_bg_opa(self, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_grow(self, 1);
+    lv_obj_set_flex_grow(self, l->mid_grow);
     lv_obj_set_height(self, LV_PCT(100));
     lv_obj_set_flex_flow(self, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(self, pad_row, 0);
+    lv_obj_set_style_pad_row(self, l->pad_row, 0);
     lv_obj_add_flag(self, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    label(self, "SELF-SUFFICIENCY", caption_font, COL_MUTED);
-    home_state.self_sufficiency[index] = label(self, "-", value_font, COL_TEXT);
+    label(self, "SELF-SUFFICIENCY", l->caption, COL_MUTED);
+    home_state.self_sufficiency[index] = label(self, "-", l->value, COL_TEXT);
     lv_obj_set_width(home_state.self_sufficiency[index], LV_PCT(100));
     lv_label_set_long_mode(home_state.self_sufficiency[index], LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(home_state.self_sufficiency[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
@@ -389,22 +411,21 @@ static void home_batt_row(lv_obj_t *card, int index, int height,
     make_non_clickable(eta);
     style_screen(eta);
     lv_obj_set_style_bg_opa(eta, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_grow(eta, 1);
+    lv_obj_set_flex_grow(eta, l->side_grow);
     lv_obj_set_height(eta, LV_PCT(100));
     lv_obj_set_flex_flow(eta, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(eta, pad_row, 0);
+    lv_obj_set_style_pad_row(eta, l->pad_row, 0);
     lv_obj_add_flag(eta, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    home_state.eta_caption[index] = label(eta, "ETA", caption_font, COL_MUTED);
-    home_state.eta[index] = label(eta, "-", value_font, COL_TEXT);
+    home_state.eta_caption[index] = label(eta, "ETA", l->caption, COL_MUTED);
+    home_state.eta[index] = label(eta, "-", l->value, COL_TEXT);
     lv_obj_set_width(home_state.eta[index], LV_PCT(100));
     lv_label_set_long_mode(home_state.eta[index], LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(home_state.eta[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
 }
 
-/* Shared extra row: SOLAR TODAY / LOAD TODAY / BATTERY power. Used by
- * views 2 and 3 only (52 px, Montserrat 20) and (36 px compact, Montserrat 14).
- * View 1 uses home_today_row() / home_batt_row() instead. grow selects
- * flex-grow vs fixed height. */
+/* View 3 extra row: SOLAR TODAY / LOAD TODAY / BATTERY power (36 px,
+ * Montserrat 14). Views 1/2 use home_today_row() / home_batt_row() instead.
+ * grow selects flex-grow vs fixed height. */
 static void home_extra_row(lv_obj_t *card, int index, int height, bool grow,
                            const lv_font_t *caption_font, const lv_font_t *value_font, int pad_row)
 {
@@ -439,9 +460,8 @@ static void home_extra_row(lv_obj_t *card, int index, int height, bool grow,
     }
 }
 
-/* Shared health row: AVG CELL / CELL DIFF / MIN / MAX. Used by views 2
- * (56 px, Montserrat 20/14) and 3 (36 px compact, Montserrat 14) only;
- * view 1 has no health row (v1.1.18). */
+/* View 3 health row: AVG CELL / CELL DIFF / MIN / MAX (36 px, Montserrat
+ * 14). Views 1/2 have no health row. */
 static void home_health_row(lv_obj_t *card, int index, int height, bool grow,
                             const lv_font_t *caption_font, const lv_font_t *value_font,
                             const lv_font_t *minmax_font, int pad_row)
@@ -477,7 +497,7 @@ static void home_health_row(lv_obj_t *card, int index, int height, bool grow,
     }
 }
 
-/* Shared flow-story label row (view 2: 56 px, view 3: 36 px compact). */
+/* View 3 flow-story label row (36 px). Views 1/2 have no flow story. */
 static void home_flow_row(lv_obj_t *card, int index, int height, const lv_font_t *font)
 {
     home_state.flow[index] = label(card, "No inverter data", font, COL_TEXT);
@@ -486,100 +506,65 @@ static void home_flow_row(lv_obj_t *card, int index, int height, const lv_font_t
     lv_label_set_long_mode(home_state.flow[index], LV_LABEL_LONG_WRAP);
 }
 
-/* Fills a home card for the 1/2/4-device layout (view 1/2/3). */
+/* Adds the full-width inverter-temperature (info) and output/charge/BMS-age
+ * (more) lines at the bottom of a view 1/2 card. Heights are fixed so the
+ * flex layout cannot squeeze them against the card border. */
+static void home_info_rows(lv_obj_t *card, int index, const lv_font_t *more_font,
+                           int more_h, lv_label_long_mode_t more_mode)
+{
+    home_state.info[index] = label(card, "", &lv_font_montserrat_16, COL_TEXT);
+    lv_obj_set_width(home_state.info[index], LV_PCT(100));
+    lv_obj_set_height(home_state.info[index], 20);
+    lv_obj_set_style_min_height(home_state.info[index], 20, 0);
+    lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_CLIP);
+    lv_obj_add_flag(home_state.info[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    home_state.more[index] = label(card, "", more_font, COL_MUTED);
+    lv_obj_set_width(home_state.more[index], LV_PCT(100));
+    lv_obj_set_height(home_state.more[index], more_h);
+    lv_obj_set_style_min_height(home_state.more[index], more_h, 0);
+    lv_label_set_long_mode(home_state.more[index], more_mode);
+    lv_obj_add_flag(home_state.more[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+}
+
+/* Fills a home card for the 1/2/4-device layout (view 1/2/3). Views 1 and 2
+ * show the same fields and differ only in sizes. */
 void home_fill_card(lv_obj_t *card, int index, const char *name, int view)
 {
-    home_state.view[index] = view;
     if (view == 1) {
-        /* Tighten the card so every row fits: the card is 408 px tall (428 px body
-         * minus 10 px body padding) and its content area is 376 px. */
+        /* Full-page card: 408 px tall (428 px body minus 2 x 10 px padding). */
         lv_obj_set_style_pad_all(card, 12, 0);
         lv_obj_set_style_pad_row(card, 4, 0);
-        lv_obj_set_style_pad_bottom(card, 12, 0);
         home_title(card, index, name, &lv_font_montserrat_28, 32);
-        /* v1.1.17 (view 1 only): three new rows replace home_metrics() /
-         * the bespoke extra row. Row 1 (current W, 120 px): SOLAR /
-         * CONSUMPTION / GRID. Row 2 (today kWh, flex-grow): SOLAR TODAY /
-         * CONSUMPTION TODAY / GRID TODAY. Row 3 (108 px): BATTERY (SOC icon
-         * + power, via home_batt_icon()) / SELF-SUFFICIENCY / ETA.
-         * 1.3.2-rc7: CONSUMPTION shows load % under the watts; row 3
-         * replaces LOAD% with ETA FULL / ETA EMPTY. All captions
-         * Montserrat 14, values Montserrat 28 (SOC text Montserrat 16,
-         * load-% sub Montserrat 16), 6 px pad_row. v1.1.18 removes the
-         * AVG CELL / CELL DIFF / MIN-MAX health strip from view 1 only;
-         * views 2/3 keep home_health_row(). */
-        home_current_row(card, index, 120, &lv_font_montserrat_14, &lv_font_montserrat_28, 6);
-        home_today_row(card, index, true, &lv_font_montserrat_14, &lv_font_montserrat_28, 6);
-        home_batt_row(card, index, 108, &lv_font_montserrat_14, &lv_font_montserrat_28, 6);
-        /* v1.1.17: view 1 rows are home_current_row(), home_today_row()
-         * (flex-grow) and home_batt_row() (108 px). v1.1.18 removes the
-         * health row from view 1 only, so the today row flex-grows below
-         * the fixed rows. 1.3.2-rc7: current row is 120 px so the
-         * CONSUMPTION load-% sub fits; info/more stay fixed at 20 px and
-         * the 12 px card pad-bottom remains the internal bottom margin.
-         * Views 2/3 are unaffected. */
-        /* v1.0.7: flow story and bottom status line removed from view 1 only
-         * (green text lines). v1.1.4 removes the detail row too; today-row
-         * flex-grow absorbs the freed space, and info/more stay fixed-height
-         * single-line CLIP rows so flex layout cannot squeeze them against
-         * the card bottom. Views 2/3 keep their flow/note behaviour. */
-        home_state.info[index] = label(card, "", &lv_font_montserrat_16, COL_TEXT);
-        lv_obj_set_width(home_state.info[index], LV_PCT(100));
-        lv_obj_set_height(home_state.info[index], 20);
-        lv_obj_set_style_min_height(home_state.info[index], 20, 0);
-        lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_CLIP);
-        lv_obj_add_flag(home_state.info[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        home_state.more[index] = label(card, "", &lv_font_montserrat_16, COL_MUTED);
-        lv_obj_set_width(home_state.more[index], LV_PCT(100));
-        lv_obj_set_height(home_state.more[index], 20);
-        lv_obj_set_style_min_height(home_state.more[index], 20, 0);
-        lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_CLIP);
-        lv_obj_add_flag(home_state.more[index], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-        /* No bottom status line in view 1. The 12 px card pad-bottom and
-         * fixed 20 px info/more rows keep the last row clear of the card
-         * border (v1.1.4: no detail row; v1.1.18: no health row, between
-         * the batt row and info). */
+        home_current_row(card, index, &s_rows_single);
+        home_today_row(card, index, &s_rows_single);
+        home_batt_row(card, index, &s_rows_single);
+        home_info_rows(card, index, &lv_font_montserrat_16, 20, LV_LABEL_LONG_CLIP);
         return;
     }
     if (view == 2) {
+        /* Half-width card: 385 x 408 px, 363 x 386 px of content. */
+        lv_obj_set_style_pad_all(card, 10, 0);
+        lv_obj_set_style_pad_row(card, 8, 0);
         home_title(card, index, name, &lv_font_montserrat_24, 32);
-        home_metrics(card, index, &lv_font_montserrat_28, true, 100,
-                      &lv_font_montserrat_12, &lv_font_montserrat_14);
-        home_extra_row(card, index, 52, false, &lv_font_montserrat_12, &lv_font_montserrat_20, 4);
-        /* Battery health strip replaces the thermal strip. DC-DC / BUCK /
-          * MOSFET temps duplicate the detail screens and give no decision.
-          * AVG CELL / CELL DIFF / MIN / MAX are the only remaining dynamic,
-          * non-duplicated battery-health readings on the home card. */
-        home_flow_row(card, index, 56, &lv_font_montserrat_16);
-        home_health_row(card, index, 56, false, &lv_font_montserrat_12,
-                        &lv_font_montserrat_20, &lv_font_montserrat_14, 4);
-        home_state.info[index] = label(card, "", &lv_font_montserrat_14, COL_TEXT);
-        lv_obj_set_width(home_state.info[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.info[index], LV_LABEL_LONG_WRAP);
-        home_state.more[index] = label(card, "", &lv_font_montserrat_14, COL_MUTED);
-        lv_obj_set_width(home_state.more[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.more[index], LV_LABEL_LONG_WRAP);
-        lv_obj_t *spacer = lv_obj_create(card);
-        make_non_clickable(spacer);
-        style_screen(spacer);
-        lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
-        lv_obj_set_width(spacer, LV_PCT(100));
-        lv_obj_set_flex_grow(spacer, 1);
-        home_state.note[index] = label(card, "No MQTT data", &lv_font_montserrat_16, COL_BAD);
-        lv_obj_set_width(home_state.note[index], LV_PCT(100));
-        lv_label_set_long_mode(home_state.note[index], LV_LABEL_LONG_DOT);
+        /* Keep a long name clear of the badge. */
+        lv_obj_set_flex_grow(home_state.name[index], 1);
+        lv_obj_set_height(home_state.name[index], lv_font_get_line_height(&lv_font_montserrat_24));
+        lv_label_set_long_mode(home_state.name[index], LV_LABEL_LONG_DOT);
+        lv_obj_set_style_pad_column(lv_obj_get_parent(home_state.name[index]), 8, 0);
+        home_current_row(card, index, &s_rows_dual);
+        home_today_row(card, index, &s_rows_dual);
+        home_batt_row(card, index, &s_rows_dual);
+        /* The longest output/charge/BMS-age text needs two lines here. */
+        home_info_rows(card, index, &lv_font_montserrat_14, 34, LV_LABEL_LONG_WRAP);
         return;
     }
-    /* View 3 (grid): compact 204 px card. The 204 px row cannot fit view 2's
-     * 52/56 px extra/flow/health rows, so this view reuses the view 2 layout
-     * with 36 px rows, Montserrat 14 values, a 24 px title and a 48 px
-     * metrics row, dropping the view 2 info/more/note tail. Total fixed
-     * height: 24 + 48 + 36 + 36 + 36 + 6*2 pad + 4*4 pad_row = 204 px. */
+    /* View 3 (grid): compact card with 36 px extra/flow/health rows,
+     * Montserrat 14 values, a 24 px title and a 48 px metrics row. It has no
+     * room for the view 1/2 rows or their info/more lines. */
     lv_obj_set_style_pad_all(card, 6, 0);
     lv_obj_set_style_pad_row(card, 4, 0);
     home_title(card, index, name, &lv_font_montserrat_20, 24);
-    home_metrics(card, index, &lv_font_montserrat_24, false, 48,
-                  &lv_font_montserrat_12, &lv_font_montserrat_14);
+    home_metrics(card, index, &lv_font_montserrat_24, 48, &lv_font_montserrat_12);
     home_extra_row(card, index, 36, false, &lv_font_montserrat_12,
                    &lv_font_montserrat_14, 4);
     home_flow_row(card, index, 36, &lv_font_montserrat_16);
@@ -973,19 +958,10 @@ void refresh_home(void)
                     lv_color_hex(COL_MUTED), 0);
             }
         }
-        if (home_state.pv_sub[i]) {
-            if (metrics_fresh) set_fmt_if(home_state.pv_sub[i], "%.0f V   %.1f A", snap.pv_v, snap.pv_a);
-            else set_text_if(home_state.pv_sub[i], "-");
-        }
-        if (home_state.load_sub[i]) {
-            if (metrics_fresh) set_fmt_if(home_state.load_sub[i], "%.0f%%   %.0f V", snap.load_pct, snap.out_v);
-            else set_text_if(home_state.load_sub[i], "-");
-        }
-        /* Shared ETA path: views 2/3 soc_sub and the view-1 ETA block
-         * both consume battery_time_estimate_text() and retain the last
-         * good estimate the same way. View 1 then splits caption/value
-         * via battery_eta_block(). The MQTT/estimate_valid freshness
-         * gate is unchanged. */
+        /* ETA block (views 1/2): battery_time_estimate_text() applies the
+         * MQTT/estimate_valid freshness gate, the last good estimate is
+         * retained when it goes stale, and battery_eta_block() splits the
+         * result into caption and value. */
         {
             char estimate_buf[32] = "—";
             device_live_t estimate_snap = snap;
@@ -1006,15 +982,6 @@ void refresh_home(void)
                 estimate_snap.estimate_ms = now;
                 battery_time_estimate_text(&estimate_snap, now, estimate_buf, sizeof(estimate_buf));
                 estimate_shown = strcmp(estimate_buf, "—") != 0;
-            }
-            if (home_state.soc_sub[i]) {
-                if (estimate_shown) {
-                    set_text_if(home_state.soc_sub[i], estimate_buf);
-                } else if (bms) {
-                    set_fmt_if(home_state.soc_sub[i], "%.2f V %+.1f A", snap.batt_v, snap.batt_a);
-                } else {
-                    set_text_if(home_state.soc_sub[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
-                }
             }
             if (home_state.eta[i]) {
                 char eta_cap[16];
@@ -1101,83 +1068,42 @@ void refresh_home(void)
                                   battery_is_discharging(&snap) ? COL_BAD : COL_BATT), 0);
             }
         }
-        /* View 1 has no flow/note labels (removed in v1.0.7); views 2/3
-         * keep their flow/note updates. */
-        bool single_view = home_state.view[i] == 1;
-        if (home_state.flow[i] && !single_view) {
+        /* Flow story and battery-health row exist in view 3 only. */
+        if (home_state.flow[i]) {
             flow_info_t f = flows_for(cfg->devices[i].jk[0] != '\0', st, &snap, now);
             set_text_if(home_state.flow[i], f.story);
             lv_obj_set_style_text_color(home_state.flow[i], lv_color_hex(state_color(st)), 0);
         }
-        /* v1.1.18: view 1 has no health row, so avg_cell/delta/minmax
-         * stay NULL for view 1; only views 2/3 (via home_health_row)
-         * populate and refresh them. */
-        if (home_state.avg_cell[i] && !single_view) {
+        if (home_state.avg_cell[i]) {
             if (bms && snap.avg_cell > 0) set_fmt_if(home_state.avg_cell[i], "%.3f V", snap.avg_cell);
             else if (!bms) set_text_if(home_state.avg_cell[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else set_text_if(home_state.avg_cell[i], "-");
         }
-        if (home_state.delta[i] && !single_view) {
+        if (home_state.delta[i]) {
             if (bms && snap.delta > 0) set_fmt_if(home_state.delta[i], "%.3f V", snap.delta);
             else if (!bms) set_text_if(home_state.delta[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else set_text_if(home_state.delta[i], "-");
         }
-        if (home_state.minmax[i] && !single_view) {
+        if (home_state.minmax[i]) {
             if (bms && snap.min_cell > 0 && snap.max_cell > 0)
                 set_fmt_if(home_state.minmax[i], "%.3f / %.3f V", snap.min_cell, snap.max_cell);
             else if (!bms) set_text_if(home_state.minmax[i], cfg->devices[i].jk[0] ? "BMS stale" : "No BMS");
             else set_text_if(home_state.minmax[i], "-");
         }
         if (home_state.info[i]) {
-            if (single_view || home_state.flow[i]) {
-                if (!metrics_fresh) set_text_if(home_state.info[i], "Waiting for inverter data");
-                else set_fmt_if(home_state.info[i], "Inverter %.1f °C", snap.inv_temp);
-            } else if (!metrics_fresh) set_text_if(home_state.info[i], "Waiting for inverter data");
-            else if (home_state.today[i] && bms) {
-                set_fmt_if(home_state.info[i], "Grid %.0f V    Battery %.2f V  %+.1f A",
-                                      snap.grid_v, snap.batt_v, snap.batt_a);
-            } else if (home_state.today[i]) {
-                set_fmt_if(home_state.info[i], "Grid %.0f V    Output %.0f V",
-                                      snap.grid_v, snap.out_v);
-            } else if (bms) {
-                set_fmt_if(home_state.info[i], "Grid %.0f V    Battery %.2f V  %+.1f A    Today %.1f kWh",
-                                      snap.grid_v, snap.batt_v, snap.batt_a, snap.today_kwh);
-            } else {
-                set_fmt_if(home_state.info[i], "Grid %.0f V    Output %.0f V  %.1f Hz    Today %.1f kWh",
-                                      snap.grid_v, snap.out_v, snap.out_hz, snap.today_kwh);
-            }
+            if (!metrics_fresh) set_text_if(home_state.info[i], "Waiting for inverter data");
+            else set_fmt_if(home_state.info[i], "Inverter %.1f °C", snap.inv_temp);
         }
         if (home_state.more[i]) {
-            if (single_view || home_state.flow[i]) {
-                if (!metrics_fresh) set_text_if(home_state.more[i], "");
-                else if (cfg->devices[i].jk[0] && snap.jk_seen) {
-                    set_fmt_if(home_state.more[i], "Output %s | Charge %s | BMS %lus ago",
-                                          home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config),
-                                          (unsigned long)((now - snap.jk_ms) / 1000));
-                } else {
-                    set_fmt_if(home_state.more[i], "Output %s | Charge %s",
-                                          home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config));
-                }
-            } else if (!metrics_fresh) set_text_if(home_state.more[i], "");
-            else {
-                set_fmt_if(home_state.more[i], "Inverter %.1f °C    %s    Charge %s%s",
-                                      snap.inv_temp, model_output_cfg(snap.output_config),
-                                      model_charge_cfg(snap.charge_config),
-                                      snap.errors[0] && strcmp(snap.errors, "None") != 0 ? "    Fault" : "");
+            if (!metrics_fresh) set_text_if(home_state.more[i], "");
+            else if (cfg->devices[i].jk[0] && snap.jk_seen) {
+                set_fmt_if(home_state.more[i], "Output %s | Charge %s | BMS %lus ago",
+                                      home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config),
+                                      (unsigned long)((now - snap.jk_ms) / 1000));
+            } else {
+                set_fmt_if(home_state.more[i], "Output %s | Charge %s",
+                                      home_short_output_cfg(snap.output_config), home_short_charge_cfg(snap.charge_config));
             }
-        }
-        if (home_state.note[i] && !single_view) {
-            if (home_state.flow[i] && st == DEV_VIEW_LIVE) {
-                if (snap.errors[0] && strcmp(snap.errors, "None") != 0 && strcmp(snap.errors, "No MQTT data") != 0) {
-                    set_text_if(home_state.note[i], snap.errors);
-                } else if (snap.bms_errors[0] && strcmp(snap.bms_errors, "None") != 0) {
-                    set_text_if(home_state.note[i], snap.bms_errors);
-                } else set_text_if(home_state.note[i], model_status_text(snap.status_code));
-            } else if (st == DEV_VIEW_LIVE) set_text_if(home_state.note[i], model_status_text(snap.status_code));
-            else if (st == DEV_VIEW_STALE) set_text_if(home_state.note[i], "Last update is stale");
-            else set_text_if(home_state.note[i], snap.errors[0] ? snap.errors : "No MQTT data");
-            lv_obj_set_style_text_color(home_state.note[i], lv_color_hex(st == DEV_VIEW_LIVE ? COL_OK : state_color(st)), 0);
         }
     }
 }
-
