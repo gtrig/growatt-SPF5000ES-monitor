@@ -2,7 +2,7 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
-## 1.3.2 (final — deployed to `.231`, `.232`, and display `.230`; not committed) — 2026-12-29
+## 1.3.2 (final — deployed to `.231`, `.232`, and display `.230`; committed as `c1f3e3d`) — 2026-12-29
 
 - Final promotion only (no `-rcN` suffix, no major/minor/patch change
   beyond removing the RC suffix). The `1.3.2-rc10` image was verified
@@ -32,16 +32,26 @@ History only. Current behaviour is documented in `README.md`, `display/README.md
   display ETA presentation; syslog boot-report replay; inverter
   HTTP/TCP socket budget and TCP debug `SO_RCVTIMEO`; boot/panic
   diagnostics. See the RC entries below for the per-increment detail.
-- Final `1.3.2` was deployed to all three devices. Not committed.
-  `GET /version` `version` on the inverters is still
-  `v1.1.14-17-g2eddae7-dirty` because the tree is uncommitted.
-- `.231` after final OTA: `GET /version` `ui` `1.3.2`, `partition`
-  `ota_0`, `boot_count` 2536, `rollback_count` 3, `ota_state` 1
-  (boot snapshot), `health_ok` true, `last_panic_count` 0.
-  `/status.json`: Modbus online, `poll_failures` 0. `/jk_bms`:
-  online, SOC 37, current 28.4, `time_to_full_h` 6.68,
-  `time_to_empty_h` -1, `estimate_valid` true. Distribution 60 s
-  watch held `boot_count` 2536.
+- Final `1.3.2` was deployed to all three devices from the dirty
+  tree, then the release was committed as `c1f3e3d`. Working tree
+  was clean after that commit. `git describe` is
+  `v1.1.14-18-gc1f3e3d`. Not pushed. Live inverter `GET /version`
+  `version` remains `v1.1.14-17-g2eddae7-dirty` and display
+  `version` remains `v1.1.14-17-g2eddae7` because the devices were
+  flashed before the commit. Those pre-commit describe strings stay
+  until a later rebuild and OTA.
+- `.231` after final OTA first showed `GET /version` `ui` `1.3.2`,
+  `partition` `ota_0`, `boot_count` 2536, `rollback_count` 3,
+  `ota_state` 1 (boot snapshot), `health_ok` true,
+  `last_panic_count` 0. `/status.json`: Modbus online,
+  `poll_failures` 0. `/jk_bms`: online, SOC 37, current 28.4,
+  `time_to_full_h` 6.68, `time_to_empty_h` -1, `estimate_valid`
+  true. Distribution 60 s watch held `boot_count` 2536. Later PM
+  recheck: `ui` `1.3.2`, `ota_0`, `boot_count` 2537, `ota_state`
+  2, `health_ok` true, Modbus online, `poll_failures` 0,
+  `last_panic_count` 0. A 60 s watch held 2537. The extra reboot
+  2536 → 2537 is unexplained here. Historical IWDT reboots remain
+  an open issue; this entry does not claim they are fixed.
 - `.232` was updated only after `.231` verification passed.
   Pre-OTA it was `1.3.0`, `boot_count` 25. After OTA:
   `GET /version` `ui` `1.3.2`, `partition` `ota_1`, `boot_count`

@@ -123,14 +123,17 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      is `1.3.2`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
      was deployed. Live `.231` currently runs `ui` `1.3.2`,
-     `partition` `ota_0`, `boot_count` 2536, `health_ok` true,
-     `last_panic_count` 0. A 60 s watch held boot 2536.
+     `partition` `ota_0`, `boot_count` 2537, `ota_state` 2,
+     `health_ok` true, `last_panic_count` 0. A 60 s watch held
+     boot 2537. The extra reboot 2536 → 2537 is unexplained here.
      `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 26.
      After the earlier rc9 OTA, boots 2530–2534 were
      interrupt-watchdog resets. Historical IWDT reboots remain a
      known open issue; the interrupt-off path is not proven.
      HTTP `last_panic_count` stays 0 because IWDT does not persist
-     the NVS panic record. Not committed.
+     the NVS panic record. The 1.3.2 tree is committed as
+     `c1f3e3d`. Live inverter `version` is still the pre-commit
+     dirty describe.
      The rc8 panic loop was a lock-held `ESP_LOG` in
      `mqtt_client_service()`, fixed by unlocking
      before logging (see `docs/mqtt.md`); no other `portENTER_CRITICAL`/

@@ -117,7 +117,7 @@ accepted for software 11 and newer.
   `estimate_valid` true. Live `.232` currently runs `1.3.2`.
   Current `GET /jk_bms` on `.232`: online, SOC 40, current
   33.31, `time_to_full_h` 3.0, `time_to_empty_h` -1,
-  `estimate_valid` false. Not committed. Shortly
+  `estimate_valid` false. Source tree committed as `c1f3e3d`. Shortly
   after the `.231` boot of `1.3.2-rc5`, `GET /jk_bms` reported
   connected/online, 16 cells, SOC 30 then 29–30, ~53.4 V, `errors` 0,
   `settings_valid` true, `trend_sample_count` 6, and `estimate_valid`

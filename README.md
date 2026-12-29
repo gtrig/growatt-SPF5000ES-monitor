@@ -4,14 +4,17 @@ ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
 readings on the LAN, MQTT, and the JK-BMS over BLE. Current source
 version: `1.3.2` (`ESPGROWATT_VERSION` in `main/config.h`). Final
-promotion of verified `1.3.2-rc10`; not committed. Live `.231`
-currently runs inverter `1.3.2`. Current `GET /version`: `ui`
-`1.3.2`, `partition` `ota_0`, `boot_count` 2536, `rollback_count`
-3, `ota_state` 1 (boot snapshot), `health_ok` true,
-`last_panic_count` 0. `/status.json`: Modbus online,
-`poll_failures` 0. Distribution 60 s watch held `boot_count`
-2536. `GET /version` `version` is still
-`v1.1.14-17-g2eddae7-dirty` because the tree is uncommitted.
+promotion of verified `1.3.2-rc10`. The 1.3.2 tree is committed
+as `c1f3e3d`; `git describe` is `v1.1.14-18-gc1f3e3d`. Not
+pushed. Live `.231` currently runs inverter `1.3.2`. Current
+`GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count`
+2537, `ota_state` 2, `health_ok` true, `last_panic_count` 0.
+`/status.json`: Modbus online, `poll_failures` 0. A 60 s watch
+held `boot_count` 2537. After the final OTA, `.231` first showed
+boot 2536; the extra reboot 2536 → 2537 is unexplained here.
+Live inverter `GET /version` `version` is still
+`v1.1.14-17-g2eddae7-dirty` because the devices were flashed
+from the dirty tree before commit `c1f3e3d`.
 HTTP `last_panic_count` stays 0 because IWDT does not persist the
 NVS panic record. Source `1.3.2` requires `|slope| >= 0.1` %/h
 and rejects non-finite / `> 1000` h values. Historical IWDT

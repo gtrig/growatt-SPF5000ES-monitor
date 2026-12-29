@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). `ENABLE_WRITE_TEST=1` — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.3.2", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.2 source). Final promotion of verified `1.3.2-rc10`; not committed. Live `.231` currently runs inverter `1.3.2`. Current `GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2536, `health_ok` true, `last_panic_count` 0. `version` is still `v1.1.14-17-g2eddae7-dirty` because the tree is uncommitted. `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 26. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
+| `/version` | GET | `{"version": ..., "ui": "1.3.2", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.2 source). Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`. Live `.231` currently runs inverter `1.3.2`. Current `GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2537, `ota_state` 2, `health_ok` true, `last_panic_count` 0. Live `version` is still `v1.1.14-17-g2eddae7-dirty` because the devices were flashed from the dirty tree before that commit. `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 26. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -89,7 +89,7 @@ enough. If the pack is charging or discharging but the matching hour
 field is still `-1` (fewer than 2 samples, or slope not yet in that
 direction), `—` is shown. Hours `> 1000` or non-finite also show
 `—`. Current source is `1.3.2`. Final promotion of verified
-`1.3.2-rc10`; not committed. Live `.231` currently runs `1.3.2`.
+`1.3.2-rc10`; committed as `c1f3e3d`. Live `.231` currently runs `1.3.2`.
 Current `.231` `GET /jk_bms`: online, SOC 37, current 28.4,
 `time_to_full_h` 6.68, `estimate_valid` true. Live `.232`
 currently runs `1.3.2`. Current `.232` `GET /jk_bms`: online,
@@ -116,7 +116,7 @@ shown as `trend_slope_pct_per_h` in `% /h` and the sample count as
 even if `estimate_valid` is false. When the data is stale or the BMS
 is offline, `jk-eta` shows `—` and `jk-eta-slope` / `jk-eta-samples`
 are cleared to `—`. Introduced in `1.3.2-rc1`; current source is
-`1.3.2`. Final promotion of verified `1.3.2-rc10`; not committed.
+`1.3.2`. Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`.
 Live `.231` currently runs `1.3.2`; current HTTP succeeds.
 `.232` currently runs `1.3.2`. The card still does not require
 `estimate_valid`. Absurd hours show `—`.

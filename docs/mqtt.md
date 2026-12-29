@@ -180,7 +180,7 @@ the MQTT publish gate. 1.3.2-rc10: provisional hours require
 1.3.2-rc7 view 1 shows the estimate as ETA FULL / ETA EMPTY / ETA,
 while views 2/3 keep `soc_sub`. Current source is `1.3.2`.
 Live `.231` currently runs `1.3.2`. Live `.232` currently runs
-`1.3.2`. Not committed.
+`1.3.2`. Source tree committed as `c1f3e3d`.
 Prefix is the configurable
 `jk_bms_topic` (default `jk-bms`):
 

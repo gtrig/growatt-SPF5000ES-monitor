@@ -22,7 +22,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.3.2` | UI version shown on the right side of the header menu (all six pages). Final promotion of verified `1.3.2-rc10`; not committed. Live `.231` currently runs inverter `1.3.2`. Current `GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2536, `health_ok` true. Display live `.230` currently reports `1.3.2`. `.232` currently runs `1.3.2` |
+| `ESPGROWATT_VERSION` | `1.3.2` | UI version shown on the right side of the header menu (all six pages). Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`. Live `.231` currently runs inverter `1.3.2`. Current `GET /version`: `ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2537, `health_ok` true. Display live `.230` currently reports `1.3.2`. `.232` currently runs `1.3.2` |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -62,7 +62,7 @@
   display view 1 shows load % under CONSUMPTION and an ETA FULL /
   ETA EMPTY / ETA block; views 2/3 keep `soc_sub`. Current source
   is `1.3.2`. Live `.231` currently runs `1.3.2`; current
-  `GET /version`: `boot_count` 2536 and `health_ok` true.
+  `GET /version`: `boot_count` 2537 and `health_ok` true.
 - NimBLE: `CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
   `CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y`.
 - LVGL (display only): `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the
@@ -564,9 +564,11 @@ idf.py build
 # Live display .230 currently reports 1.3.2, ota_0, boot_count 707,
 # health_ok true. LCD layout was not visually confirmed.
 # Inverter source is 1.3.2. Live .231 currently runs 1.3.2.
-# Current GET /version: ui 1.3.2, ota_0, boot_count 2536, health_ok true.
+# Current GET /version: ui 1.3.2, ota_0, boot_count 2537, health_ok true.
 # Live .232 currently runs 1.3.2, ota_1, boot_count 26, health_ok true.
-# Not committed. GET /version version is still v1.1.14-17-g2eddae7-dirty.
+# Committed as c1f3e3d; git describe v1.1.14-18-gc1f3e3d. Not pushed.
+# Live inverter GET /version version is still v1.1.14-17-g2eddae7-dirty
+# because the devices were flashed from the dirty tree before that commit.
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,
 # dot-truncated status + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT

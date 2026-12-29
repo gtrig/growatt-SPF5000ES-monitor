@@ -722,13 +722,15 @@ never logs inside a critical section. The `1.3.0-rc6` panic was a
 "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ...,
 "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` for the
 running partition (both projects are versioned `1.3.2` in source).
-Final promotion of verified `1.3.2-rc10`; not committed. Live
-`.231` currently runs inverter `1.3.2`. Current `GET /version`:
-`ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2536,
-`rollback_count` 3, `ota_state` 1 (boot snapshot), `health_ok`
-true, `last_panic_count` 0. Distribution 60 s watch held
-`boot_count` 2536. `version` is still `v1.1.14-17-g2eddae7-dirty`
-because the tree is uncommitted. `.232` currently runs `ui`
+Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`.
+Live `.231` currently runs inverter `1.3.2`. Current `GET /version`:
+`ui` `1.3.2`, `partition` `ota_0`, `boot_count` 2537,
+`ota_state` 2, `health_ok` true, `last_panic_count` 0. A 60 s
+watch held `boot_count` 2537. After the final OTA, `.231` first
+showed boot 2536; the extra reboot 2536 → 2537 is unexplained
+here. Live `version` is still `v1.1.14-17-g2eddae7-dirty`
+because the devices were flashed from the dirty tree before
+commit `c1f3e3d`. `.232` currently runs `ui`
 `1.3.2`, `partition` `ota_1`, `boot_count` 26, `rollback_count`
 0, `ota_state` 0, `health_ok` true, `last_panic_count` 0.
 Pre-OTA `.232` was `1.3.0` boot 25. `.232` was updated only

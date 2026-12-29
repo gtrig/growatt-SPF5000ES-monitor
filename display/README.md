@@ -29,9 +29,11 @@ currently reports `ui` `1.3.2`, `partition` `ota_0`,
 `GRWDisplay`, `sent` 31, `dropped` 0. A 60 s watch held
 `boot_count` 707. LCD layout was not visually confirmed.
 Inverter source is `1.3.2`. Live `.231` currently runs
-inverter `1.3.2` (`ota_0`, `boot_count` 2536). Live `.232`
-currently runs `1.3.2` (`ota_1`, `boot_count` 26). Not
-committed.
+inverter `1.3.2` (`ota_0`, `boot_count` 2537). Live `.232`
+currently runs `1.3.2` (`ota_1`, `boot_count` 26). The 1.3.2
+tree is committed as `c1f3e3d`. Display live `version` is
+`v1.1.14-17-g2eddae7` because the device was flashed before
+that commit.
 Display ETA consumes the inverter MQTT ETA topics.
 Source inverter `1.3.2` publishes those topics whenever JK is
 fresh, including provisional hours, and rejects absurd hours.
@@ -52,7 +54,7 @@ stuck path is not proven.
   `ui` `1.3.2`, `ota_0`, `boot_count` 707, `health_ok` true.
   A 60 s watch held boot 707. LCD layout was not visually
   confirmed. Live inverter `.231` currently runs `1.3.2`.
-  Not committed.
+  Committed as `c1f3e3d` after deploy.
 
 ## 1.3.2-rc10 — absurd ETA reject (RC; display not OTA'd)
 

@@ -22,14 +22,17 @@ first, then keep this summary in sync.
 ## Current status
 
 - Inverter firmware: `ESPGROWATT_VERSION` `1.3.2` (`main/config.h`).
-  Final promotion of verified `1.3.2-rc10`; not committed.
+  Final promotion of verified `1.3.2-rc10`. Committed as
+  `c1f3e3d`; `git describe` `v1.1.14-18-gc1f3e3d`. Not pushed.
   Live `.231` currently runs inverter `1.3.2`. Current
   `GET /version`: `ui` `1.3.2`, `partition` `ota_0`,
-  `boot_count` 2536, `health_ok` true, `last_panic_count` 0.
-  Distribution 60 s watch held `boot_count` 2536.
-  `GET /version` `version` is still `v1.1.14-17-g2eddae7-dirty`
-  because the tree is uncommitted. Historical IWDT reboots
-  remain a known open issue; the stuck path is not proven.
+  `boot_count` 2537, `ota_state` 2, `health_ok` true,
+  `last_panic_count` 0. A 60 s watch held `boot_count` 2537.
+  The extra reboot 2536 → 2537 is unexplained here.
+  Live inverter `GET /version` `version` is still
+  `v1.1.14-17-g2eddae7-dirty` because the devices were flashed
+  before that commit. Historical IWDT reboots remain a known
+  open issue; the stuck path is not proven.
   `.232` currently runs `ui` `1.3.2`, `partition` `ota_1`,
   `boot_count` 26, `health_ok` true. `.232` was updated only
   after `.231` verification passed.
@@ -93,7 +96,7 @@ first, then keep this summary in sync.
   provisional hours require `|slope| >= 0.1` %/h and reject absurd
   results. Current source is `1.3.2`. Live
   `.231` currently runs `1.3.2`. Live `.232` currently runs
-  `1.3.2`. Not committed. See
+  `1.3.2`. Source tree committed as `c1f3e3d`. See
   [mqtt.md](mqtt.md) and [jk-bms-ble.md](jk-bms-ble.md).
   Reconnect/backoff: 5 s → 10 s → 30 s. See [mqtt.md](mqtt.md).
 - Persistence: `settings_load()` in `app_state_init()`, saved on
