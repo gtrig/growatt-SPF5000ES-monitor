@@ -2,7 +2,61 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
-## 1.3.3-rc5 (RC, under development — not verified or deployed) — 2026-12-29
+## 1.3.3 (final — deployed to `.231`, `.232`, and display `.230`) — 2026-12-29
+
+- Final promotion of verified `1.3.3-rc6`. Dashboard BMS ETA shows
+  only Full while charging or Empty while discharging. The
+  `1.3.3-rc6` image was verified on inverter `.231` only after OTA:
+  `GET /version` `ui` `1.3.3-rc6`, `partition` `ota_1`,
+  `boot_count` 2550, `health_ok` true, `last_panic_count` 0.
+  A 120 s hold kept `boot_count` 2550. The live Greek dashboard
+  showed `ETA BMS` / `Κενή —` while discharging at about `-4.8` A,
+  with no Full/Πλήρης label. `.232` and display `.230` were not
+  given the RC.
+- Version bumped to `1.3.3` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  1.3.3 release contents: web UI English/Greek, dashboard layout
+  (power-flow first, banner under that card, two-column metrics on
+  mobile), Greek strings that keep the English word inverter, and
+  the directional dashboard BMS ETA card. See the RC entries below.
+- Historical IWDT reboots remain a known open issue; this promotion
+  does not claim they are fixed.
+- Final `1.3.3` was built from the dirty tree and OTA'd to `.231`
+  first. First final boot: `ui` `1.3.3`, `ota_0`, `boot_count`
+  2551, `health_ok` true. During the 120 s hold `boot_count`
+  rose 2551 → 2552. A later recheck found 2553. From 15:24
+  through 15:26 `boot_count` stayed 2553, `health_ok` true,
+  `ota_state` 2. Between 15:26 and 15:27 `boot_count` rose
+  to 2554. From 15:27 through 15:29 `boot_count` stayed
+  2554, `health_ok` true, `ota_state` 2. Extra reboots
+  2551 → 2554 are unexplained; `last_panic_count` stayed 0.
+  The Greek dashboard showed version `1.3.3` and
+  `ETA BMS` / `Κενή —` while discharging.
+- `.232` was updated only after `.231` was running `1.3.3`.
+  Pre-OTA: `1.3.2`, `boot_count` 31. After OTA: `ui` `1.3.3`,
+  `ota_0`, `boot_count` 32, `health_ok` true. A 60 s hold
+  kept 32. Later watch through 15:29 kept 32.
+- Display `.230` after OTA: `ui` `1.3.3`, `ota_1`,
+  `boot_count` 708, `health_ok` true, `version`
+  `v1.1.14-20-g3e58de0-dirty`. Pre-OTA: `1.3.2`,
+  `boot_count` 707. LCD layout was not visually confirmed.
+
+## 1.3.3-rc6 (RC — OTA'd to `.231` for verification; not sent to `.232`) — 2026-12-29
+
+- Web UI dashboard BMS ETA card shows only one direction at a time.
+  Charging (`battery_current > 0.2` A) shows Full and the time to
+  full. Discharging (`battery_current < -0.2` A) shows Empty and the
+  time to empty. Idle or offline shows `—` with no Full/Empty label.
+  The card no longer keeps both Full and Empty labels visible.
+- Version bumped to `1.3.3-rc6` in both projects. Display firmware
+  behaviour is unchanged; the bump mirrors the inverter version.
+  `.231` was OTA'd to `1.3.3-rc6` for verification: `ui`
+  `1.3.3-rc6`, `ota_1`, `boot_count` 2550, `health_ok` true.
+  A 120 s hold kept 2550. `.232` was not flashed and still runs
+  `1.3.2`. Display `.230` was not updated and still reports
+  `1.3.2`.
+
+## 1.3.3-rc5 (RC — OTA'd to `.231` for verification; not sent to `.232`) — 2026-12-29
 
 - Web UI Greek: the word inverter is not translated. Greek strings in
   `main/web/i18n.js` keep `inverter`, `Inverter`, or `inverters` to
@@ -13,9 +67,14 @@ History only. Current behaviour is documented in `README.md`, `display/README.md
   `aria-label` / `data-i18n-aria`.
 - Version bumped to `1.3.3-rc5` in both projects. Display firmware
   behaviour is unchanged; the bump mirrors the inverter version.
-  This rc5 is not deployed. Live `.231` currently runs
-  `1.3.3-rc4`; live `.232` still runs `1.3.2`.
-  Not committed.
+  `.231` was OTA'd to `1.3.3-rc5` for verification. Live
+  `.231` currently runs `1.3.3-rc5` (`ota_0`, `boot_count`
+  2549, `ota_state` 2, `health_ok` true). First rc5 boot
+  was 2547; extra reboots 2547 → 2549 are unexplained and
+  `last_panic_count` stayed 0. `.232` was not flashed and
+  still runs `1.3.2` (`boot_count` 31). Display `.230` was
+  not updated and still reports `1.3.2`. Committed as
+  `3e58de0`.
 
 ## 1.3.3-rc4 (RC, under development — not verified or deployed) — 2026-12-29
 

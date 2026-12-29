@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). `ENABLE_WRITE_TEST=1` — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP on Controls and Reboot on Diagnostics. |
-| `/version` | GET | `{"version": ..., "ui": "1.3.3-rc5", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.3-rc5 source). Source `1.3.3-rc5` is built locally and remains undeployed. Live `.231` `GET /version` (2026-12-29 ~14:54): `version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`, `partition` `ota_1`, `boot_count` 2546, `rollback_count` 3, `ota_state` 2, `health_ok` true, `health_reason` `first successful poll + MQTT connected`, `last_panic_count` 0. After the rc4 OTA the first rc4 boot was 2544; during a 120 s hold `boot_count` rose to 2545. As of 14:50 it was still 2545 and healthy. A later recheck found `boot_count` 2546 at 14:53 and it held through 14:54. The extra reboot 2545 → 2546 is unexplained here. `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 30, `health_ok` true, `version` `v1.1.14-17-g2eddae7-dirty`. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
+| `/version` | GET | `{"version": ..., "ui": "1.3.3", "partition": ..., "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ..., "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ..., "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` (1.3.3 source). Final `1.3.3` was OTA'd to `.231`, then `.232`. Live `.231` `GET /version` (2026-12-29 15:29): `version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`, `partition` `ota_0`, `boot_count` 2554, `rollback_count` 3, `ota_state` 2, `health_ok` true, `health_reason` `first successful poll + MQTT connected`, `last_panic_count` 0. First final boot was 2551. During the 120 s hold `boot_count` rose 2551 → 2552; later rechecks found 2553, then 2554 between 15:26 and 15:27. From 15:27 through 15:29 `boot_count` stayed 2554. Extra reboots 2551 → 2554 are unexplained; `last_panic_count` stayed 0. The dashboard showed version `1.3.3` and `ETA BMS` / `Κενή —` while discharging. `.232` `GET /version`: `ui` `1.3.3`, `partition` `ota_0`, `boot_count` 32, `health_ok` true, `version` `v1.1.14-20-g3e58de0`. Panic fields are unchanged. IWDT resets do not increment `last_panic_count`. Bump `ESPGROWATT_VERSION` in `config.h` and the header text whenever the firmware or UI changes. The six `PAGE_*_HTML` headers in `web_ui.c` use `ESPGROWATT_VERSION` via string-literal concatenation — no hard-coded version literal is kept in `web_ui.c`. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, and the recent log. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -58,7 +58,7 @@ have it, store it in `sessionStorage`, and send it on mutations.
 recv/send timeouts are unchanged. The httpd stack remains 32768
 bytes in internal DRAM. `sdkconfig.defaults` sets
 `CONFIG_LWIP_MAX_SOCKETS=20`. Live `.231` currently runs
-`1.3.3-rc4`; live `.232` currently runs `1.3.2`. Both include
+`1.3.3`; live `.232` currently runs `1.3.3`. Both include
 this socket budget.
 
 `/status.json` also returns `poll_successes`, `poll_failures`, and
@@ -86,30 +86,40 @@ selection is stored in cookie
 `espgrowatt_lang=en|el` with `path=/`, `max-age=31536000`, and
 `SameSite=Lax`, so a later visit to any page restores the same language.
 Without that cookie the UI stays English. This is independent of inverter
-LCD language holding register 15 on Controls. Source `1.3.3-rc5` keeps
+LCD language holding register 15 on Controls. Source `1.3.3` keeps
 the unlabeled select and the English word inverter in Greek strings.
-Live `.231` currently runs `1.3.3-rc4`: the dashboard HTML still
-contains `lang-label` and a visible Language label. rc5 Greek
-inverter wording and the unlabeled selector remain in source only.
+Live `.231` currently runs `1.3.3` (`boot_count` 2554,
+`ota_state` 2). The dashboard was checked in the browser:
+version `1.3.3`, flow card then banner, unlabeled language
+select, Greek keeps the word Inverter. HTML is 1.3.3
+(`#flow-card` before `#banner`, `i18n.js` present,
+`#ui-language` present, no `lang-label`, `dash-bms-eta-dir`
+present). Live `/i18n.js` Greek strings use
+`inverter`/`Inverter` and contain no `αντιστροφ`.
 
 ## Dashboard BMS ETA
 
 The dashboard JK-BMS section (in `main/web_ui.c`, rendered by
 `renderDashBms()` / `renderDashBmsEta()` in `main/web/app.js` from the
 existing `GET /jk_bms` poll — no new fetch) has a dedicated **BMS ETA**
-metric card next to BMS charge. It shows only the relevant direction
-as `Xh Ym`, rounded to the nearest minute (`0h 0m` when the hour value
-is 0). Charging (`battery_current > 0.2` A) shows Full from
-`time_to_full_h` (`dash-bms-eta-full`) when that value is ≥ 0, and
-Empty is `—`. Discharging (`battery_current < -0.2` A) shows Empty
-from `time_to_empty_h` (`dash-bms-eta-empty`) when that value is ≥ 0,
-and Full is `—`. Idle or offline shows both `—`. The card does not
-require `estimate_valid`; provisional hours from `GET /jk_bms` are
-enough. If the pack is charging or discharging but the matching hour
-field is still `-1` (fewer than 2 samples, or slope not yet in that
-direction), `—` is shown. Hours `> 1000` or non-finite also show
-`—`. Current source is `1.3.3-rc5`. Live `.231` currently runs
-`1.3.3-rc4`. Live `.232` currently runs `1.3.2`. Last recorded
+metric card next to BMS charge. It shows only one direction at a
+time, as `Xh Ym`, rounded to the nearest minute (`0h 0m` when the
+hour value is 0). Charging (`battery_current > 0.2` A) shows Full
+and `time_to_full_h` (`dash-bms-eta-dir` / `dash-bms-eta`) when
+that value is ≥ 0. Discharging (`battery_current < -0.2` A) shows
+Empty and `time_to_empty_h`. The unused Full or Empty label is not
+shown. Idle or offline hides the direction label and shows `—`.
+The card does not require `estimate_valid`; provisional hours from
+`GET /jk_bms` are enough. If the pack is charging or discharging
+but the matching hour field is still `-1` (fewer than 2 samples,
+or slope not yet in that direction), the matching Full or Empty
+label stays and the time is `—`. Hours `> 1000` or non-finite also
+show `—`. Current source is `1.3.3`. Live `.231` currently
+runs `1.3.3` and shows only the matching Full or Empty label.
+Live `.232` currently runs `1.3.3`. Live `.231`
+`GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
+`time_to_full_h` -1, `time_to_empty_h` -1, `estimate_valid`
+false, `trend_sample_count` 8. Last recorded
 `GET /jk_bms` snapshots from the 1.3.2 verification remain
 historical: `.231` online, SOC 37, current 28.4,
 `time_to_full_h` 6.68, `estimate_valid` true; `.232` online,
@@ -136,17 +146,17 @@ shown as `trend_slope_pct_per_h` in `% /h` and the sample count as
 even if `estimate_valid` is false. When the data is stale or the BMS
 is offline, `jk-eta` shows `—` and `jk-eta-slope` / `jk-eta-samples`
 are cleared to `—`. Introduced in `1.3.2-rc1`; current source is
-`1.3.3-rc5`.
-Live `.231` currently runs `1.3.3-rc4`. Live `.232` currently
-runs `1.3.2`. The card still does not require
+`1.3.3`.
+Live `.231` currently runs `1.3.3`. Live `.232` currently
+runs `1.3.3`. The card still does not require
 `estimate_valid`. Absurd hours show `—`.
 
 ## Dashboard mockup
 
 `ui/inverter_state_mockup.html` mirrors the dashboard BMS ETA direction
-rule: charging shows Full, discharging shows Empty, idle/offline show
-`—`, and a provisional hour value is shown even when `estimate_valid`
-is false. The mockup header also previews the language select
+rule: charging shows only Full, discharging shows only Empty,
+idle/offline show `—` with no Full/Empty label, and a provisional
+hour value is shown even when `estimate_valid` is false. The mockup header also previews the language select
 with no visible Language label.
 The mockup matches the live dashboard order: power-flow graph first
 inside the Inverter power flow card, with the three summary cards

@@ -717,43 +717,39 @@ never logs inside a critical section. The `1.3.0-rc6` panic was a
 
 ## Inspect
 
-`GET /version` returns `{"version": ..., "ui": "1.3.3-rc5", "partition": ...,
+`GET /version` returns `{"version": ..., "ui": "1.3.3", "partition": ...,
 "offset": ..., "size": ..., "boot_count": ..., "rollback_count": ..., "ota_state": ...,
 "health_ok": ..., "health_reason": ..., "last_panic_count": ..., "last_panic_reason": ...,
 "last_panic_task": ..., "last_panic_pc": ..., "last_panic_uptime_ms": ...}` for the
-running partition (both projects are versioned `1.3.3-rc5` in source).
-Final promotion of verified `1.3.2-rc10`; committed as `c1f3e3d`.
-Source `1.3.3-rc5` is built locally and remains undeployed.
-Live `.231` `GET /version` (2026-12-29 ~14:54):
-`version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`,
-`partition` `ota_1`, `offset` 3211264, `size` 3145728,
-`boot_count` 2546, `rollback_count` 3, `ota_state` 2,
-`health_ok` true, `health_reason`
+running partition (both projects are versioned `1.3.3` in source).
+Final `1.3.3` was OTA'd to `.231`, then `.232`, then
+display `.230`.
+Live `.231` `GET /version` (2026-12-29 15:29):
+`version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
+`partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
+`ota_state` 2, `health_ok` true, `health_reason`
 `first successful poll + MQTT connected`,
-`last_panic_count` 0. After the rc4 OTA the first rc4 boot
-was 2544; during a 120 s hold `boot_count` rose to 2545.
-As of 14:50 it was still 2545 and healthy. A later recheck
-found `boot_count` 2546 at 14:53 and it held through 14:54.
-The extra reboot 2545 → 2546 is unexplained here.
-`.232` currently runs `ui`
-`1.3.2`, `partition` `ota_1`, `boot_count` 30, `rollback_count`
-0, `ota_state` 2, `health_ok` true, `last_panic_count` 0,
-`version` `v1.1.14-17-g2eddae7-dirty`.
-Pre-OTA `.232` was `1.3.0` boot 25. `.232` was updated only
-after `.231` verification passed. rc9 had been OTA'd to `.231`
+`last_panic_count` 0. First final boot was 2551. During the
+120 s hold `boot_count` rose 2551 → 2552; later rechecks
+found 2553, then 2554 between 15:26 and 15:27. From 15:27
+through 15:29 `boot_count` stayed 2554. Extra reboots
+2551 → 2554 are unexplained; `last_panic_count` stayed 0.
+`.232` `GET /version`: `ui` `1.3.3`, `partition` `ota_0`,
+`boot_count` 32, `health_ok` true, `version`
+`v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
+Pre-OTA `.232` was `1.3.2` boot 31. `.232` was updated only
+after `.231` was running `1.3.3`. rc9 had been OTA'd to `.231`
 only; boot 2529 was the expected software reset. Extra boots
 2530–2534 were `reset=interrupt watchdog(5)`. Rollback did not
 occur. Historical IWDT reboots remain a known open issue; the
 stuck path is not proven. That endpoint also adds `boot_count`,
 `rollback_count`, `ota_state`, `mark_valid_done`, `health_ok`,
 `health_reason`, and `last_panic_*` fields. IWDT does not
-increment `last_panic_count`. Display source is `1.3.3-rc5`. Live
-`.230` currently reports `ui` `1.3.2`, `partition` `ota_0`,
-`boot_count` 707, `health_ok` true, `version`
-`v1.1.14-17-g2eddae7`. The display was not updated in this
-deploy. Pre-OTA it was `1.3.2-rc7` boot 706. `/dev/ttyACM0`
-was absent; OTA used `POST /ota`.
-LCD layout was not visually confirmed.
+increment `last_panic_count`. Display source is `1.3.3`. Live
+`.230` currently reports `ui` `1.3.3`, `partition` `ota_1`,
+`boot_count` 708, `health_ok` true, `version`
+`v1.1.14-20-g3e58de0-dirty`. LCD layout was not visually
+confirmed.
 
 ## Known issues
 

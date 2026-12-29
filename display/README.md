@@ -15,30 +15,28 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.3.3-rc5`
+The home header shows the display firmware version as `ESPGrowatt v1.3.3`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.3.3-rc5 ready`. Bump `DISPLAY_VERSION` on every display firmware
-change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.3-rc5`).
-Source `DISPLAY_VERSION` is `1.3.3-rc5` (version bump only; LCD behaviour
+`LCD monitor v1.3.3 ready`. Bump `DISPLAY_VERSION` on every display firmware
+change, mirroring the inverter's `ESPGROWATT_VERSION` (both are `1.3.3`).
+Source `DISPLAY_VERSION` is `1.3.3` (version bump only; LCD behaviour
 unchanged). Live display `.230`
-currently reports `ui` `1.3.2`, `partition` `ota_0`,
-`boot_count` 707, `rollback_count` 0, `ota_state` 1,
+currently reports `ui` `1.3.3`, `partition` `ota_1`,
+`boot_count` 708, `rollback_count` 0, `ota_state` 1,
 `health_ok` true, `last_panic_count` 0, `version`
-`v1.1.14-17-g2eddae7`. The display was not updated in this
-deploy. Pre-OTA it was
-`1.3.2-rc7` boot 706. `/dev/ttyACM0` was absent; OTA used
-`POST /ota`. `GET /syslog_status`: enabled, host
-`10.0.0.2:5514`, tag `ESPGrowattDisplay`, hostname
-`GRWDisplay`, `sent` 31, `dropped` 0. A 60 s watch held
-`boot_count` 707. LCD layout was not visually confirmed.
-Inverter source is `1.3.3-rc5`. Source `1.3.3-rc5` is built
-locally and remains undeployed. Live `.231` currently runs
-inverter `1.3.3-rc4` (`ota_1`, `boot_count` 2546,
-`health_ok` true). Live `.232`
-currently runs `1.3.2` (`ota_1`, `boot_count` 30). The 1.3.2
-tree is committed as `c1f3e3d`.
+`v1.1.14-20-g3e58de0-dirty`. Pre-OTA it was `1.3.2`
+boot 707. OTA used `POST /ota`. `GET /syslog_status`:
+enabled, host `10.0.0.2:5514`, tag `ESPGrowattDisplay`,
+hostname `GRWDisplay`, `sent` 83, `dropped` 0.
+LCD layout was not visually confirmed.
+Inverter source is `1.3.3`. Final `1.3.3` was OTA'd to
+`.231`, then `.232`. Live `.231` currently runs inverter
+`1.3.3` (`ota_0`, `boot_count` 2554, `ota_state` 2,
+`health_ok` true). First final boot was 2551; extra reboots
+2551 → 2554 are unexplained. Live `.232` currently runs
+`1.3.3` (`ota_0`, `boot_count` 32).
 Display ETA consumes the inverter MQTT ETA topics.
-Source inverter `1.3.3-rc5` publishes those topics whenever JK is
+Source inverter `1.3.3` publishes those topics whenever JK is
 fresh, including provisional hours, and rejects absurd hours.
 Display source rejects non-finite / `> 1000` h MQTT hours in
 `battery_estimate_minutes()`. Historical `.231`

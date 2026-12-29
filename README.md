@@ -3,39 +3,34 @@
 ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
 readings on the LAN, MQTT, and the JK-BMS over BLE. Current source
-version: `1.3.3-rc5` (`ESPGROWATT_VERSION` in `main/config.h`).
-RC for web UI English/Greek language selection stored in cookie
-`espgrowatt_lang`, Greek UI that keeps the English word inverter,
-a header language select with no visible Language label, dashboard
-layout that puts the power-flow graph first with the connection
-banner under that card, and dashboard metric cards in two columns
-on mobile. Source `1.3.3-rc5` is built locally and remains
-undeployed. Live `.231` `GET /version` (2026-12-29 ~14:54):
-`version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`,
-`partition` `ota_1`, `offset` 3211264, `size` 3145728,
-`boot_count` 2546, `rollback_count` 3, `ota_state` 2,
-`health_ok` true, `health_reason`
+version: `1.3.3` (`ESPGROWATT_VERSION` in `main/config.h`).
+Final release: web UI English/Greek, dashboard layout, Greek
+inverter wording, and dashboard BMS ETA showing only Full while
+charging or Empty while discharging. Final `1.3.3` was OTA'd
+to `.231`, then `.232`, then display `.230`.
+Live `.231` `GET /version` (2026-12-29 15:29):
+`version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
+`partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
+`ota_state` 2, `health_ok` true, `health_reason`
 `first successful poll + MQTT connected`,
-`last_panic_count` 0. After the rc4 OTA the first rc4 boot
-was 2544; during a 120 s hold `boot_count` rose to 2545.
-As of 14:50 it was still 2545 and healthy. A later recheck
-found `boot_count` 2546 at 14:53; a 70 s hold kept 2546,
-with Modbus online and `poll_failures` 0. The extra reboot
-2545 → 2546 is unexplained here. The `.231`
-dashboard HTML is rc4: it still contains `lang-label` and a
-visible Language label. rc5 Greek inverter wording and the
-unlabeled selector remain in source only.
+`last_panic_count` 0. First final boot was 2551. During the
+120 s hold `boot_count` rose 2551 → 2552; later rechecks
+found 2553, then 2554 between 15:26 and 15:27. From 15:27
+through 15:29 `boot_count` stayed 2554. Extra reboots
+2551 → 2554 are unexplained; `last_panic_count` stayed 0.
+The `.231` dashboard showed
+version `1.3.3` and `ETA BMS` / `Κενή —` while discharging.
 HTTP `last_panic_count` stays 0 because IWDT does not persist the
 NVS panic record. Current source still requires `|slope| >= 0.1` %/h
 and rejects non-finite / `> 1000` h values. Historical IWDT
 reboots remain a known open issue; the stuck path is not proven.
-`.232` currently runs `1.3.2`: `GET /version` `ui` `1.3.2`,
-`partition` `ota_1`, `boot_count` 30, `health_ok` true,
-`version` `v1.1.14-17-g2eddae7-dirty`. Display source is
-`1.3.3-rc5`. Live display `.230` currently reports `ui`
-`1.3.2`, `ota_0`, `boot_count` 707, `health_ok` true,
-`version` `v1.1.14-17-g2eddae7`. The display was not
-updated in this deploy. LCD layout was not visually confirmed.
+`.232` `GET /version`: `ui` `1.3.3`, `partition` `ota_0`,
+`boot_count` 32, `health_ok` true, `version`
+`v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
+Display source is `1.3.3`. Live display `.230` currently
+reports `ui` `1.3.3`, `ota_1`, `boot_count` 708,
+`health_ok` true, `version` `v1.1.14-20-g3e58de0-dirty`.
+LCD layout was not visually confirmed.
 
 ## What it does
 
@@ -104,14 +99,18 @@ updated in this deploy. LCD layout was not visually confirmed.
   publish gate. 1.3.2-rc10: provisional hours also require
   `|slope| >= 0.1` %/h; non-finite or `> 1000` h results are
   rejected so a near-zero slope cannot publish absurd hours.
-  The web dashboard and `/jk-bms` page show only
-  the relevant direction (full while charging, empty while
-  discharging) and do not require `estimate_valid`. Current source
-  is `1.3.3-rc5`. Live `.231` currently runs `1.3.3-rc4`.
-  Live `.232` currently runs `1.3.2`. Last recorded
-  `GET /jk_bms` snapshots from the 1.3.2 verification remain
-  historical: `.231` online, SOC 37, current 28.4,
-  `time_to_full_h` 6.68, `time_to_empty_h` -1,
+  The web dashboard BMS ETA card shows only Full while charging
+  or Empty while discharging, not both labels at once. The
+  `/jk-bms` page shows only the relevant direction and does not
+  require `estimate_valid`. Current source is `1.3.3`.
+  Live `.231` currently runs `1.3.3`.
+  Live `.232` currently runs `1.3.3`. Live `.231`
+  `GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
+  `time_to_full_h` -1, `time_to_empty_h` -1,
+  `estimate_valid` false, `trend_sample_count` 8. Last
+  recorded `GET /jk_bms` snapshots from the 1.3.2
+  verification remain historical: `.231` online, SOC 37,
+  current 28.4, `time_to_full_h` 6.68, `time_to_empty_h` -1,
   `estimate_valid` true; `.232` online, SOC 40, current
   33.31, `time_to_full_h` 3.0, `time_to_empty_h` -1,
   `estimate_valid` false. After the
@@ -217,5 +216,5 @@ Live log lines (`Input poll ...`, `Holding poll ...`, `TX: ...`, `RX: ...`)
 are also streamed to any connected TCP client as they happen.
 1.3.2-rc8: each accepted client sets `SO_RCVTIMEO` to 60 s and an
 idle or stuck debug client is closed. The command set is unchanged.
-Live `.231` currently runs `1.3.3-rc4`. This documentation
+Live `.231` currently runs `1.3.3`. This documentation
 pass did not re-read TCP debug.

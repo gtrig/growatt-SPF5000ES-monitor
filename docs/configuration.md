@@ -22,7 +22,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.3.3-rc5` | UI version shown on the right side of the header menu (all six pages). RC for web UI English/Greek language selection, Greek UI that keeps the English word inverter, a header language select with no visible Language label, dashboard power-flow graph first with the connection banner under that card, and dashboard metric cards in two columns on mobile. Source `1.3.3-rc5` is built locally and remains undeployed. Live `.231` currently runs `ui` `1.3.3-rc4`, `partition` `ota_1`, `boot_count` 2546, `health_ok` true. The `.231` dashboard HTML is rc4 and still shows a visible Language label. Display live `.230` currently reports `1.3.2`. `.232` currently runs `1.3.2`, `boot_count` 30 |
+| `ESPGROWATT_VERSION` | `1.3.3` | UI version shown on the right side of the header menu (all six pages). Final 1.3.3: dashboard BMS ETA showing only Full while charging or Empty while discharging, not both labels at once. Source `1.3.3`. Live `.231` currently runs `ui` `1.3.3`, `partition` `ota_0`, `boot_count` 2554, `ota_state` 2, `health_ok` true. First final boot was 2551; extra reboots 2551 → 2554 are unexplained. The dashboard showed version `1.3.3` and `ETA BMS` / `Κενή —` while discharging. Display live `.230` currently reports `1.3.3`, `boot_count` 708. `.232` currently runs `1.3.3`, `boot_count` 32 |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -36,7 +36,7 @@
   lwIP socket table across httpd, MQTT, syslog UDP, TCP debug, and
   SNTP/DNS. Default `CONFIG_LWIP_MAX_SOCKETS=10` is exhausted once
   dashboards hold HTTP keep-alives. Live `.231` currently runs
-  `1.3.3-rc4`; live `.232` currently runs `1.3.2`. Both include
+  `1.3.3`; live `.232` currently runs `1.3.3`. Both include
   this socket budget.
 - PSRAM (inverter, mirroring `display/sdkconfig.defaults`):
   `CONFIG_SPIRAM=y`, `CONFIG_SPIRAM_MODE_OCT=y`, `CONFIG_SPIRAM_SPEED_80M=y`,
@@ -62,9 +62,11 @@
   `> 1000` h results stay `-1`. 1.3.2-rc7:
   display view 1 shows load % under CONSUMPTION and an ETA FULL /
   ETA EMPTY / ETA block; views 2/3 keep `soc_sub`. Current source
-  is `1.3.3-rc5`. Live `.231` currently runs `1.3.3-rc4`,
-  `ota_1`, `boot_count` 2546, `health_ok` true. Live `.232`
-  currently runs `1.3.2`, `boot_count` 30.
+  is `1.3.3`. Live `.231` currently runs `1.3.3`,
+  `ota_0`, `boot_count` 2554, `ota_state` 2, `health_ok`
+  true. First final boot was 2551; extra reboots 2551 → 2554
+  are unexplained. Live `.232` currently runs `1.3.3`,
+  `boot_count` 32.
 - NimBLE: `CONFIG_BT_ENABLED=y`, `CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y`,
   `CONFIG_BT_BLUEDROID_ENABLED=n`, `CONFIG_BT_NIMBLE_ENABLED=y`.
 - LVGL (display only): `CONFIG_LV_MEM_SIZE=65536` (64 KiB) is the
@@ -562,21 +564,24 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display firmware is v1.3.3-rc5 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
-# Live display .230 currently reports 1.3.2, ota_0, boot_count 707,
-# health_ok true, version v1.1.14-17-g2eddae7. Display was not
-# updated in this deploy. LCD layout was not visually confirmed.
-# Inverter source is 1.3.3-rc5. Source rc5 is built locally and
-# remains undeployed. Live .231 GET /version: ui 1.3.3-rc4, ota_1,
-# boot_count 2546, health_ok true, version v1.1.14-19-gbc2a293-dirty.
-# After the rc4 OTA the first rc4 boot was 2544; a 120 s hold rose
-# to 2545. As of 14:50 boot_count was 2545. Recheck at 14:53-14:54
-# found boot_count 2546 and it held. The extra reboot 2545 -> 2546
-# is unexplained here. The .231 dashboard HTML is rc4 and still
-# shows a visible Language label.
-# Live .232 currently runs 1.3.2, ota_1, boot_count 30, health_ok true,
-# version v1.1.14-17-g2eddae7-dirty.
-# Committed as c1f3e3d; git describe v1.1.14-18-gc1f3e3d. Not pushed.
+# Display firmware is v1.3.3 (`DISPLAY_VERSION` in `display/main/ui_common.h`).
+# Live display .230 currently reports 1.3.3, ota_1, boot_count 708,
+# health_ok true, version v1.1.14-20-g3e58de0-dirty. LCD layout
+# was not visually confirmed.
+# Inverter source is 1.3.3. Final 1.3.3 was OTA'd to .231, then
+# .232, then display .230. Live .231 GET /version
+# (2026-12-29 15:29): ui 1.3.3, ota_0, boot_count 2554,
+# rollback_count 3, ota_state 2, health_ok true,
+# version v1.1.14-20-g3e58de0. First final boot was 2551.
+# During the 120 s hold boot_count rose 2551 -> 2552; later
+# rechecks found 2553, then 2554 between 15:26 and 15:27.
+# From 15:27 through 15:29 boot_count stayed 2554.
+# Extra reboots 2551 -> 2554 are unexplained;
+# last_panic_count stayed 0.
+# The dashboard showed version 1.3.3 and ETA BMS / Κενή —
+# while discharging.
+# Live .232: ui 1.3.3, ota_0, boot_count 32, health_ok true,
+# version v1.1.14-20-g3e58de0. A 60 s hold kept 32.
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,
 # dot-truncated status + 36 px button, pad 6 / pad_row 6): Wi-Fi + MQTT

@@ -121,22 +121,24 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      HTTP 200. A long soak of the socket fix was not run. The
      extra reboot 2527 → 2528 was later identified from syslog as
      `reset=interrupt watchdog(5)`. Current source
-     is `1.3.3-rc5`. After rc10 verification on `.231` (`ui`
+     is `1.3.3`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
-     was deployed. Source `1.3.3-rc5` is built locally and remains
-     undeployed. Live `.231` `GET /version` (2026-12-29 ~14:54):
-     `version` `v1.1.14-19-gbc2a293-dirty`, `ui` `1.3.3-rc4`,
-     `partition` `ota_1`, `boot_count` 2546, `rollback_count` 3,
+     was deployed. Source `1.3.3` was OTA'd to `.231`, then
+     `.232`, then display `.230`.
+     Live `.231` `GET /version` (2026-12-29 15:29):
+     `version` `v1.1.14-20-g3e58de0`, `ui` `1.3.3`,
+     `partition` `ota_0`, `boot_count` 2554, `rollback_count` 3,
      `ota_state` 2, `health_ok` true, `health_reason`
      `first successful poll + MQTT connected`,
-     `last_panic_count` 0. After the rc4 OTA the first rc4 boot
-     was 2544; during a 120 s hold `boot_count` rose to 2545.
-     As of 14:50 it was still 2545 and healthy. A later recheck
-     found `boot_count` 2546 at 14:53 and it held through 14:54.
-     The extra reboot 2545 → 2546 is unexplained here.
-     `.232` currently runs `1.3.2`, `ota_1`, `boot_count` 30,
-     `health_ok` true, `version`
-     `v1.1.14-17-g2eddae7-dirty`.
+     `last_panic_count` 0. First final boot was 2551. During
+     the 120 s hold `boot_count` rose 2551 → 2552; later
+     rechecks found 2553, then 2554 between 15:26 and 15:27.
+     From 15:27 through 15:29 `boot_count` stayed 2554,
+     `health_ok` true, `ota_state` 2. The extra reboots
+     2551 → 2554 are unexplained; `last_panic_count` stayed 0.
+     `.232` `GET /version`: `ui` `1.3.3`,
+     `ota_0`, `boot_count` 32, `health_ok` true, `version`
+     `v1.1.14-20-g3e58de0`. A 60 s hold kept 32.
      After the earlier rc9 OTA, boots 2530–2534 were
      interrupt-watchdog resets. Historical IWDT reboots remain a
      known open issue; the interrupt-off path is not proven.
@@ -178,16 +180,16 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
 6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
    health marking). Source boot log is
-   `LCD monitor v1.3.3-rc5 ready`. Source
-   `DISPLAY_VERSION` is `1.3.3-rc5`. Live display `.230` currently
-   reports `ui` `1.3.2`, `ota_0`, `boot_count` 707,
-   `health_ok` true, `version` `v1.1.14-17-g2eddae7`.
-   The display was not updated in this deploy.
+   `LCD monitor v1.3.3 ready`. Source
+   `DISPLAY_VERSION` is `1.3.3`. Live display `.230` currently
+   reports `ui` `1.3.3`, `ota_1`, `boot_count` 708,
+   `health_ok` true, `version` `v1.1.14-20-g3e58de0-dirty`.
+   LCD layout was not visually confirmed.
    LCD layout was not visually confirmed.
    View 1 shows load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
    `estimate_valid` gate; views 2/3 keep `soc_sub`. Inverter
-   source `1.3.3-rc5` publishes those topics whenever JK is
+   source `1.3.3` publishes those topics whenever JK is
    fresh, including provisional hours, and rejects absurd hours.
    Display `battery_estimate_minutes()` rejects non-finite /
    `> 1000` h MQTT values.

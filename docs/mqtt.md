@@ -178,11 +178,11 @@ the MQTT publish gate. 1.3.2-rc10: provisional hours require
 `|slope| >= 0.1` %/h; MQTT publishes `-1.00` for non-finite or
 `> 1000` h values. Display ETA remains on those MQTT topics;
 1.3.2-rc7 view 1 shows the estimate as ETA FULL / ETA EMPTY / ETA,
-while views 2/3 keep `soc_sub`. Current source is `1.3.3-rc5`.
-Source `1.3.3-rc5` is built locally and remains undeployed.
-Live `.231` currently runs `1.3.3-rc4` (`ota_1`,
-`boot_count` 2546, `health_ok` true). Live `.232` currently
-runs `1.3.2` (`boot_count` 30).
+while views 2/3 keep `soc_sub`. Current source is `1.3.3`.
+Live `.231` currently runs `1.3.3` (`ota_0`, `boot_count`
+2554, `ota_state` 2, `health_ok` true). First final boot
+was 2551; extra reboots 2551 → 2554 are unexplained.
+Live `.232` currently runs `1.3.3` (`boot_count` 32).
 Prefix is the configurable
 `jk_bms_topic` (default `jk-bms`):
 

@@ -911,18 +911,26 @@ function formatEtaHours(hours){
 }
 
 function renderDashBmsEta(j){
-  let full = '—';
-  let empty = '—';
+  /* Show only Full while charging, only Empty while discharging.
+   * Idle/offline hide the direction label and show —. */
+  let label = '';
+  let eta = '—';
   if (j && j.online) {
     const current = Number(j.battery_current || 0);
     if (current > 0.2) {
-      full = formatEtaHours(j.time_to_full_h);
+      label = tt('bms.full');
+      eta = formatEtaHours(j.time_to_full_h);
     } else if (current < -0.2) {
-      empty = formatEtaHours(j.time_to_empty_h);
+      label = tt('bms.empty');
+      eta = formatEtaHours(j.time_to_empty_h);
     }
   }
-  setText('dash-bms-eta-full', full);
-  setText('dash-bms-eta-empty', empty);
+  const dir = $('dash-bms-eta-dir');
+  if (dir) {
+    dir.textContent = label;
+    dir.hidden = !label;
+  }
+  setText('dash-bms-eta', eta);
 }
 
 function renderDashBms(){
@@ -936,7 +944,8 @@ function renderDashBms(){
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : tt('bms.no_selected'));
   const grid = $('dash-bms-cell-grid');
   if (!j.online) {
-    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta-full','dash-bms-eta-empty','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
+    if ($('dash-bms-eta-dir')) { $('dash-bms-eta-dir').textContent = ''; $('dash-bms-eta-dir').hidden = true; }
     if ($('dash-bms-flow')) $('dash-bms-flow').className = 'status-badge';
     setText('dash-bms-note', j.enabled === false ? tt('bms.off_note') : tt('bms.offline_note'));
     if (grid) grid.innerHTML = '<span class="muted">' + tt('bms.no_cells') + '</span>';
