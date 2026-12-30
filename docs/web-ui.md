@@ -123,6 +123,17 @@ first), so `last_poll_ms` reports the age since the last poll start,
 build emitted literal `%s` strings and shifted values between these
 fields (e.g. `last_panic_count` receiving a pointer address).
 
+## Navigation
+
+All six pages share the `#main-nav` navigation tabs in the header. On
+desktop widths (`>= 720px`), the tab bar stays visible inline as before.
+On mobile widths `<= 719px` (`max-width:719px`), the six-page tabs
+collapse into a hamburger button in the mobile header (`aria-label`
+localized via `nav.menu` in English and Greek, `aria-expanded`, and
+`aria-controls="main-nav"`). Tapping the button opens a dropdown drawer
+with a backdrop and page scroll lock; selecting a tab, tapping outside,
+pressing Escape, or widening the viewport past `719px` closes it.
+
 ## Language
 
 All six pages share a header language select (`#ui-language`) with

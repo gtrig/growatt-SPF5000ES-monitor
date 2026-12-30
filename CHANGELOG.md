@@ -51,6 +51,12 @@ History only. Current behaviour is documented in `README.md`, `display/README.md
   subscribe to it.
 - Display fix: `charge_config` now resets to `-1`, so the charge source
   shows `Unknown` before settings arrive instead of Solar first.
+- Inverter web UI mobile navigation (`<= 719px`): collapses the six-page
+  tab bar into a localized hamburger button (`nav.menu` in English/Greek,
+  `aria-expanded`, `aria-controls="main-nav"`) that opens a dropdown
+  drawer with backdrop and scroll lock; closes on tab selection, outside
+  tap, Escape, or widening past `719px` (desktop `>= 720px` unchanged;
+  `ui/inverter_state_mockup.html` updated to match).
 - Version bumped to `1.3.4` in both projects.
 - Hardware baseline, RCs on `.231` only: `1.3.4-rc2` had three task
   watchdog resets, at about 251 s, 419 s and 821 s uptime. `1.3.4-rc3`

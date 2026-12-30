@@ -245,6 +245,27 @@ function markNav(){
   });
 }
 
+function initNavMenu(){
+  const btn = $('nav-toggle');
+  const nav = $('main-nav');
+  if (!btn || !nav) return;
+  const root = document.documentElement;
+  const isOpen = () => root.classList.contains('nav-open');
+  const setOpen = open => {
+    root.classList.toggle('nav-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  };
+  btn.addEventListener('click', () => setOpen(!isOpen()));
+  /* A backdrop tap targets the header itself, so it never reaches page controls. */
+  document.addEventListener('click', e => {
+    if (isOpen() && !btn.contains(e.target) && (e.target.closest('#main-nav a') || !nav.contains(e.target))) setOpen(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && isOpen()) { setOpen(false); btn.focus(); }
+  });
+  window.matchMedia('(max-width:719px)').addEventListener('change', () => setOpen(false));
+}
+
 function setMetricEmpty(){
   EMPTY_IDS.forEach(id => setText(id, '—'));
 }
@@ -1714,6 +1735,7 @@ window.HOLD_NAMES = HOLD_NAMES;
 if (typeof applyI18n === 'function') applyI18n();
 document.documentElement.classList.remove('i18n-pending');
 markNav();
+initNavMenu();
 pollAll();
 setInterval(pollAll, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAll(); });

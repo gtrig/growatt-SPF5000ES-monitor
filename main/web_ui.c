@@ -49,7 +49,8 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<nav>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
+<nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
 <a href="/registers" data-i18n="nav.registers">Registers</a>
 <a href="/controls" data-i18n="nav.controls">Controls</a>
@@ -149,7 +150,8 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<nav>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
+<nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
 <a href="/registers" data-i18n="nav.registers">Registers</a>
 <a href="/controls" data-i18n="nav.controls">Controls</a>
@@ -205,7 +207,8 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<nav>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
+<nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
 <a href="/registers" data-i18n="nav.registers">Registers</a>
 <a href="/controls" data-i18n="nav.controls">Controls</a>
@@ -328,7 +331,8 @@ static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<nav>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
+<nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
 <a href="/registers" data-i18n="nav.registers">Registers</a>
 <a href="/controls" data-i18n="nav.controls">Controls</a>
@@ -446,7 +450,8 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<nav>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
+<nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
 <a href="/registers" data-i18n="nav.registers">Registers</a>
 <a href="/controls" data-i18n="nav.controls">Controls</a>
@@ -646,7 +651,8 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <header class="header"><a class="logo" href="/">ESPGrowatt</a>
 <span class="device-id" id="device-id"></span>
 <span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<nav>
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
+<nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
 <a href="/registers" data-i18n="nav.registers">Registers</a>
 <a href="/controls" data-i18n="nav.controls">Controls</a>
