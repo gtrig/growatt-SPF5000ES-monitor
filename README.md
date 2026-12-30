@@ -31,6 +31,89 @@ charging or Empty while discharging.
 The cause of historical interrupt-watchdog resets is still unproven.
 A zero panic count does not rule out a watchdog reset.
 
+## Screenshots
+
+### Inverter Web UI
+
+| Dashboard (Desktop) | Dashboard (Mobile) |
+|---|---|
+| ![Dashboard Desktop](screenshots/web/01-dashboard-desktop.png) | ![Dashboard Mobile](screenshots/web/02-dashboard-mobile.png) |
+
+| Mobile Menu | Settings — Favorites |
+|---|---|
+| ![Mobile Menu](screenshots/web/03-mobile-menu.png) | ![Settings Favorites](screenshots/web/04-settings-favorites.png) |
+
+| Settings — Inverter | Settings — JK-BMS |
+|---|---|
+| ![Settings Inverter](screenshots/web/05-settings-inverter.png) | ![Settings JK-BMS](screenshots/web/06-settings-bms.png) |
+
+| Settings — General | Diagnostics |
+|---|---|
+| ![Settings General](screenshots/web/07-settings-general.png) | ![Diagnostics](screenshots/web/08-diagnostics.png) |
+
+### LCD Monitor Display (800×480)
+
+| Home (1 Device) | Home (2 Devices) |
+|---|---|
+| ![Home 1 Device](screenshots/display/01-home-1-device.png) | ![Home 2 Devices](screenshots/display/02-home-2-devices.png) |
+
+| Home (4 Devices) | Device Overview |
+|---|---|
+| ![Home 4 Devices](screenshots/display/03-home-4-devices.png) | ![Device Overview](screenshots/display/05-device-overview.png) |
+
+| Device — Inverter | Inverter Priority Dropdown |
+|---|---|
+| ![Device Inverter](screenshots/display/06-device-inverter.png) | ![Inverter Dropdown](screenshots/display/07-device-inverter-dropdown-open.png) |
+
+| Device — Battery | Device — Controls |
+|---|---|
+| ![Device Battery](screenshots/display/08-device-battery.png) | ![Device Controls](screenshots/display/09-device-controls.png) |
+
+<details>
+<summary>More display screenshots (19 images: dialogs, fault/offline states, welcome, settings, OTA)</summary>
+
+| Home (No Devices) | Welcome |
+|---|---|
+| ![Home No Devices](screenshots/display/04-home-no-devices.png) | ![Welcome](screenshots/display/18-welcome.png) |
+
+| Confirm Priority | Confirm Output Off |
+|---|---|
+| ![Confirm Priority](screenshots/display/10-confirm-priority.png) | ![Confirm Output Off](screenshots/display/11-confirm-output-off.png) |
+
+| Confirm Restart | Device Overview (Fault) |
+|---|---|
+| ![Confirm Restart](screenshots/display/12-confirm-restart.png) | ![Device Overview Fault](screenshots/display/13-device-overview-fault.png) |
+
+| Device Inverter (Fault) | Device Overview (Offline) |
+|---|---|
+| ![Device Inverter Fault](screenshots/display/14-device-inverter-fault.png) | ![Device Overview Offline](screenshots/display/15-device-overview-offline.png) |
+
+| Device Inverter (Offline) | Device Battery (No BMS) |
+|---|---|
+| ![Device Inverter Offline](screenshots/display/16-device-inverter-offline.png) | ![Device Battery No BMS](screenshots/display/17-device-battery-no-bms.png) |
+
+| Settings | Settings — Wi-Fi |
+|---|---|
+| ![Settings](screenshots/display/19-settings.png) | ![Settings Wi-Fi](screenshots/display/20-settings-wifi.png) |
+
+| Settings — MQTT | Settings — Syslog |
+|---|---|
+| ![Settings MQTT](screenshots/display/21-settings-mqtt.png) | ![Settings Syslog](screenshots/display/22-settings-syslog.png) |
+
+| Settings — Home Display | Settings — Device List |
+|---|---|
+| ![Settings Home Display](screenshots/display/23-settings-home-display.png) | ![Settings Device List](screenshots/display/24-settings-device-list.png) |
+
+| Settings — Edit Device | Settings — On-Screen Keyboard |
+|---|---|
+| ![Settings Edit Device](screenshots/display/25-settings-device-edit.png) | ![Settings Keyboard](screenshots/display/26-settings-keyboard.png) |
+
+| OTA Update | |
+|---|---|
+| ![OTA Update](screenshots/display/27-ota-update.png) | |
+
+</details>
+
 ## What it does
 
 - Joins the configured home Wi-Fi as a station. If that join fails after
