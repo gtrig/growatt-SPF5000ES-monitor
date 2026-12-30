@@ -55,6 +55,22 @@ The control PIN is stored separately in NVS key `device_pin` and loaded
 into `g_state->device_pin`. It is not part of `persisted_settings_t`, and
 it is never returned by HTTP JSON.
 
+### Web UI preferences
+
+Two more keys in `settings` hold the web UI preferences. They are not in
+`persisted_settings_t` or `g_state`; only `GET /ui_prefs` and
+`POST /ui_prefs` read and write them.
+
+| Key | Type | Default if missing | Content |
+|---|---|---|---|
+| `ui_favs` | string | empty | Comma-separated favorite control keys, e.g. `i37,bovp` |
+| `ui_diag` | u8 | `0` | `1` shows Diagnostics in the menu |
+
+`ui_favs` holds at most 1024 characters and 128 unique keys. Each key is
+2-15 characters: a lowercase letter, then lowercase letters, digits or
+`-`. A stored list that fails this check is read as empty. See
+[Favorites](web-ui.md#favorites) for the key names.
+
 Display settings (`display/main/settings.h`) store the same kinds of
 keys in NVS namespace `lcdmon`: `wifi_ssid`/`wifi_pass`,
 `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_pass`/`mqtt_tls`, `home_count`,
@@ -91,10 +107,14 @@ the legacy default; custom hosts are untouched.
 - `settings_save_device_id()` — on `POST /device_id`. Does not reboot.
 - `settings_save_pin()` — on `POST /pin`. Does not reboot.
 - `settings_save_syslog()` — on `POST /syslog_config`. No reboot.
+- `settings_save_ui_prefs()` — on `POST /ui_prefs`. No reboot. Writes
+  only `ui_favs` and `ui_diag`, skips omitted or unchanged values, and
+  returns any NVS error to the caller.
 
-All `settings_save_*()` delegate to `settings_save_internal()` (opens,
+The other `settings_save_*()` functions delegate to `settings_save_internal()` (opens,
 writes, commits, closes). `settings_load()` is the only reader of
-`persisted_settings_t`.
+`persisted_settings_t`; `settings_load_ui_prefs()` reads the UI
+preferences on each request.
 
 ## Boot / panic keys
 

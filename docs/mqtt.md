@@ -16,10 +16,10 @@ Every device must be addressable by a different prefix. There are
 | `mqtt_topic` (`growatt_topic`) | `growatt` | `<prefix>/status`, `<prefix>/metrics`, `<prefix>/errors`, `<prefix>/holding`, `<prefix>/controls` | `<prefix>/command/polling`, `poll`, `toggle`, `reset`, `output`, `charger` |
 | `jk_bms_topic` (`jk_topic`) | `jk-bms` | `<prefix>/status`, `<prefix>/binary_sensor/*/state`, `<prefix>/switch/*/state`, `<prefix>/sensor/*/state`, `<prefix>/number/*/state`, `<prefix>/jk_bms` | `<prefix>/command/charging`, `discharging`, `emergency` |
 
-Configure on the Settings page, or via
+Configure under Settings > General Settings, or via
 `POST /mqtt_config?host=...&port=1883&user=...&password=...&topic=<growatt>&growatt_topic=<growatt>&jk_topic=<jk-bms>&use_tls=0`.
 `topic` is a legacy alias for `growatt_topic`. Inspect via
-`GET /mqtt_status`. `/mqtt` redirects to `/settings`.
+`GET /mqtt_status`. `/mqtt` redirects to `/settings#general`.
 
 `POST /mqtt_config` rejects empty prefixes and Growatt/JK
 collisions (the same string for both) with `400 Bad Request`. Bare
@@ -147,7 +147,8 @@ device, including the legacy placement of the DTC in `WarningValue`.
 JSON with `holding_0`, `output_config`, `charge_config`,
 `max_charge_current`, `bulk_charge_volt`, `float_charge_volt`,
 `battery_type`, and `com_address`. Published on every poll cycle.
-The HTTP Controls page uses `/controls.json`, which returns holding 0-112.
+HTTP `GET /controls.json` returns holding 0-112. The web UI reads the
+same registers from `/status.json`.
 
 ## JK-BMS topics (HA-style, retained)
 
@@ -162,23 +163,17 @@ and `binary_sensor/jk-bms_jk_fresh` (`ON`/`OFF`), and the
 charging/discharging/balancing and switch states (`OFF`). Sensor,
 number, and the legacy `<jk>/jk_bms` JSON are only published when
 fresh (< 15 s), so retained sensor values hold their last fresh value
-while state topics transition to offline/OFF. 1.3.2-rc1 added the
-trend-only estimate topics `sensor/jk-bms_time_to_full/state` and
-`sensor/jk-bms_time_to_empty/state` (hours, retained). The legacy
-`<jk>/jk_bms` JSON is unchanged. 1.3.2-rc6: `GET /jk_bms` and the web
-UI may show provisional hours as soon as a slope exists. 1.3.2-rc9:
-MQTT publishes those same `time_to_full_h` / `time_to_empty_h` fields
-as `%.2f` whenever JK is fresh (< 15 s), including provisional hours
-and `-1` for a direction with no estimate. When JK is fresh but there
-is no provisional estimate, both topics publish `-1` / `-1` so
-retained MQTT values cannot leave a stale ETA on the display.
-`trend_valid` / `estimate_valid` remain the strict confidence flag
-(≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h, fresh) and are not
-the MQTT publish gate. 1.3.2-rc10: provisional hours require
-`|slope| >= 0.1` %/h; MQTT publishes `-1.00` for non-finite or
-`> 1000` h values. Display ETA remains on those MQTT topics;
+while state topics transition to offline/OFF. The retained ETA topics
+`sensor/jk-bms_time_to_full/state` and
+`sensor/jk-bms_time_to_empty/state` carry the same hours as
+`GET /jk_bms`, [calculated](jk-bms-ble.md#time-to-full--empty) from pack
+size, 60 s average power and SOC. They are published as `%.2f` whenever
+JK is fresh, with `-1` for a direction that has no estimate, so a
+retained value cannot leave a stale ETA on the display.
+`estimate_valid` is not the publish gate.
+Display ETA remains on those MQTT topics;
 home views 1 and 2 show the estimate as ETA FULL / ETA EMPTY / ETA;
-view 3 shows no ETA. Current source is `1.3.4`.
+view 3 shows no ETA. Current source is `1.3.5`.
 Prefix is the configurable
 `jk_bms_topic` (default `jk-bms`):
 
@@ -222,8 +217,8 @@ Prefix is the configurable
 | `<jk>/number/jk-bms_max_discharge_current/state` | `%.6f` | yes |
 | `<jk>/number/jk-bms_cell_voltage_undervoltage_protection/state` | `%.6f` | yes |
 | `<jk>/number/jk-bms_cell_voltage_overvoltage_protection/state` | `%.6f` | yes |
-| `<jk>/sensor/jk-bms_time_to_full/state` | hours, `%.2f`, trend-only estimate; published whenever JK is fresh (< 15 s), including provisional hours. `-1.00` when this direction has no estimate. 1.3.2-rc9: MQTT uses the same hour fields as `GET /jk_bms`; `trend_valid` is not the publish gate. 1.3.2-rc10: absurd / non-finite hours publish as `-1.00` | yes |
-| `<jk>/sensor/jk-bms_time_to_empty/state` | hours, `%.2f`, trend-only estimate; published whenever JK is fresh (< 15 s), including provisional hours. `-1.00` when this direction has no estimate. 1.3.2-rc9: MQTT uses the same hour fields as `GET /jk_bms`; `trend_valid` is not the publish gate. 1.3.2-rc10: absurd / non-finite hours publish as `-1.00` | yes |
+| `<jk>/sensor/jk-bms_time_to_full/state` | hours, `%.2f`; published whenever JK is fresh (< 15 s). `-1.00` when this direction has no estimate | yes |
+| `<jk>/sensor/jk-bms_time_to_empty/state` | hours, `%.2f`; published whenever JK is fresh (< 15 s). `-1.00` when this direction has no estimate | yes |
 | `<jk>/jk_bms` | Legacy single-JSON (soc, voltage, current, power, mos_temp, errors, charge, discharge, cells) | no |
 
 Per-cell topics are published only for `i <= cell_count`, where

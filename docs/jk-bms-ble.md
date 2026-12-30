@@ -49,7 +49,7 @@ JK-BMS is managed over BLE only. No Modbus RTU or CAN for JK-BMS.
     balancing, SOC, remaining/nominal capacity, cycle count, SOH,
     total runtime, charge/discharge MOSFETs. Cell parsing is limited to
     `cell_count` from the `0x96` settings frame; trailing slots in the
-    32-cell array are zeroed and `GET /jk_bms` and the JK-BMS page only
+    32-cell array are zeroed and `GET /jk_bms` and the BMS settings tab only
     emit/show the reported count, so unused cells (0.000 V) never win MIN.
   - `0x03` device info: 16-byte name, HW, SW version
   Settings and device-info frames are kept in an 8-frame queue even when
@@ -111,46 +111,8 @@ array slots. MQTT and LCD behaviour are unchanged.
   15 seconds (inverter-side threshold; the display treats JK data as
   stale after 60 s). The dashboard reads this JSON for the BMS section.
   1.3.2-rc3: `GET /jk_bms` formats `last_update_ms` with `%llu`.
-  1.3.2-rc1 trend-only estimate: a RAM ring buffer (256 samples, ≥30 s
-  apart) from `0x02` cell-info frames computes a least-squares SOC vs.
-  time slope. `time_to_full_h = (100 − soc) / slope` when slope > 0,
-  `time_to_empty_h = soc / |slope|` when slope < 0 (100%/0% → 0).
-  1.3.2-rc6: those hour fields are filled as soon as a slope can be
-  computed (≥2 samples, non-zero time span, JK data fresh < 15 s),
-  even before 10 samples / 5 minutes. `trend_valid` /
-  `estimate_valid` remain the strict confidence flag
-  (≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h, fresh < 15 s).
-  1.3.2-rc9: MQTT publishes the same hour fields whenever JK is fresh,
-  including provisional hours and `-1` / `-1` when there is no
-  estimate; `trend_valid` is not the MQTT publish gate. 1.3.2-rc10:
-  provisional hours require `|slope| >= 0.1` %/h; non-finite or
-  `> 1000` h results stay `-1`. Exposed in
-  `GET /jk_bms` as `time_to_full_h`,
-  `time_to_empty_h`, `estimate_valid`, `trend_slope_pct_per_h`,
-  `trend_sample_count`, gated by the 15 s freshness; hour fields can
-  be provisional while `estimate_valid` is false. RAM-only (no NVS);
-  estimate resets on reboot. 1.3.2-rc3: the 256-sample ring is allocated
-  in PSRAM (`MALLOC_CAP_SPIRAM`), with an internal-heap fallback if
-  PSRAM is unavailable. 1.3.2-rc9: `jk_bms_ble_init()` sets the hour
-  fields to `-1.0` so a fresh JK session before the first cell-info
-  trend update does not publish `0.00`. Current source is
-  `1.3.4`. Historical `.231`
-  `GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
-  `time_to_full_h` -1, `time_to_empty_h` -1,
-  `estimate_valid` false, `trend_sample_count` 8. Last
-  recorded `GET /jk_bms` snapshots from the 1.3.2
-  verification remain historical: `.231` online, SOC 37,
-  current 28.4, `time_to_full_h` 6.68, `time_to_empty_h` -1,
-  `estimate_valid` true; `.232` online, SOC 40, current
-  33.31, `time_to_full_h` 3.0, `time_to_empty_h` -1,
-  `estimate_valid` false. Shortly
-  after the `.231` boot of `1.3.2-rc5`, `GET /jk_bms` reported
-  connected/online, 16 cells, SOC 30 then 29–30, ~53.4 V, `errors` 0,
-  `settings_valid` true, `trend_sample_count` 6, and `estimate_valid`
-  false because the RAM trend buffer needs more samples so soon after
-  reboot. That live observation is historical relative to the rc6
-  source change.
-  The dashboard and JK-BMS page decode the `errors` mask into JK02 names
+  See [time to full / empty](#time-to-full--empty) for the ETA fields.
+  The dashboard and BMS settings tab decode the `errors` mask into JK02 names
   and still show the hex value. MQTT publishes the same names on
   `<jk>/sensor/jk-bms_errors/state`, or `None` when the mask is 0.
   A change to a non-zero mask is appended to the device error log. The
@@ -161,12 +123,46 @@ array slots. MQTT and LCD behaviour are unchanged.
   not parse remaining/nominal capacity for the estimate. Home views 1 and 2 show
   the same estimate as an ETA FULL / ETA EMPTY / ETA block via
   `battery_eta_block()`; view 3 shows no ETA.
-  The inverter publishes those MQTT topics whenever JK
-  is fresh, including provisional hours with `|slope| >= 0.1` %/h;
-  `trend_valid` is not the MQTT publish gate.
+  The inverter publishes those MQTT topics whenever JK is fresh, with
+  `-1` for a direction that has no estimate.
 - `POST /jk_bms_config?key=&value=` writes one JK02_32S setting register
-  and requests the settings frame again. The `/jk-bms` page edits those
+  and requests the settings frame again. The BMS tab (`/settings#bms`) edits those
   values.
+
+## Time to full / empty
+
+`jk_bms_trend_update()` in `main/jk_bms_ble.c` recalculates the ETA on
+every `0x02` cell-info frame from pack size, average power and SOC:
+
+- **Pack size:** `full_wh = nominal_capacity_ah × cell_count × 3.2`
+  (LiFePO4 nominal 3.2 V per cell), read from the `0x96` settings frame.
+  For example, 280 Ah × 16 × 3.2 V = 14,336 Wh.
+- **Average power:** the mean of `battery_voltage × battery_current`
+  over the last 60 s, sampled at most once per second. Positive is
+  charging, negative is discharging.
+- **Charging** (average ≥ 15 W):
+  `time_to_full_h = full_wh × (100 − soc) / 100 / avg_power_w`.
+- **Discharging** (average ≤ −15 W):
+  `time_to_empty_h = full_wh × soc / 100 / |avg_power_w|`.
+
+An estimate is available from the first sample once settings have
+arrived, and settles as the 60 s window fills. The hour field is `-1`
+for the inactive direction. Both are `-1` when the average is within
+±15 W, pack size is unknown, or the result is non-finite or over
+1000 h. The JK data must be under 15 s old.
+
+`GET /jk_bms` fields:
+
+| Field | Meaning |
+|-------|---------|
+| `time_to_full_h`, `time_to_empty_h` | Hours, or `-1` for no estimate |
+| `estimate_valid` | `true` when either hour field holds an estimate |
+| `trend_slope_pct_per_h` | Equivalent SOC rate, `avg_power_w / full_wh × 100`; still reported within ±15 W |
+| `trend_sample_count` | Power samples in the 60 s window |
+
+MQTT publishes the same hour values; see [mqtt.md](mqtt.md). The
+64-sample ring is in PSRAM with an internal-heap fallback. It is not
+stored in NVS, and is cleared on boot, connect and disconnect.
 
 ## Config
 

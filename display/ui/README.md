@@ -2,7 +2,8 @@
 
 Approved 800×480 layout for the Waveshare ESP32-S3-Touch-LCD-7 wall panel.
 The live firmware is the ESP-IDF project in `display/`. The mockup header
-shows `v1.3.4` (1.3.4: Inverter tab output and charger
+shows `v1.3.5` (1.3.5: header version bump only; inverter web
+UI unified Settings page, power flow label layout and battery ETA line; display LCD unchanged. 1.3.4: Inverter tab output and charger
 source-priority dropdowns replace the four priority buttons. 1.3.3: header version bump only; final promotion of
 verified 1.3.3-rc6; display LCD unchanged. 1.3.3-rc6: header version
 bump only; inverter web UI dashboard BMS ETA shows only Full or Empty

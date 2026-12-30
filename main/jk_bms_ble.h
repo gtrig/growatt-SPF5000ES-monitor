@@ -111,17 +111,14 @@ typedef struct {
     int last_frame_type; // 1 settings, 2 cell, 3 device
     uint64_t last_update_ms;
     uint64_t last_cell_ms; // 0 until a verified 0x02 arrives on this connection
-    /* Trend-only estimate computed on the inverter from a RAM ring
-     * buffer of 0x02 samples (see jk_bms_trend_update() in
-     * jk_bms_ble.c). time_to_full_h / time_to_empty_h may be a
-     * provisional slope once >= 2 samples, a non-zero span,
-     * |slope| >= 0.1 %/h, and fresh data exist; -1.0f = no estimate
-     * for that direction. Non-finite or absurd hours (> 1000 h) are
-     * rejected. MQTT publishes these hour fields while JK is
-     * fresh (including provisional hours and -1 / -1 when there is
-     * no estimate). trend_valid remains the strict confidence flag
-     * (>= 10 samples, >= 300 s span, |slope| >= 0.1 %/h, fresh
-     * < 15 s). */
+    /* ETA from pack energy (nominal Ah * cells * 3.2 V), the average
+     * signed power over the last 60 s, and SOC (see
+     * jk_bms_trend_update() in jk_bms_ble.c). -1.0f = no estimate for
+     * that direction: settings not received yet, |average| < 15 W, or
+     * a result that is non-finite or > 1000 h. trend_valid is true
+     * when either hour field holds an estimate. soc_slope_pct_per_h is
+     * average power / pack energy * 100; trend_sample_count is the
+     * number of power samples in the window. */
     float time_to_full_h;
     float time_to_empty_h;
     float soc_slope_pct_per_h;

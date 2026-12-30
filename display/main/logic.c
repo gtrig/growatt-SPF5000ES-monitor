@@ -58,8 +58,7 @@ static bool battery_estimate_minutes(const device_live_t *d, uint32_t now,
     } else {
         return false;
     }
-    /* Reject non-finite or absurd MQTT hours (near-zero slope). 1000 h
-     * is 100 % / 0.1 %/h, the inverter minimum usable slope. */
+    /* Reject non-finite or absurd MQTT hours (> 1000 h). */
     if (!isfinite(hours) || hours > 1000.0f) {
         return false;
     }

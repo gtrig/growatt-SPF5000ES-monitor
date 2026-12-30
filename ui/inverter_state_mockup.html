@@ -1,7 +1,15 @@
 <!DOCTYPE html>
 <!-- ESPGrowatt — INVERTER STATE MOCKUP (APPROVAL GATE, NOT LIVE FIRMWARE)
      Balancer examples: active with estimated cells, idle, and no data.
-     Updated: 2026-12-30 (v1.3.4: hamburger navigation menu at 719px and
+     Views: Dashboard, Settings (Favorites, Inverter, BMS and General
+     Settings tabs) and Diagnostics with Registers, shown in the menu only
+     after "Enable diagnostics". Settings and Diagnostics show a sample of
+     the live controls.
+     Updated: 2026-12-30 (v1.3.5: unified Settings page with Favorites,
+     Diagnostics hidden until enabled, Registers under Diagnostics; power
+     flow labels moved off connecting lines with equal vertical spacing
+     and battery ETA line;
+     v1.3.4: hamburger navigation menu at 719px and
      below, Balancer examples and footer version bump;
      v1.3.3: final promotion of verified 1.3.3-rc6;
      dashboard BMS ETA card shows only Full while charging or Empty
@@ -185,16 +193,13 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
   .flow-svg path.live.flowing{animation:none;stroke-dasharray:none}
   .flow-svg .dotflow{display:none}
 }
-.flow-nodes{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);grid-template-areas:
-  ". solar ."
-  "grid inv load"
-  ". batt .";
-  gap:36px 8px;align-items:start;justify-items:center;padding:10px 2px 8px}
+.flow-nodes{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,1.2fr) minmax(0,1fr);grid-template-areas:
+  "solar solar solar" ". . ." "grid inv load" "grid . load" ". batt info";grid-template-rows:auto 1fr auto 1fr auto;gap:0 8px;align-items:start;justify-items:center;padding:10px 2px 8px}
 @media(min-width:800px){
-  .flow-nodes{gap:36px 32px;padding:16px 8px 10px}
+  .flow-nodes{gap:0 32px;padding:16px 8px 10px}
 }
 .flow-node{width:100%;max-width:148px;text-align:center;min-width:0}
-.n-solar{grid-area:solar} .n-grid{grid-area:grid} .n-inv{grid-area:inv} .n-batt{grid-area:batt} .n-load{grid-area:load}
+.n-solar{grid-area:solar} .n-grid{grid-area:grid} .n-inv{grid-area:inv} .n-batt{grid-area:batt} .n-load{grid-area:load} .inv-info{grid-area:info}
 .orb{width:72px;height:72px;margin:0 auto 8px;border-radius:50%;display:grid;place-items:center;background:var(--card2);border:2px solid var(--border);position:relative;color:var(--muted)}
 @media(min-width:800px){.orb{width:88px;height:88px}}
 .orb svg.icon{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -216,18 +221,36 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 .flow-node.active.gridn .watts{color:#64b5f6}
 .flow-node.active.battn .watts{color:var(--batt)}
 .flow-node.active.loadn .watts{color:#81c784}
+.flow-node.n-solar{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:16px;text-align:left}
+.n-solar .orb{grid-column:2;margin:0}
+.n-solar .node-copy{margin:-24px 0}
+.n-inv .orb{margin-bottom:0}
+.n-grid,.n-load{padding-bottom:12px}
+.n-solar .node-copy{grid-column:3;min-width:0;max-width:180px}
 .flow-node.hub{max-width:176px}
+.flow-node .eta{font-variant-numeric:tabular-nums}
+.flow-node.inv-info{align-self:end}
+.flow-node.inv-info .watts{font-size:.95rem;line-height:1.2;color:var(--text);overflow-wrap:anywhere}
+@media(max-width:479px){
+  .flow-node .name,.flow-node .sub{font-size:.72rem}
+  .flow-node .name{letter-spacing:.03em}
+  .flow-node.inv-info .watts{font-size:.76rem}
+}
+@media(max-width:399px){
+  .flow-node.n-solar{column-gap:12px}
+  .flow-node .name{font-size:.64rem;letter-spacing:0}
+  .flow-node.inv-info .watts{font-size:.68rem}
+}
 .n-grid .orb,.n-load .orb{margin-top:9px}
 .flow-node.hub .orb{width:90px;height:90px;border-color:var(--accent);color:var(--accent);background:#1a2230;box-shadow:0 0 0 8px rgba(255,204,0,.12),0 0 32px rgba(255,204,0,.22)}
 @media(min-width:800px){
   .n-grid .orb,.n-load .orb{margin-top:10px}
   .flow-node.hub .orb{width:108px;height:108px}
 }
-.flow-node.hub .watts{font-size:.95rem;font-weight:800;line-height:1.2;color:var(--text)}
 .flow-node.hub.fault .orb{border-color:var(--bad);color:var(--bad);box-shadow:0 0 0 8px rgba(244,67,54,.14),0 0 28px rgba(244,67,54,.28)}
 .flow-node.hub.stale .orb{border-color:var(--warn);color:var(--warn);box-shadow:0 0 0 8px rgba(255,152,0,.14)}
 .flow-node.hub.offline .orb{border-color:var(--border);color:var(--muted);box-shadow:none}
-.bypass-pill{display:none;position:absolute;top:-8px;right:-16px;padding:2px 7px;border-radius:999px;background:#102033;border:1px solid var(--grid);color:#90caf9;font-size:.68rem;font-weight:800;letter-spacing:.04em;line-height:1.3;white-space:nowrap}
+.bypass-pill{display:none;position:absolute;top:-20px;left:calc(50% + 12px);padding:2px 7px;border-radius:999px;background:#102033;border:1px solid var(--grid);color:#90caf9;font-size:.68rem;font-weight:800;letter-spacing:.04em;line-height:1.3;white-space:nowrap}
 .bypass-pill.on{display:inline-block}
 .flow-picker{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:12px}
 .flow-picker label{flex:1 1 260px;min-width:0;margin:0}
@@ -239,6 +262,29 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 .flow-stale{margin:8px 0 0}
 .metric .value{overflow-wrap:anywhere}
 .card.metric{min-width:0}
+[hidden]{display:none!important}
+.stack{display:grid;gap:var(--gap)}
+.form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1024px){.form{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.form input:not([type=checkbox]),.form select{width:100%;min-height:44px;margin-top:4px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+.form label{min-width:0;color:var(--muted);font-size:.9rem}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+label.check{display:flex;align-items:center;gap:8px;min-height:44px}
+.btn{min-height:44px;margin-top:14px;padding:10px 16px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:#000;font:inherit;font-weight:600;cursor:pointer}
+.page-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:12px 0 16px;padding:4px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius)}
+@media(min-width:640px){.page-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.page-tab{min-width:0;min-height:44px;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-weight:600;line-height:1.25;cursor:pointer}
+.page-tab[aria-selected="true"]{background:var(--card2);color:var(--accent);border-color:var(--border)}
+.field{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px;align-items:end;min-width:0}
+.star{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:8px}
+.star:hover{background:var(--card2)}
+.star input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.star i{font-style:normal;font-size:1.5rem;line-height:1;color:var(--muted)}
+.star i::before{content:"\2606"}
+.star input:checked+i{color:var(--accent)} .star input:checked+i::before{content:"\2605"}
+.star input:focus-visible+i{outline:2px solid var(--accent);outline-offset:6px;border-radius:4px}
+.table-wrap{overflow-x:auto} table{width:100%;border-collapse:collapse} th,td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left}
 </style>
 </head>
 <body class="page-dash">
@@ -248,9 +294,9 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
   <span class="badge ok" id="live-badge">ONLINE</span>
   <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
   <nav id="main-nav">
-    <a href="#top" aria-current="page">Dashboard</a>
-    <a href="#metrics">Metrics</a>
-    <a href="#dash-bms">JK-BMS</a>
+    <a href="#top" data-view="dashboard" aria-current="page">Dashboard</a>
+    <a href="#favorites" data-view="settings">Settings</a>
+    <a href="#diagnostics" data-view="diagnostics" id="nav-diagnostics" hidden>Diagnostics</a>
   </nav>
   <label class="lang-select">
     <select id="ui-language" aria-label="Language">
@@ -260,6 +306,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
   </label>
 </header>
 
+<div id="view-dashboard">
 <div class="container" id="top">
   <div class="mock-note">
     <strong>Design mockup — not live firmware.</strong>
@@ -303,9 +350,11 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
             <div class="orb" id="orb-solar">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
             </div>
-            <div class="name">Solar</div>
-            <div class="watts" id="n-pv-w">—</div>
-            <div class="sub" id="n-pv-hint">Idle</div>
+            <div class="node-copy">
+              <div class="name">Solar</div>
+              <div class="watts" id="n-pv-w">—</div>
+              <div class="sub" id="n-pv-hint">Idle</div>
+            </div>
           </div>
           <div class="flow-node n-grid" id="node-grid">
             <div class="orb" id="orb-grid">
@@ -320,11 +369,11 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg>
               <span class="bypass-pill" id="bypass-pill">BYPASS</span>
             </div>
-            <div class="hub-copy">
-              <div class="name">Inverter</div>
-              <div class="watts" id="n-inv">—</div>
-              <div class="sub" id="n-inv-hint">—</div>
-            </div>
+          </div>
+          <div class="flow-node inv-info">
+            <div class="name">Inverter</div>
+            <div class="watts" id="n-inv">—</div>
+            <div class="sub" id="n-inv-hint">—</div>
           </div>
           <div class="flow-node n-load" id="node-load">
             <div class="orb" id="orb-load">
@@ -342,6 +391,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
             <div class="name">Battery</div>
             <div class="watts" id="n-batt-w">—</div>
             <div class="sub" id="n-batt-hint">Idle</div>
+            <div class="sub eta" id="n-batt-eta">—</div>
           </div>
         </div>
       </div>
@@ -393,7 +443,7 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 </section>
 
 <section class="container" id="dash-bms">
-  <h2>JK-BMS <a class="small" href="#dash-bms">Open JK-BMS</a></h2>
+  <h2>JK-BMS <a class="small" href="#bms">Open JK-BMS</a></h2>
   <p class="muted" id="dash-bms-note">Waiting for BMS data.</p>
   <div class="grid metrics">
     <div class="card metric metric-batt"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
@@ -415,10 +465,121 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
   </div>
 </section>
 
+</div>
+
+<section class="container" id="view-settings" hidden>
+  <h1>Settings</h1>
+  <p class="muted small">Mockup: a sample of the live controls. Buttons do nothing here.</p>
+  <div class="page-tabs" role="tablist" aria-label="Settings">
+    <button type="button" class="page-tab" role="tab" id="tab-favorites" data-panel="favorites" aria-controls="panel-favorites" aria-selected="true" tabindex="0">Favorites</button>
+    <button type="button" class="page-tab" role="tab" id="tab-inverter" data-panel="inverter" aria-controls="panel-inverter" aria-selected="false" tabindex="-1">Inverter</button>
+    <button type="button" class="page-tab" role="tab" id="tab-bms" data-panel="bms" aria-controls="panel-bms" aria-selected="false" tabindex="-1">BMS</button>
+    <button type="button" class="page-tab" role="tab" id="tab-general" data-panel="general" aria-controls="panel-general" aria-selected="false" tabindex="-1">General Settings</button>
+  </div>
+  <div class="stack" role="tabpanel" id="panel-favorites" aria-labelledby="tab-favorites">
+    <div class="card" id="fav-help"><h2>No favorites yet</h2><p class="muted">Select the star next to a control on the Inverter or BMS tab to keep it here. The control also stays on its own tab.</p></div>
+    <div class="card" id="fav-inverter-card"><h2>Inverter</h2><div class="form" id="fav-inverter"></div><button type="button" class="btn">Save changed settings</button></div>
+    <div class="card" id="fav-bms-card"><h2>BMS</h2><div class="form" id="fav-bms"></div><button type="button" class="btn">Save configuration</button></div>
+  </div>
+  <div class="stack" role="tabpanel" id="panel-inverter" aria-labelledby="tab-inverter" hidden>
+    <div class="card">
+      <h2>Inverter polling</h2>
+      <div class="form">
+          <div class="field" data-group="inverter" data-key="poll"><label>Read interval<select><option>5 s</option><option>10 s</option><option>30 s</option></select></label></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Inverter settings</h2>
+      <div class="form">
+          <div class="field" data-group="inverter" data-key="i1"><label>Output source priority<select><option>Solar battery utility (SBU)</option><option>Solar first</option><option>Utility first</option><option>Solar utility battery (SUB)</option></select></label></div>
+          <div class="field" data-group="inverter" data-key="i35"><label>C.V. charging voltage (V)<input type="number" min="50" max="64" step="0.1" value="56.4"></label></div>
+          <div class="field" data-group="inverter" data-key="i37"><label>Back to utility source (V)<input type="number" min="40" max="64" step="0.1" value="48.0"></label></div>
+      </div>
+      <button type="button" class="btn">Save changed settings</button>
+    </div>
+  </div>
+  <div class="stack" role="tabpanel" id="panel-bms" aria-labelledby="tab-bms" hidden>
+    <div class="card">
+      <h2>JK-BMS</h2>
+      <p class="muted">Scan, connect, summary, cell table and error log.</p>
+      <button type="button" class="btn">Scan</button>
+    </div>
+    <div class="card">
+      <h2>BMS configuration</h2>
+      <div class="form">
+          <div class="field" data-group="bms" data-key="bcharge"><label class="check"><input type="checkbox" checked> <span>Charging</span></label></div>
+          <div class="field" data-group="bms" data-key="bovp"><label>Overvoltage protection (V)<input type="number" min="1.2" max="4.5" step="0.001" value="3.6"></label></div>
+      </div>
+      <button type="button" class="btn">Save configuration</button>
+    </div>
+  </div>
+  <div class="stack" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden>
+    <div class="card">
+      <h2>Device identifier</h2>
+      <div class="form">
+          <label>Device identifier<input value="Γιώργης"></label>
+      </div>
+      <button type="button" class="btn">Save identifier</button>
+    </div>
+    <div class="card">
+      <h2>Device PIN</h2>
+      <div class="form">
+          <label>Current PIN<input type="password"></label><label>New PIN<input type="password"></label><label>Confirm PIN<input type="password"></label>
+      </div>
+      <button type="button" class="btn">Change PIN</button>
+    </div>
+    <div class="card">
+      <h2>Diagnostics</h2>
+      <label class="check"><input type="checkbox" id="ui-diagnostics"> <span>Enable diagnostics</span></label>
+      <p class="muted small">Shows the Diagnostics page, with registers, raw capture, and logs, in the menu of every browser that uses this device.</p>
+    </div>
+    <div class="card">
+      <h2>MQTT</h2>
+      <div class="form">
+          <label>Broker address<input value="broker.local"></label><label>Port<input type="number" value="1883"></label>
+      </div>
+      <button type="button" class="btn">Save settings</button>
+    </div>
+    <div class="card">
+      <h2>Syslog</h2>
+      <div class="form">
+          <label>Host<input value="syslog.local"></label><label>Port<input type="number" value="5514"></label>
+      </div>
+      <button type="button" class="btn">Save settings</button>
+    </div>
+    <div class="card">
+      <h2>Wi-Fi</h2>
+      <div class="form">
+          <label>Home Wi-Fi name<input value="Home"></label><label>Home Wi-Fi password<input type="password"></label>
+      </div>
+      <button type="button" class="btn">Save and reboot</button>
+    </div>
+    <div class="card">
+      <h2>Device maintenance</h2>
+      <p class="muted small">These actions restart the ESP.</p>
+      <button type="button" class="btn">Restart ESP</button>
+      <button type="button" class="btn">Upload firmware</button>
+    </div>
+  </div>
+</section>
+
+<section class="container" id="view-diagnostics" hidden>
+  <h1>Diagnostics</h1>
+  <div class="stack">
+    <div class="card"><h2>Device log</h2><p class="muted">Connection details, raw capture, and logs.</p></div>
+    <div class="card" id="registers">
+      <h2>Registers</h2>
+      <div class="chip-row"><button type="button" class="chip" aria-pressed="true">Input</button><button type="button" class="chip" aria-pressed="false">Holding</button><button type="button" class="chip">Show decoded: on</button><button type="button" class="chip">Export input CSV</button><button type="button" class="chip">Export holding CSV</button></div>
+      <div class="form" style="margin-top:12px"><label>Search<input placeholder="Name, index, or value"></label></div>
+      <div class="table-wrap"><table><thead><tr><th>Index</th><th>Raw</th><th>Decoded</th><th>Name</th></tr></thead><tbody><tr><td>0</td><td>2</td><td>Battery Discharging</td><td>System Status</td></tr><tr><td>1</td><td>951</td><td>95.1 V</td><td>PV1 voltage</td></tr></tbody></table></div>
+    </div>
+  </div>
+</section>
+
 <footer class="container">
   <p class="footer-row">
     <span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1 · Mockup, not live firmware.</span>
-    <span class="footer-version">Version <span class="fw-version">1.3.4</span></span>
+    <span class="footer-version">Version <span class="fw-version">1.3.5</span></span>
   </p>
 </footer>
 
@@ -437,8 +598,8 @@ const BMS_GIORGIS = {
   avg_cell_voltage:3.268, delta_cell_voltage:0.012, mos_temp:18.5, errors:0,
   charge_mosfet:true, discharge_mosfet:true, last_update_ms:484,
   balancing_active:true, balance_current_a:-0.527, estimated_high_cell:5, estimated_low_cell:2,
-  estimate_valid:false, time_to_full_h:-1, time_to_empty_h:3.67,
-  trend_slope_pct_per_h:-4.2, trend_sample_count:4,
+  estimate_valid:true, time_to_full_h:-1, time_to_empty_h:20.28,
+  trend_slope_pct_per_h:-2.959, trend_sample_count:58,
   cells:[3.268,3.263,3.266,3.271,3.275,3.271,3.270,3.270,3.266,3.266,3.267,3.265,3.270,3.268,3.272,3.271]
 };
 const BMS_MAMA = {
@@ -447,8 +608,8 @@ const BMS_MAMA = {
   avg_cell_voltage:3.110, delta_cell_voltage:0.229, mos_temp:18.4, errors:0,
   charge_mosfet:true, discharge_mosfet:true, last_update_ms:82,
   balancing_active:false, balance_current_a:0, estimated_high_cell:null, estimated_low_cell:null,
-  estimate_valid:false, time_to_full_h:2.25, time_to_empty_h:-1,
-  trend_slope_pct_per_h:8.1, trend_sample_count:3,
+  estimate_valid:true, time_to_full_h:78.72, time_to_empty_h:-1,
+  trend_slope_pct_per_h:1.270, trend_sample_count:58,
   cells:[3.103,3.121,3.142,3.068,3.126,3.126,3.146,2.936,3.166,3.110,3.165,3.085,3.092,3.102,3.137,3.142]
 };
 
@@ -718,7 +879,7 @@ function renderFlow(s){
     setText('n-pv-w', '—'); setText('n-pv-hint', 'No data');
     setText('n-grid-w', '—'); setText('n-grid-hint', 'No data');
     setText('n-inv', 'Waiting'); setText('n-inv-hint', 'No data');
-    setText('n-batt-w', '—'); setText('n-batt-hint', 'No data');
+    setText('n-batt-w', '—'); setText('n-batt-hint', 'No data'); setText('n-batt-eta', '—');
     setText('n-load-w', '—'); setText('n-load-hint', 'No data');
     setSoc(0, true);
   } else {
@@ -731,6 +892,7 @@ function renderFlow(s){
     const battW = Math.abs(s.battW) >= FLOW_W ? fmt(Math.abs(s.battW),0) + ' W' : 'Idle';
     setText('n-batt-w', s.soc + '%');
     setText('n-batt-hint', battW + ' · ' + fmt(s.battV,2) + ' V · ' + f.batt);
+    setText('n-batt-eta', flowEtaText(s.bms || {}));
     setText('n-load-w', fmt(s.loadW,0) + ' W');
     setText('n-load-hint', fmt(s.loadPct,1) + '% · ' + (f.load ? f.loadFrom : 'idle'));
     setSoc(s.soc, false);
@@ -746,6 +908,15 @@ function renderFlow(s){
     : (s.mode === 'offline' ? 'No successful inverter read. Paths stay idle and values stay blank.' : ''));
 
   requestAnimationFrame(() => requestAnimationFrame(() => drawPaths(f, s)));
+}
+
+function flowEtaText(j){
+  const current = j.online ? Number(j.battery_current || 0) : 0;
+  if (Math.abs(current) <= 0.2) return '—';
+  const h = Number(current > 0 ? j.time_to_full_h : j.time_to_empty_h);
+  if (!Number.isFinite(h) || h < 0 || h > 1000) return '—';
+  const m = Math.round(h * 60);
+  return (current > 0 ? 'Full in ' : 'Empty in ') + Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
 }
 
 function orbBox(id, map){
@@ -856,7 +1027,7 @@ function renderBms(s){
     const n = Number(h);
     if (!Number.isFinite(n) || n < 0) return '—';
     const m = Math.max(0, Math.round(n * 60));
-    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+    return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
   };
   let etaLabel = '';
   let etaValue = '—';
@@ -899,11 +1070,59 @@ function initNavMenu(){
   window.matchMedia('(max-width:719px)').addEventListener('change', () => setOpen(false));
 }
 
-/* Mockup tabs are in-page anchors; the live UI sets aria-current from the URL. */
-document.querySelectorAll('nav a').forEach(a => a.addEventListener('click', () => {
-  document.querySelectorAll('nav a').forEach(x => x.removeAttribute('aria-current'));
-  a.setAttribute('aria-current', 'page');
-}));
+/* One hash picks the view and, in Settings, the tab. */
+const SETTINGS_TABS = ['favorites','inverter','bms','general'];
+const STAR_FIELDS = [...document.querySelectorAll('.field[data-key]')].map(el => {
+  const home = document.createComment(el.dataset.key);
+  el.before(home);
+  const name = el.querySelector('span')?.textContent || el.querySelector('label').firstChild.textContent;
+  const star = document.createElement('span');
+  star.className = 'star';
+  star.innerHTML = '<input type="checkbox"><i aria-hidden="true"></i>';
+  const box = star.firstChild;
+  box.setAttribute('aria-label', 'Favorite: ' + name.trim());
+  box.checked = ['i35','bovp'].includes(el.dataset.key);
+  box.addEventListener('change', showView);
+  el.append(star);
+  return {el, home, box, group: el.dataset.group};
+});
+
+function showView(){
+  const hash = location.hash.slice(1);
+  const tab = SETTINGS_TABS.includes(hash) ? hash : '';
+  const diagnostics = hash === 'diagnostics' || hash === 'registers';
+  const view = tab ? 'settings' : diagnostics ? 'diagnostics' : 'dashboard';
+  ['dashboard','settings','diagnostics'].forEach(v => { $('view-' + v).hidden = v !== view; });
+  document.querySelectorAll('#main-nav a').forEach(a => {
+    if (a.dataset.view === view) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (tab) SETTINGS_TABS.forEach(id => {
+    $('panel-' + id).hidden = id !== tab;
+    $('tab-' + id).setAttribute('aria-selected', String(id === tab));
+    $('tab-' + id).tabIndex = id === tab ? 0 : -1;
+  });
+  /* As in the live UI, a starred control is moved into Favorites, not copied. */
+  STAR_FIELDS.forEach(f => {
+    if (tab === 'favorites' && f.box.checked) $('fav-' + f.group).append(f.el);
+    else f.home.after(f.el);
+  });
+  ['inverter','bms'].forEach(g => { $('fav-' + g + '-card').hidden = !STAR_FIELDS.some(f => f.group === g && f.box.checked); });
+  $('fav-help').hidden = STAR_FIELDS.some(f => f.box.checked);
+  if (view === 'dashboard') renderFlow(SCENES[currentId]);
+}
+
+document.querySelectorAll('.page-tab').forEach((b, i, all) => {
+  b.addEventListener('click', () => { location.hash = b.dataset.panel; });
+  b.addEventListener('keydown', e => {
+    const to = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1}[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all[(to + all.length) % all.length].focus();
+  });
+});
+$('ui-diagnostics').addEventListener('change', e => { $('nav-diagnostics').hidden = !e.target.checked; });
+window.addEventListener('hashchange', showView);
 
 function applyScene(id){
   currentId = id;
@@ -919,6 +1138,7 @@ function applyScene(id){
 buildSwitcher();
 initNavMenu();
 applyScene('giorgis');
+showView();
 window.addEventListener('resize', () => renderFlow(SCENES[currentId]));
 </script>
 </body>

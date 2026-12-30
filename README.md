@@ -3,8 +3,13 @@
 ESP-IDF firmware that monitors a Growatt SPF3500/5000 ES over Modbus RTU
 via the HW-027 (MAX3232) RS-232 <-> TTL module, and publishes the live
 readings on the LAN, MQTT, and the JK-BMS over BLE. Current source
-version: `1.3.4` (`ESPGROWATT_VERSION` in `main/config.h`).
-The dashboard and JK-BMS page show live balancer activity and signed
+version: `1.3.5` (`ESPGROWATT_VERSION` in `main/config.h`).
+`1.3.5` release candidates were hardware-tested on `.231`, and final
+`1.3.5` is deployed to `.231` and `.232`. It combines Controls,
+JK-BMS and Settings into one [Settings page](docs/web-ui.md#settings-page)
+with a Favorites tab, and moves Registers into a Diagnostics page that
+stays out of the menu until enabled.
+The dashboard and the BMS settings tab show live balancer activity and signed
 amps. [High/low cells are estimates](docs/jk-bms-ble.md#live-balancing-get-jk_bms),
 not IDs reported by the BMS.
 `1.3.4` adds [reset and memory diagnostics](docs/web-ui.md#boot-diagnostics),
@@ -48,8 +53,8 @@ A zero panic count does not rule out a watchdog reset.
 - State-changing HTTP, MQTT, and TCP commands require the device PIN.
   The first PIN is set with `POST /pin`. Later mutations send
   `X-ESPGrowatt-Pin`. Until a PIN is set, other mutations return 401.
-  Set or change the PIN on the Settings page. The UI keeps it in
-  `sessionStorage` for later mutations. The Controls page writes
+  Set or change the PIN under Settings > General Settings. The UI keeps it in
+  `sessionStorage` for later mutations. The Inverter settings tab writes
   holding registers while polling is enabled.
 - Sends RFC 5424 UDP syslog to `10.0.0.2:5514` by default (level INFO,
   tag `ESPGrowatt`). Configure via `POST /syslog_config` / `GET /syslog_status`.
@@ -70,49 +75,12 @@ A zero panic count does not rule out a watchdog reset.
   Collector content was not readable, so the boot_diag syslog lines
   were not observed on the collector. RC — deployed to `.231` for
   verification; not committed; not sent to `.232`.
--   1.3.2-rc1: trend-only SOC estimate computed on the inverter from a RAM
-  ring buffer of 256 `0x02` samples (≥30 s apart, least-squares SOC vs.
-  time). RAM-only (no NVS); estimate resets on reboot.
-  1.3.2-rc3: the sample ring is allocated in PSRAM (internal-heap
-  fallback); JK frame parse updates live state under the app-state lock
-  instead of copying a full BMS struct onto the `jk_bms_ble` task stack;
-  `GET /jk_bms` formats `last_update_ms` with `%llu`.
-  1.3.2-rc6: hour fields are filled as soon as a slope exists
-  (≥2 samples, non-zero span, fresh < 15 s), even
-  before the strict 10-sample / 300 s gate. `GET /jk_bms`
-  exposes those provisional `time_to_full_h` / `time_to_empty_h`
-  values while fresh, plus `trend_slope_pct_per_h` and
-  `trend_sample_count`. `estimate_valid` remains the strict flag
-  (≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h, fresh < 15 s).
-  1.3.2-rc9: MQTT retained topics `sensor/jk-bms_time_to_full/state` /
-  `sensor/jk-bms_time_to_empty/state` publish those same hour fields
-  as `%.2f` whenever JK is fresh, including provisional hours and
-  `-1` for a direction with no estimate. When fresh with no
-  provisional result, both topics publish `-1` / `-1` so retained
-  values cannot leave a stale ETA. `trend_valid` is not the MQTT
-  publish gate. 1.3.2-rc10: provisional hours also require
-  `|slope| >= 0.1` %/h; non-finite or `> 1000` h results are
-  rejected so a near-zero slope cannot publish absurd hours.
-  The web dashboard BMS ETA card shows only Full while charging
-  or Empty while discharging, not both labels at once. The
-  `/jk-bms` page shows only the relevant direction and does not
-  require `estimate_valid`.
-  Historical `.231`
-  `GET /jk_bms` shortly after the first rc5 boot: online, SOC 36,
-  `time_to_full_h` -1, `time_to_empty_h` -1,
-  `estimate_valid` false, `trend_sample_count` 8. Last
-  recorded `GET /jk_bms` snapshots from the 1.3.2
-  verification remain historical: `.231` online, SOC 37,
-  current 28.4, `time_to_full_h` 6.68, `time_to_empty_h` -1,
-  `estimate_valid` true; `.232` online, SOC 40, current
-  33.31, `time_to_full_h` 3.0, `time_to_empty_h` -1,
-  `estimate_valid` false. After the
-  `.231` OTA of `1.3.2-rc5`, `GET /jk_bms`
-  reported connected/online, 16 cells, SOC 30 then 29–30, ~53.4 V,
-  `errors` 0, `settings_valid` true, `trend_sample_count` 6, and
-  `estimate_valid` false because the RAM trend buffer needs more
-  samples so soon after reboot. That live observation is historical
-  relative to the rc6 source change.
+- Estimates battery time to full or empty from pack size
+  (nominal Ah × cells × 3.2 V), signed power averaged over 60 s, and SOC.
+  There is no estimate while average power is within ±15 W. The result is
+  in `GET /jk_bms`, on MQTT, and in the web UI, which shows only Full
+  while charging or Empty while discharging. See
+  [the calculation](docs/jk-bms-ble.md#time-to-full--empty).
 
 ## Wiring (HW-027)
 

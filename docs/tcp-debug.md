@@ -40,5 +40,5 @@ are also streamed to any connected TCP client as they happen.
 or stuck debug client is closed so it cannot hold a socket forever
 and starve HTTP/MQTT of the lwIP table. Interactive sessions stay up
 while the client keeps sending. The command set is unchanged.
-Current source is `1.3.4`. The inverter's 5 s HTTP socket waits
+Current source is `1.3.5`. The inverter's 5 s HTTP socket waits
 do not apply to TCP debug.

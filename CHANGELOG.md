@@ -2,6 +2,35 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.5 (final — deployed to `.231` and `.232`) — 2026-12-30
+
+- **Settings redesign (inverter web UI):**
+  - Unified Controls, JK-BMS, and Settings into a single tabbed
+    `/settings` page with **Favorites**, **Inverter**, **BMS**, and
+    **General** tabs.
+  - Added `/ui_prefs` endpoint and NVS persistence for per-field
+    favorites and the diagnostics visibility toggle.
+  - Added `/diagnostics` page (holding Registers, raw capture, device
+    errors, recent log, TCP debug info, and Reboot), hidden from the
+    navigation menu until enabled.
+- **JK-BMS ETA calculation:**
+  - Replaced SOC-slope linear regression with an energy-based estimate:
+    pack size (`nominal Ah × cells × 3.2 V`) × 60 s rolling-average
+    watts × SOC, with a ±15 W deadband.
+- **Power Flow chart (inverter web UI):**
+  - Repositioned labels clear of all connecting lines on desktop and
+    mobile: Solar label moved to the right of the Solar icon, and
+    Inverter label placed in the bottom-right corner under Load.
+  - Equalized vertical spacing so Solar→Inverter and Inverter→Battery
+    icon-centre distances match across viewports.
+  - Added a `Full in Xh YYm` / `Empty in Xh YYm` (or `—`) ETA line to
+    the Battery node and switched ETA formatting to two-digit minutes.
+- **Version & hardware testing:**
+  - Bumped `ESPGROWATT_VERSION` and `DISPLAY_VERSION` to `1.3.5`.
+  - Release candidates `1.3.5-rc2` (kWh ETA) and `1.3.5-rc3` (Power Flow
+    layout) were verified on `.231` on 2026-12-30; final `1.3.5` is
+    being deployed to `.231` and `.232` at release.
+
 ## 1.3.4 follow-up (display only; built, not deployed or verified on hardware)
 
 - Home view 2 (two devices per page) now shows the same fields as view 1

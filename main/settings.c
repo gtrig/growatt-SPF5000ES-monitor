@@ -5,6 +5,7 @@
 #include "config.h"
 #include "nvs.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -246,6 +247,82 @@ void settings_save_wifi(void) { settings_save_internal(); }
 void settings_save_device_id(void) { settings_save_internal(); }
 void settings_save_pin(void) { settings_save_internal(); }
 void settings_save_syslog(void) { settings_save_internal(); }
+
+bool ui_favorites_valid(const char *list)
+{
+    if (!list || strlen(list) > UI_FAVS_MAX_LEN) return false;
+    if (!list[0]) return true;
+    size_t count = 0;
+    for (const char *key = list; ; ) {
+        size_t len = strcspn(key, ",");
+        if (len < 2 || len > UI_FAV_KEY_MAX || ++count > UI_FAVS_MAX_COUNT) return false;
+        if (key[0] < 'a' || key[0] > 'z') return false;
+        for (size_t i = 1; i < len; i++) {
+            char c = key[i];
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+        }
+        for (const char *seen = list; seen < key; seen += strcspn(seen, ",") + 1) {
+            if (strcspn(seen, ",") == len && memcmp(seen, key, len) == 0) return false;
+        }
+        if (!key[len]) return true;
+        key += len + 1;
+    }
+}
+
+/* Missing keys are defaults (no favorites, diagnostics off), not errors. */
+static esp_err_t read_ui_prefs(nvs_handle_t handle, char *favorites, size_t size, bool *diagnostics)
+{
+    uint8_t diag = 0;
+    esp_err_t err = nvs_get_str(handle, "ui_favs", favorites, &size);
+    if (err == ESP_ERR_NVS_NOT_FOUND) favorites[0] = '\0';
+    else if (err != ESP_OK) return err;
+    if (!ui_favorites_valid(favorites)) favorites[0] = '\0';
+    err = nvs_get_u8(handle, "ui_diag", &diag);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) return err;
+    *diagnostics = diag != 0;
+    return ESP_OK;
+}
+
+esp_err_t settings_load_ui_prefs(char *favorites, size_t size, bool *diagnostics)
+{
+    favorites[0] = '\0';
+    *diagnostics = false;
+    nvs_handle_t handle = 0;
+    esp_err_t err = nvs_open(NS, NVS_READONLY, &handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    err = read_ui_prefs(handle, favorites, size, diagnostics);
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t settings_save_ui_prefs(const char *favorites, const bool *diagnostics)
+{
+    char *old = heap_caps_malloc(UI_FAVS_MAX_LEN + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!old) return ESP_ERR_NO_MEM;
+    nvs_handle_t handle = 0;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        heap_caps_free(old);
+        return err;
+    }
+    bool old_diag = false;
+    /* An unreadable old value must not block saving a new one. */
+    bool known = read_ui_prefs(handle, old, UI_FAVS_MAX_LEN + 1, &old_diag) == ESP_OK;
+    bool changed = false;
+    if (favorites && (!known || strcmp(old, favorites) != 0)) {
+        err = nvs_set_str(handle, "ui_favs", favorites);
+        changed = true;
+    }
+    if (err == ESP_OK && diagnostics && (!known || old_diag != *diagnostics)) {
+        err = nvs_set_u8(handle, "ui_diag", *diagnostics ? 1 : 0);
+        changed = true;
+    }
+    if (err == ESP_OK && changed) err = nvs_commit(handle);
+    nvs_close(handle);
+    heap_caps_free(old);
+    return err;
+}
 
 /* Boot diagnostics: separate keys, never overwritten by settings_save_*().
  * Best-effort: failures are logged, boot continues. */

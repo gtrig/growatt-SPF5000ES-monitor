@@ -15,12 +15,13 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.3.4`
+The home header shows the display firmware version as `ESPGrowatt v1.3.5`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.3.4 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.3.5 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`. The web balancer
-summary and reliability changes are inverter-only. Display source
-`1.3.4` replaces the Inverter tab's four priority buttons with
+summary and reliability changes are inverter-only. `1.3.5` mirrors the
+inverter release version bump (inverter release candidates were
+hardware-tested on `.231` and final `1.3.5` is deployed to `.231`/`.232`). `1.3.4` replaced the Inverter tab's four priority buttons with
 [two source-priority dropdowns](#what-it-does). Final `1.3.4` was OTA'd
 to display `.230` (`ota_0`, `boot_count` 710, `health_ok` true; verified
 via HTTP endpoints only — on-screen touch dropdowns remain a user visual
@@ -29,7 +30,7 @@ See the [device snapshot](../docs/README.md#current-status) for installed versio
 
 Display ETA consumes the inverter MQTT ETA topics.
 The inverter publishes those topics whenever JK is
-fresh, including provisional hours, and rejects absurd hours.
+fresh, and rejects absurd hours.
 Display source rejects non-finite / `> 1000` h MQTT hours in
 `battery_estimate_minutes()`. Historical `.231`
 interrupt-watchdog reboots remain a known open issue; the

@@ -1,5 +1,5 @@
 function tt(key, vars){ return (typeof t === 'function') ? t(key, vars) : key; }
-let state = {polling_enabled:true,modbus_online:false,poll_count:0,failure_count:0,last_poll_ms:0,last_error:'',input:[],holding:[],log:[],wifi_mode:'AP',jk:{},mqtt:{},syslog:{}};
+let state = {polling_enabled:true,modbus_online:false,poll_count:0,failure_count:0,last_poll_ms:0,last_error:'',input:[],holding:[],log:[],wifi_mode:'AP',jk:{},mqtt:null,syslog:null};
 let currentTab = 'input';
 let pollBusy = false;
 let fetchFailed = false;
@@ -16,6 +16,8 @@ const CHARGE_CFG = ['Solar first','Solar and utility','Only solar'];
 const BATT_TYPE = ['AGM','Flooded','User-Defined','Lithium','User-Defined 2'];
 const OUTPUT_VOLT = {0:'208 V',1:'230 V',2:'240 V',3:'220 V'};
 const AC_INPUT = ['Appliance','UPS','Generator'];
+/* Holding address to control id. Favorites use the key i<address>. */
+const SETTING_IDS = {0:'set-output-enable',1:'set-output-config',2:'set-charge-config',3:'set-out-start',4:'set-out-end',5:'set-chg-start',6:'set-chg-end',7:'set-pv-mode',8:'set-ac-input',15:'set-language',18:'set-output-volt',19:'set-output-freq',20:'set-overload-restart',21:'set-overtemp-restart',22:'set-buzzer',30:'set-address',34:'set-max-charge',35:'set-bulk',36:'set-float',37:'set-bat-low',38:'set-ac-charge',39:'set-battery-type',45:'set-year',46:'set-month',47:'set-day',48:'set-hour',49:'set-minute',50:'set-second',72:'set-weekday',81:'set-batt-count',82:'set-cutoff',95:'set-bat-back',96:'set-bypass',97:'set-power-save',104:'set-backlight',106:'set-li-protocol',107:'set-source-beep',108:'set-eq-enable',109:'set-eq-volt',110:'set-eq-time',111:'set-eq-timeout',112:'set-eq-interval'};
 const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
 const JK_ERROR_NAMES = ['Wire resistance','MOSFET overtemperature','Cell count is not equal to settings','Current sensor anomaly','Battery is fully charged','Battery pack overvoltage','Charge overcurrent','Charge short circuit','Charge overtemperature','Charge undertemperature','Coprocessor communication error','Cell undervoltage','Battery pack undervoltage','Discharge overcurrent','Discharge short circuit','Discharge overtemperature','Charging MOSFET abnormal','Discharging MOSFET abnormal','GPS disconnected','Modify password in time','Discharge on failed','Battery overtemperature','Temperature sensor anomaly','PL module anomaly','SCP release failed','Discharge OCP II','Discharge OCP III','Discharge undertemperature alarm','GPS remote lock'];
 const GROWATT_FAULTS = {1:'Fan is locked',2:'Over temperature',3:'Battery voltage is too high',4:'Battery voltage is too low',5:'Output short circuited',6:'Output voltage is too high',7:'Overload time out',8:'Bus voltage is too high',9:'Bus soft start failed',51:'Over current or surge',52:'Bus voltage is too low',53:'Inverter soft start failed',55:'Over DC voltage in AC output',56:'Battery connection is open',57:'Current sensor failed',58:'Output voltage is too low',60:'Negative power fault',61:'PV voltage is too high',62:'Internal communication error',80:'CAN fault',81:'Host loss'};
@@ -66,10 +68,16 @@ function energyKwh(hi){
   return ((((regs[hi] || 0) << 8) | (regs[hi + 1] || 0)) * 0.1);
 }
 function fmt(v, d){ return Number(v).toFixed(d); }
+/* A starred control moves to the Favorites form while that tab is open, so
+ * each settings form is the home form plus its Favorites form. */
+const FAV_FORM = {'settings-form':'fav-inverter', 'jk-config-form':'fav-bms'};
 function editing(formId){
-  const form = $(formId);
   const active = document.activeElement;
-  return !!(form && active && form.contains(active) && active.tagName !== 'BUTTON');
+  if (!active || active.tagName === 'BUTTON' || active.classList.contains('star-box')) return false;
+  return [formId, FAV_FORM[formId]].some(id => $(id)?.contains(active));
+}
+function formControls(formId){
+  return [formId, FAV_FORM[formId]].flatMap(id => [...($(id)?.querySelectorAll('input:not(.star-box),select,button') || [])]);
 }
 function ageText(ms){
   if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -181,7 +189,7 @@ async function ensurePin(){
     const status = await fetchJson('/pin_status');
     if (!status) return false;
     if (!status.set) {
-      if ($('pin-form')) {
+      if (settingsTab === 'general') {
         setText('pin-save-status', tt('set.pin_first'));
         $('pin-new') && $('pin-new').focus();
       } else {
@@ -237,7 +245,7 @@ async function postFetch(url, options){
 }
 
 function markNav(){
-  const path = location.pathname === '/metrics' ? '/' : ((location.pathname === '/wifi' || location.pathname === '/mqtt') ? '/settings' : location.pathname);
+  const path = location.pathname === '/metrics' ? '/' : location.pathname;
   document.querySelectorAll('nav a').forEach(a => {
     const href = a.getAttribute('href');
     if (href === path) a.setAttribute('aria-current', 'page');
@@ -518,12 +526,14 @@ function renderFlow(){
   if (!bmsOnline()) {
     setText('n-batt-w', '—');
     setText('n-batt-hint', bmsFlowText());
+    setText('n-batt-eta', '—');
     setSocRing(0, true);
   } else {
     const soc = Number(state.jk.soc || 0);
     const battW = Math.abs(bmsPower());
     setText('n-batt-w', soc + '%');
     setText('n-batt-hint', (battW >= FLOW_W ? fmt(battW,0) + ' W' : tt('flow.idle')) + ' · ' + fmt(state.jk.battery_voltage || 0, 2) + ' V · ' + f.batt);
+    setText('n-batt-eta', flowEtaText(state.jk));
     setSocRing(soc, false);
   }
 
@@ -746,8 +756,7 @@ function renderSettings(){
   if (!$('settings-form')) return;
   const ready = !!(state.holding_valid && hasGoodRead());
   const polling = isPolling();
-  const form = $('settings-form');
-  form.querySelectorAll('input,select,button').forEach(el => { el.disabled = !ready || !polling || settingsBusy; });
+  formControls('settings-form').forEach(el => { el.disabled = !ready || !polling || settingsBusy; });
   if (!ready) {
     setText('settings-note', tt('ctrl.settings_locked'));
     return;
@@ -862,11 +871,19 @@ async function saveSettings(){
     changes.sort((a, b) => (a.addr === 95 ? -1 : b.addr === 95 ? 1 : 0));
   }
   if (!changes.length) {
+    settingsDirty = false;
     setText('settings-status', tt('ctrl.no_change'));
     return;
   }
-  const summary = changes.map(item => item.label).join(', ');
-  if (!confirm(tt('ctrl.confirm', {summary: summary}))) return;
+  const invalid = changes.find(item => !$(SETTING_IDS[item.addr]).checkValidity());
+  if (invalid) {
+    setText('settings-status', tt('fav.invalid', {label: invalid.label}));
+    return;
+  }
+  const {shown, others} = splitByFavorites(changes, item => SETTING_IDS[item.addr]);
+  const summary = shown.map(item => item.label).join(', ');
+  const also = others.length ? '\n' + tt('fav.also', {tab: tt('tab.inverter'), list: others.map(item => item.label).join(', ')}) : '';
+  if (!confirm(tt('ctrl.confirm', {summary: summary}) + also)) return;
   settingsBusy = true;
   renderSettings();
   const failed = [];
@@ -919,9 +936,8 @@ function renderTables(){
 
 function bmsEtaText(j){
   /* Direction from pack current only. Charging shows full ETA,
-   * discharging shows empty ETA. Do not require estimate_valid —
-   * provisional hours from GET /jk_bms are enough. No fallback to
-   * the other direction. */
+   * discharging shows empty ETA. No fallback to the other
+   * direction. */
   if (!j || !j.online) return '—';
   const current = Number(j.battery_current || 0);
   const fullH = Number(j.time_to_full_h);
@@ -939,7 +955,17 @@ function formatEtaHours(hours){
   const h = Number(hours);
   if (!Number.isFinite(h) || h < 0 || h > 1000) return '—';
   const totalMinutes = Math.max(0, Math.round(h * 60));
-  return Math.floor(totalMinutes / 60) + 'h ' + (totalMinutes % 60) + 'm';
+  return Math.floor(totalMinutes / 60) + 'h ' + String(totalMinutes % 60).padStart(2, '0') + 'm';
+}
+
+function flowEtaText(j){
+  /* Battery line in the power flow: same direction rule as the BMS ETA
+   * card. A missing estimate shows — alone, without a direction. */
+  const current = Number(j.battery_current || 0);
+  if (Math.abs(current) <= 0.2) return '—';
+  const time = formatEtaHours(current > 0 ? j.time_to_full_h : j.time_to_empty_h);
+  if (time === '—') return time;
+  return tt(current > 0 ? 'flow.full_in' : 'flow.empty_in', {t: time});
 }
 
 function renderDashBmsEta(j){
@@ -1064,6 +1090,7 @@ function renderDashBms(){
 function renderJk(){
   const j = state.jk || {};
   if (!$('jk-summary-status')) return;
+  if (!state.jkRequestedAt && !state.jkFetchFailed) { renderJkConfig(j); return; }
   const balanceMark = renderBalance(j);
   const jkStatus = j.enabled === false ? tt('bms.disabled') : (j.online ? tt('bms.connected') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected')));
   setText('jk-summary-status', jkStatus);
@@ -1078,8 +1105,7 @@ function renderJk(){
   /* JK-BMS ETA card (distinct from the dashboard BMS ETA block): reuse the
    * existing GET /jk_bms poll via state.jk — no new fetch. bmsEtaText()
    * shows 'ETA full Xh Ym' only while charging and 'ETA empty Xh Ym' only
-   * while discharging, including provisional hours when estimate_valid is
-   * still false. Slope and sample count are shown whenever the BMS is
+   * while discharging. Slope and sample count are shown whenever the BMS is
    * online (fresh GET /jk_bms data), otherwise cleared. */
   setText('jk-eta', bmsEtaText(j));
   if (j.online) {
@@ -1186,11 +1212,15 @@ function applyJkCommandVisibility(j){
   document.querySelectorAll('[data-jk-cmd]').forEach(el => {
     const cmd = parseInt(el.getAttribute('data-jk-cmd'), 16);
     el.hidden = !jkCommandSupported(j, cmd);
+    if (el.parentElement.classList.contains('field')) el.parentElement.hidden = el.hidden;
   });
   document.querySelectorAll('.jk-config-group').forEach(group => {
     const fields = [...group.querySelectorAll('label')];
     group.hidden = fields.length > 0 && fields.every(label => label.hidden);
   });
+  const unsupported = document.querySelectorAll('#fav-bms .field[hidden]').length;
+  if ($('fav-unsupported')) $('fav-unsupported').hidden = !unsupported;
+  setText('fav-unsupported', unsupported ? tt('fav.unsupported', {n: unsupported}) : '');
 }
 
 function jkSoftwareMajor(j){
@@ -1202,7 +1232,7 @@ function renderJkConfig(j){
   if (!form) return;
   const ready = !!(j.online && j.settings_valid && j.device_info_valid && jkSoftwareMajor(j) >= 11);
   applyJkCommandVisibility(j);
-  form.querySelectorAll('input,button').forEach(el => { el.disabled = !ready || jkConfigBusy; });
+  formControls('jk-config-form').forEach(el => { el.disabled = !ready || jkConfigBusy; });
   if (!ready) {
     jkConfigDirty = false;
     if (j.enabled === false) setText('jk-config-status', tt('jk.cfg_connect'));
@@ -1238,11 +1268,11 @@ async function saveJkConfig(event){
     const next = isSwitch ? (el.checked ? 1 : 0) : Number(el.value);
     const prev = isSwitch ? (j[prop] ? 1 : 0) : Number(j[prop]);
     if (!Number.isFinite(next)) {
-      setText('jk-config-status', tt('jk.cfg_number'));
+      setText('jk-config-status', controlName(el) + ': ' + tt('jk.cfg_number'));
       return;
     }
     if (kind === 'int' && !Number.isInteger(next)) {
-      setText('jk-config-status', tt('jk.cfg_int'));
+      setText('jk-config-status', controlName(el) + ': ' + tt('jk.cfg_int'));
       return;
     }
     const tolerance = kind === 'int' || isSwitch ? 0 : 0.0005;
@@ -1254,7 +1284,18 @@ async function saveJkConfig(event){
     return;
   }
   const risky = changes.some(([key, next]) => ((key === 'charging' || key === 'discharging') && next === 0) || key === 'cell_count' || key === 'capacity_ah' || key === 'emergency' || key === 'disable_temp_sensors' || key === 'disable_pcl' || key === 'gps_lock_charging' || key === 'gps_lock_discharging');
-  if (risky && !confirm(tt('jk.cfg_risky'))) return;
+  const elementFor = ([key]) => $(JK_CONFIG_FIELDS.find(field => field[0] === key)[1]);
+  const invalid = changes.map(elementFor).find(el => !el.checkValidity());
+  if (invalid) {
+    setText('jk-config-status', tt('fav.invalid', {label: controlName(invalid)}));
+    return;
+  }
+  const {others} = splitByFavorites(changes, change => elementFor(change).id);
+  const questions = [];
+  if (others.length) questions.push(tt('fav.also', {tab: tt('tab.bms'), list: others.map(change => controlName(elementFor(change))).join(', ')}));
+  if (risky) questions.push(tt('jk.cfg_risky'));
+  else if (others.length) questions.push(tt('fav.continue'));
+  if (questions.length && !confirm(questions.join('\n'))) return;
   jkConfigBusy = true;
   renderJkConfig(j);
   let error = '';
@@ -1279,8 +1320,8 @@ async function saveJkConfig(event){
 }
 
 function renderMqtt(){
-  const m = state.mqtt || {};
-  if (!$('mqtt-host')) return;
+  const m = state.mqtt;
+  if (!m || !$('mqtt-host')) return;
   const mqttLabel = m.connected ? tt('set.mqtt_connected') : (m.enabled ? tt('set.mqtt_connecting') : tt('set.mqtt_none'));
   setText('mqtt-status', mqttLabel);
   setHtml('mqtt-card-status', 'MQTT: <b>' + mqttLabel + '</b>');
@@ -1299,8 +1340,8 @@ function renderMqtt(){
 }
 
 function renderSyslog(){
-  const s = state.syslog || {};
-  if (!$('syslog-host')) return;
+  const s = state.syslog;
+  if (!s || !$('syslog-host')) return;
   const levelNames = [tt('set.debug'), tt('set.info'), tt('set.warn'), tt('set.error')];
   const level = (s.level != null && levelNames[s.level] !== undefined) ? levelNames[s.level] : (s.level != null ? tt('set.level_n', {n: s.level}) : '—');
   const syslogLine = (s.host || '—') + (s.port ? ':' + s.port : '') + ' · ' + (s.tag || '—') + ' · ' + level + ' · ' + tt('set.syslog_sent') + ' ' + (s.sent ?? 0) + ' / ' + tt('set.syslog_dropped') + ' ' + (s.dropped ?? 0) + (s.queued != null ? ' · ' + tt('set.syslog_queued') + ' ' + s.queued : '');
@@ -1321,8 +1362,8 @@ function renderDeviceId(){
 }
 
 function renderWifi(){
-  const w = state.wifi || {};
-  if (!$('wifi-current')) return;
+  const w = state.wifi;
+  if (!w || !$('wifi-current')) return;
   setText('wifi-mode', w.mode || '—');
   setText('wifi-sta', w.sta_connected ? tt('set.wifi_connected', {ip: w.sta_ip}) : tt('set.wifi_off'));
   setText('wifi-current', w.sta_ssid ? (w.sta_connected && w.sta_ip ? tt('set.home_ip', {ssid: w.sta_ssid, ip: w.sta_ip}) : tt('set.home_ssid', {ssid: w.sta_ssid})) : tt('set.ap', {ssid: w.ap_ssid || 'ESPGrowatt-Test'}));
@@ -1373,47 +1414,277 @@ function renderAll(){
 
 let versionLoaded = false;
 let rawScanUntil = 0;
+let settingsTab = null; // open tab on /settings, null on other pages
+
+/* On /settings only the open tab's data is requested. Read at each step, so
+ * a tab switch during a poll also stops the rest of the old tab's requests. */
+function wants(what){
+  if (!settingsTab) return what === 'jk' && !!$('dash-bms-status');
+  if (settingsTab === 'favorites') return what === 'jk' && STARS.some(star => star.group === 'bms' && isStarred(star.key));
+  if (settingsTab === 'bms') return what === 'jk' || what === 'jkScan';
+  return settingsTab === 'general' && what === 'general';
+}
 
 async function pollAll(){
   if (document.hidden || pollBusy || settingsBusy || performance.now() < rawScanUntil) return;
   pollBusy = true;
+  const tab = settingsTab;
   try {
     // Share one budget across sequential GETs, even on the settings page.
     const deadline = performance.now() + JSON_TIMEOUT_MS;
+    if (!prefsLoaded) await loadPrefs(deadline);
+    // Every page needs status for the header, the banner, and the device id.
     const s = await fetchJson('/status.json', deadline);
     if (s) { state = Object.assign(state, s); fetchFailed = false; }
     else fetchFailed = true;
-    if ($('jk-summary-status') || $('dash-bms-status') || $('flow-card') || $('m-batt-v')) {
+    if (wants('jk')) {
       const requestedAt = Date.now();
       const jk = await fetchJson('/jk_bms', deadline);
       if (jk) { state.jk = jk; state.jkRequestedAt = requestedAt; state.jkFetchFailed = false; }
       else state.jkFetchFailed = true;
     }
-    if ($('mqtt-host')) {
+    if (wants('general')) {
       const mqtt = await fetchJson('/mqtt_status', deadline);
       if (mqtt) state.mqtt = mqtt;
     }
-    if ($('syslog-host')) {
+    if (wants('general')) {
       const syslog = await fetchJson('/syslog_status', deadline);
       if (syslog) state.syslog = syslog;
     }
-    if ($('wifi-current')) {
+    if (wants('general')) {
       const wifi = await fetchJson('/wifi_status', deadline);
       if (wifi) state.wifi = wifi;
     }
-    if ($('pin-form')) await renderPin(deadline);
-    if ($('wifi-scan-results')) await renderWifiScan(deadline);
+    if (wants('general')) await renderPin(deadline);
+    if (wants('general')) await renderWifiScan(deadline);
     if (!versionLoaded) {
       const ver = await fetchJson('/version', deadline);
       if (ver && ver.ui) document.querySelectorAll('.fw-version').forEach(el => { el.textContent = ver.ui; });
       if ($('diag-version') && ver) setText('diag-version', (ver.ui || ver.version) + ' · ' + ver.partition);
       if (ver) versionLoaded = true;
     }
-    if ($('jk-scan-devices')) await renderScan(deadline);
+    if (wants('jkScan')) await renderScan(deadline);
     renderAll();
   } finally {
     pollBusy = false;
   }
+  if (tab !== settingsTab) pollAll();
+}
+
+/* ---- Settings tabs ---- */
+const SETTINGS_TABS = ['favorites','inverter','bms','general'];
+
+function showSettingsTab(){
+  if (!$('settings-tabs')) return;
+  const hash = location.hash.slice(1);
+  const next = SETTINGS_TABS.includes(hash) ? hash : 'favorites';
+  if (next === settingsTab) return;
+  settingsTab = next;
+  document.querySelectorAll('.page-tab').forEach(btn => {
+    const on = btn.dataset.panel === next;
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+    $('panel-' + btn.dataset.panel).hidden = !on;
+  });
+  renderFavorites();
+}
+
+function initSettingsTabs(){
+  const bar = $('settings-tabs');
+  if (!bar) return;
+  const tabs = [...bar.querySelectorAll('.page-tab')];
+  bar.addEventListener('click', e => {
+    const btn = e.target.closest('.page-tab');
+    if (btn && btn.dataset.panel !== settingsTab) location.hash = btn.dataset.panel;
+  });
+  bar.addEventListener('keydown', e => {
+    const at = tabs.indexOf(document.activeElement);
+    const to = {ArrowRight:at + 1, ArrowLeft:at - 1, Home:0, End:tabs.length - 1}[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    tabs[(to + tabs.length) % tabs.length].focus();
+  });
+  window.addEventListener('hashchange', () => { showSettingsTab(); renderAll(); pollAll(); });
+  showSettingsTab();
+}
+
+/* ---- Favorites and the diagnostics flag (GET/POST /ui_prefs) ----
+ * There is one element per control. While Favorites is open the starred
+ * controls, their Save button and status line sit in the Favorites forms; on
+ * any other tab they are back home. Values, limits, disabled state and the
+ * save code therefore cannot differ between the two places. */
+const STARS = [];           // {key, group, input, field, home, dest}
+let savedFavorites = [];    // device list, including keys this UI does not know
+const pendingStars = new Map();
+let savedDiagnostics = localStorage.getItem('espgrowatt-diag') === '1';
+let pendingDiagnostics = null;
+let prefsLoaded = false;
+let prefsBusy = false;
+let prefsTimer;
+let toastTimer;
+
+function controlName(el){
+  const label = el.closest('label');
+  return (label?.querySelector('[data-i18n]') || label)?.textContent.trim() || '';
+}
+function isStarred(key){ return pendingStars.has(key) ? pendingStars.get(key) : savedFavorites.includes(key); }
+function splitByFavorites(changes, idOf){
+  const visible = change => settingsTab !== 'favorites' || !!$(idOf(change)).closest('#panel-favorites');
+  return {shown: changes.filter(visible), others: changes.filter(change => !visible(change))};
+}
+
+function initStars(){
+  if (!$('settings-form')) return;
+  const add = (key, group, id, dest) => {
+    const input = $(id);
+    const label = input && input.closest('label');
+    if (!label) return;
+    const field = document.createElement('div');
+    field.className = 'field';
+    label.before(field);
+    const star = document.createElement('span');
+    star.className = 'star';
+    star.innerHTML = '<input type="checkbox" class="star-box"><i aria-hidden="true"></i>';
+    field.append(label, star);
+    const box = star.firstChild;
+    // Keep star events away from the form handlers that mark edits.
+    ['input','change'].forEach(type => star.addEventListener(type, e => e.stopPropagation()));
+    box.addEventListener('change', () => toggleStar(key, box));
+    STARS.push({key, group, input, field, box, dest, home: document.createComment(key)});
+  };
+  add('poll', 'inverter', 'poll-interval', $('fav-poll'));
+  const inverterGrid = $('fav-inverter').firstElementChild;
+  const bmsGrid = $('fav-bms').firstElementChild;
+  Object.keys(SETTING_IDS).forEach(addr => add('i' + addr, 'inverter', SETTING_IDS[addr], inverterGrid));
+  JK_CONFIG_FIELDS.forEach(([, id]) => add('b' + id.slice('jk-cfg-'.length), 'bms', id, bmsGrid));
+  // Favorites follow the order of the home tabs.
+  STARS.sort((a, b) => a.field.compareDocumentPosition(b.field) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  // The Save button and messages travel with the controls.
+  [['settings-note','fav-inverter',true],['settings-save-row','fav-inverter'],['settings-status','fav-inverter'],
+   ['jk-config-save-row','fav-bms'],['jk-config-status','fav-bms']].forEach(([id, form, first]) => {
+    SAVE_PARTS.push({el: $(id), form: $(form), first, home: document.createComment(id)});
+  });
+}
+const SAVE_PARTS = [];
+
+function place(node, home, dest, before){
+  if (dest) {
+    if (dest.contains(node)) return;
+    node.before(home);
+    dest.insertBefore(node, before || null);
+  } else if (home.parentNode) home.replaceWith(node);
+}
+
+function renderFavorites(){
+  if (!STARS.length) return;
+  const open = settingsTab === 'favorites';
+  const next = new Map(); // next placed sibling per grid, walking backwards
+  for (let i = STARS.length - 1; i >= 0; i--) {
+    const star = STARS[i];
+    const on = isStarred(star.key);
+    const name = tt('fav.star', {name: controlName(star.input)});
+    star.box.checked = on;
+    star.box.setAttribute('aria-label', name);
+    star.box.title = name;
+    place(star.field, star.home, open && on ? star.dest : null, next.get(star.dest));
+    if (open && on) next.set(star.dest, star.field);
+  }
+  const has = id => $(id).querySelector('.field') !== null;
+  SAVE_PARTS.forEach(part => place(part.el, part.home, open && has(part.form.id) ? part.form : null, part.first && part.form.firstChild));
+  if (!open) return;
+  $('fav-inverter').hidden = !has('fav-inverter');
+  $('fav-inverter-card').hidden = !has('fav-inverter-card');
+  $('fav-bms-card').hidden = !has('fav-bms');
+  $('fav-empty').hidden = has('panel-favorites');
+  $('fav-loading').hidden = prefsLoaded;
+  $('fav-help').hidden = !prefsLoaded;
+}
+
+function toggleStar(key, box){
+  // Removing a favorite moves its star out of the tab; keep keyboard focus here.
+  const boxes = [...document.querySelectorAll('#panel-favorites .star-box')].filter(el => el.offsetParent);
+  const at = boxes.indexOf(box);
+  pendingStars.set(key, box.checked);
+  renderFavorites();
+  if (at >= 0) (boxes[at + 1] || boxes[at - 1] || $('tab-favorites')).focus();
+  schedulePrefs();
+}
+
+function renderDiagnosticsLink(){
+  const on = pendingDiagnostics ?? savedDiagnostics;
+  if ($('nav-diagnostics')) $('nav-diagnostics').hidden = !on;
+  if ($('ui-diagnostics')) $('ui-diagnostics').checked = on;
+}
+
+function applyPrefs(prefs){
+  savedFavorites = Array.isArray(prefs.favorites) ? prefs.favorites : [];
+  savedDiagnostics = !!prefs.diagnostics;
+  prefsLoaded = true;
+  try { localStorage.setItem('espgrowatt-diag', savedDiagnostics ? '1' : '0'); } catch (e) { /* cache only */ }
+  renderFavorites();
+  renderDiagnosticsLink();
+}
+async function loadPrefs(deadline){
+  const prefs = await fetchJson('/ui_prefs', deadline);
+  if (prefs && !prefsLoaded) applyPrefs(prefs);
+}
+
+function toast(text){
+  setText('prefs-status', text);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => setText('prefs-status', ''), 8000);
+}
+function schedulePrefs(){
+  clearTimeout(prefsTimer);
+  prefsTimer = setTimeout(savePrefs, 250);
+}
+
+/* Returns an error message key, or '' when saved. */
+async function writePrefs(stars, diagnostics){
+  if (!await ensurePin()) return 'fav.need_pin';
+  // Merge into the device's current list so another browser's stars survive.
+  const current = await fetchJson('/ui_prefs');
+  if (!current) return 'fav.save_fail';
+  const favorites = (current.favorites || []).filter(key => !stars.has(key));
+  stars.forEach((on, key) => { if (on) favorites.push(key); });
+  const body = 'favorites=' + favorites.join(',') + (diagnostics === null ? '' : '&diagnostics=' + (diagnostics ? 1 : 0));
+  const send = () => fetch('/ui_prefs', {method:'POST', body, headers: pinHeaders({'Content-Type':'application/x-www-form-urlencoded'})});
+  try {
+    let response = await send();
+    if (response.status === 401) {
+      sessionStorage.removeItem('espgrowatt-pin');
+      if (!await ensurePin()) return 'fav.need_pin';
+      response = await send();
+      if (response.status === 401) sessionStorage.removeItem('espgrowatt-pin');
+    }
+    if (!response.ok) return response.status === 401 ? 'fav.need_pin' : 'fav.save_fail';
+  } catch (e) {
+    return 'fav.save_fail';
+  }
+  applyPrefs({favorites, diagnostics: diagnostics ?? current.diagnostics});
+  return '';
+}
+
+async function savePrefs(){
+  if (prefsBusy || (!pendingStars.size && pendingDiagnostics === null)) return;
+  prefsBusy = true;
+  const stars = new Map(pendingStars);
+  const diagnostics = pendingDiagnostics;
+  const error = await writePrefs(stars, diagnostics);
+  if (error) {
+    // Roll everything back, including clicks made while the request ran.
+    pendingStars.clear();
+    pendingDiagnostics = null;
+    toast(tt(error));
+  } else {
+    stars.forEach((on, key) => { if (pendingStars.get(key) === on) pendingStars.delete(key); });
+    if (pendingDiagnostics === diagnostics) pendingDiagnostics = null;
+    setText('prefs-status', '');
+  }
+  prefsBusy = false;
+  renderFavorites();
+  renderDiagnosticsLink();
+  if (pendingStars.size || pendingDiagnostics !== null) schedulePrefs();
 }
 
 async function renderWifiScan(deadline){
@@ -1467,9 +1738,9 @@ async function renderScan(deadline){
   }));
 }
 
-document.querySelectorAll('.tab').forEach(btn => {
+document.querySelectorAll('#registers .tab').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('#registers .tab').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     currentTab = btn.dataset.tab;
     renderTables();
@@ -1492,9 +1763,11 @@ if ($('btn-export-holding')) $('btn-export-holding').addEventListener('click', (
 });
 
 if ($('settings-form')) {
-  $('settings-form').addEventListener('input', () => { settingsDirty = true; });
-  $('settings-form').addEventListener('change', () => { settingsDirty = true; });
-  $('settings-form').addEventListener('submit', e => { e.preventDefault(); saveSettings(); });
+  [$('settings-form'), $('fav-inverter')].forEach(form => {
+    form.addEventListener('input', () => { settingsDirty = true; });
+    form.addEventListener('change', () => { settingsDirty = true; });
+    form.addEventListener('submit', e => { e.preventDefault(); saveSettings(); });
+  });
 }
 if ($('btn-poll-now')) $('btn-poll-now').addEventListener('click', async () => { await post('/poll'); pollAll(); });
 if ($('btn-start')) $('btn-start').addEventListener('click', async () => { await post('/poll_start'); pollAll(); });
@@ -1699,10 +1972,18 @@ if ($('btn-jk-settings')) $('btn-jk-settings').addEventListener('click', async (
 if ($('btn-jk-info')) $('btn-jk-info').addEventListener('click', async () => { await post('/jk_info'); pollAll(); });
 if ($('btn-jk-refresh')) $('btn-jk-refresh').addEventListener('click', pollAll);
 if ($('jk-config-form')) {
-  $('jk-config-form').addEventListener('input', () => { jkConfigDirty = true; });
-  $('jk-config-form').addEventListener('change', () => { jkConfigDirty = true; });
-  $('jk-config-form').addEventListener('submit', saveJkConfig);
+  [$('jk-config-form'), $('fav-bms')].forEach(form => {
+    form.addEventListener('input', () => { jkConfigDirty = true; });
+    form.addEventListener('change', () => { jkConfigDirty = true; });
+    form.addEventListener('submit', saveJkConfig);
+  });
 }
+
+if ($('ui-diagnostics')) $('ui-diagnostics').addEventListener('change', e => {
+  pendingDiagnostics = e.target.checked;
+  renderDiagnosticsLink();
+  schedulePrefs();
+});
 
 function refreshLanguageUi(){
   if (typeof applyI18n === 'function') applyI18n();
@@ -1714,10 +1995,10 @@ function refreshLanguageUi(){
     if (none) none.textContent = tt('ctrl.not_set');
   }
   wifiScanKey = '';
+  renderFavorites();
   renderAll();
-  if ($('wifi-scan-results')) renderWifiScan();
-  if ($('jk-scan-devices')) renderScan();
-  if ($('pin-form')) renderPin();
+  if (settingsTab === 'general') { renderWifiScan(); renderPin(); }
+  if (settingsTab === 'bms') renderScan();
 }
 
 document.addEventListener('espgrowatt-lang', refreshLanguageUi);
@@ -1732,11 +2013,18 @@ window.GROWATT_WARN_HIGH = GROWATT_WARN_HIGH;
 window.GROWATT_FAULTS = GROWATT_FAULTS;
 window.NAMES = NAMES;
 window.HOLD_NAMES = HOLD_NAMES;
+renderDiagnosticsLink(); // cached value, before the page is shown
+initStars();
+initSettingsTabs();
 if (typeof applyI18n === 'function') applyI18n();
+renderFavorites(); // star names in the current language
 document.documentElement.classList.remove('i18n-pending');
 markNav();
 initNavMenu();
-pollAll();
+pollAll().then(() => {
+  // The register table is empty until the first read, so the page was too short to scroll.
+  if (location.hash === '#registers') $('registers')?.scrollIntoView();
+});
 setInterval(pollAll, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAll(); });
 window.addEventListener('resize', () => { if ($('flow-card')) renderFlow(); });

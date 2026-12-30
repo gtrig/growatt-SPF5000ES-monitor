@@ -45,7 +45,7 @@ is true only after holding 45-112 succeeds. On any chunk failure,
 `failure_count` — for input 45-89, input 90-97, holding 0-44, holding
 45-89, and holding 90-112, not just the first chunk.
 
-The Controls page writes the SPF 5000 ES settings listed below through
+The Inverter tab (`/settings#inverter`) writes the SPF 5000 ES settings listed below through
 `POST /write?addr=&value=` while polling is enabled. Writes require the
 device PIN. Battery type, output voltage, and output frequency can be
 changed only in standby. Maximum charging current cannot be changed
@@ -118,7 +118,7 @@ index in 0-112 is understood.
 ### Input 45-97 (energy counters, inferred subset)
 
 Only the indices listed below are decoded; the rest of 45-97 is
-polled but not decoded. The Registers page decodes the energy high
+polled but not decoded. The Registers section of Diagnostics decodes the energy high
 words as kWh with `((high << 8) | low) * 0.1`.
 
 | Index | Meaning |

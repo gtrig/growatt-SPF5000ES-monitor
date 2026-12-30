@@ -52,11 +52,8 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
 <nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
-<a href="/registers" data-i18n="nav.registers">Registers</a>
-<a href="/controls" data-i18n="nav.controls">Controls</a>
 <a href="/settings" data-i18n="nav.settings">Settings</a>
-<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
-<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+<a href="/diagnostics" id="nav-diagnostics" hidden data-i18n="nav.diagnostics">Diagnostics</a>
 </nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <section class="container dash">
 <div class="card flow-card" id="flow-card">
@@ -65,11 +62,12 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="flow-stage"><div class="flow-map" id="flow-map">
 <svg class="flow-svg" id="flow-svg" aria-hidden="true"></svg>
 <div class="flow-nodes">
-<div class="flow-node n-solar" id="node-solar"><div class="orb" id="orb-solar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></div><div class="name" data-i18n="flow.solar">Solar</div><div class="watts" id="n-pv-w">—</div><div class="sub" id="n-pv-hint" data-i18n="flow.idle">Idle</div></div>
+<div class="flow-node n-solar" id="node-solar"><div class="orb" id="orb-solar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></div><div class="node-copy"><div class="name" data-i18n="flow.solar">Solar</div><div class="watts" id="n-pv-w">—</div><div class="sub" id="n-pv-hint" data-i18n="flow.idle">Idle</div></div></div>
 <div class="flow-node n-grid" id="node-grid"><div class="orb" id="orb-grid"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 21h8M7 8l5-3 5 3M6 13l6-3 6 3M5 18l7-3 7 3"></path></svg></div><div class="name" data-i18n="flow.grid">Grid</div><div class="watts" id="n-grid-w">—</div><div class="sub" id="n-grid-hint" data-i18n="flow.idle">Idle</div></div>
-<div class="flow-node hub n-inv" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill" id="bypass-pill" data-i18n="flow.bypass">BYPASS</span></div><div class="hub-copy"><div class="name" data-i18n="flow.inverter">Inverter</div><div class="watts" id="n-inv">—</div><div class="sub" id="n-inv-hint">—</div></div></div>
+<div class="flow-node hub n-inv" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill" id="bypass-pill" data-i18n="flow.bypass">BYPASS</span></div></div>
+<div class="flow-node inv-info"><div class="name" data-i18n="flow.inverter">Inverter</div><div class="watts" id="n-inv">—</div><div class="sub" id="n-inv-hint">—</div></div>
 <div class="flow-node n-load" id="node-load"><div class="orb" id="orb-load"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg></div><div class="name" data-i18n="flow.load">Load</div><div class="watts" id="n-load-w">—</div><div class="sub" id="n-load-hint" data-i18n="flow.idle">Idle</div></div>
-<div class="flow-node n-batt" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name" data-i18n="flow.battery">Battery</div><div class="watts" id="n-batt-w">—</div><div class="sub" id="n-batt-hint">JK-BMS</div></div>
+<div class="flow-node n-batt" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name" data-i18n="flow.battery">Battery</div><div class="watts" id="n-batt-w">—</div><div class="sub" id="n-batt-hint">JK-BMS</div><div class="sub eta" id="n-batt-eta">—</div></div>
 </div></div></div>
 <div class="flow-legend"><span class="on"><i></i><span data-i18n="flow.legend_dots">Moving dots = power flowing on that path</span></span><span><i></i><span data-i18n="flow.legend_dim">Dim line = idle path</span></span><span data-i18n="flow.legend_bypass">Blue load path = grid bypass</span></div>
 <p class="flow-story" id="flow-story" data-i18n="flow.story_wait">Power flow appears after the first successful inverter read.</p>
@@ -103,7 +101,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card metric"><div class="label" data-i18n="metric.priority">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub"><span data-i18n="metric.charge">Charge</span>: <span id="m-charge-config">—</span></div></div>
 </div></section>
 <section class="container" id="dash-bms">
-<h2><span data-i18n="bms.heading">JK-BMS</span> <a class="small" href="/jk-bms" data-i18n="bms.open">Open JK-BMS</a></h2>
+<h2><span data-i18n="bms.heading">JK-BMS</span> <a class="small" href="/settings#bms" data-i18n="bms.open">Open JK-BMS</a></h2>
 <p class="muted" id="dash-bms-note" data-i18n="bms.waiting">Waiting for BMS data.</p>
 <div class="grid metrics">
 <div class="card metric metric-batt"><div class="label" data-i18n="bms.status">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
@@ -137,13 +135,13 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 </html>
 )HTML";
 
-static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
+static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <html lang="en" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
-<title data-i18n="title.registers">ESPGrowatt Registers</title>
+<title data-i18n="title.settings">ESPGrowatt Settings</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -153,11 +151,8 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
 <nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
-<a href="/registers" data-i18n="nav.registers">Registers</a>
-<a href="/controls" data-i18n="nav.controls">Controls</a>
 <a href="/settings" data-i18n="nav.settings">Settings</a>
-<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
-<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+<a href="/diagnostics" id="nav-diagnostics" hidden data-i18n="nav.diagnostics">Diagnostics</a>
 </nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
@@ -169,64 +164,33 @@ static const char PAGE_REGISTERS_HTML[] = R"HTML(<!DOCTYPE html>
 <span class="error" id="banner-error"></span>
 </div></div>
 <section class="container">
-<h1 data-i18n="reg.title">Registers</h1>
-<div class="card">
-<div class="tabbar">
-<button class="tab active" data-tab="input" data-i18n="reg.input">Input</button>
-<button class="tab" data-tab="holding" data-i18n="reg.holding">Holding</button>
-<label style="flex:1"><span data-i18n="reg.search">Search</span> <input type="search" id="register-search" placeholder="Name, index, or value" data-i18n-placeholder="reg.search_ph"></label>
-<button class="btn" id="btn-decoded" aria-pressed="true" data-i18n="reg.decoded_on">Show decoded: on</button>
-<button class="btn" id="btn-export-input" data-i18n="reg.export_input">Export input CSV</button>
-<button class="btn" id="btn-export-holding" data-i18n="reg.export_holding">Export holding CSV</button>
+<h1 data-i18n="set.title">Settings</h1>
+<div class="page-tabs" id="settings-tabs" role="tablist" aria-label="Settings" data-i18n-aria="set.title">
+<button type="button" class="page-tab" role="tab" id="tab-favorites" data-panel="favorites" aria-controls="panel-favorites" aria-selected="true" tabindex="0" data-i18n="tab.favorites">Favorites</button>
+<button type="button" class="page-tab" role="tab" id="tab-inverter" data-panel="inverter" aria-controls="panel-inverter" aria-selected="false" tabindex="-1" data-i18n="tab.inverter">Inverter</button>
+<button type="button" class="page-tab" role="tab" id="tab-bms" data-panel="bms" aria-controls="panel-bms" aria-selected="false" tabindex="-1" data-i18n="tab.bms">BMS</button>
+<button type="button" class="page-tab" role="tab" id="tab-general" data-panel="general" aria-controls="panel-general" aria-selected="false" tabindex="-1" data-i18n="tab.general">General Settings</button>
 </div>
-<div class="table-wrap">
-<table>
-<thead><tr><th data-i18n="reg.index">Index</th><th data-i18n="reg.block">Block</th><th data-i18n="reg.raw">Raw</th><th data-i18n="reg.decoded">Decoded</th><th data-i18n="reg.unit">Unit</th><th data-i18n="reg.name">Name</th></tr></thead>
-<tbody id="register-tbody"></tbody>
-</table>
+<div class="tab-panel stack" role="tabpanel" id="panel-favorites" aria-labelledby="tab-favorites">
+<div class="card" id="fav-empty">
+<p data-i18n="fav.loading" id="fav-loading">Loading favorites…</p>
+<div id="fav-help" hidden>
+<h2 data-i18n="fav.empty">No favorites yet</h2>
+<p class="muted" data-i18n="fav.empty_hint">Select the star next to a control on the Inverter or BMS tab to keep it here. The control also stays on its own tab.</p>
 </div>
-<p class="small muted" id="register-count">0 rows</p>
-</div></section>
-<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
-<script src="/i18n.js"></script>
-<script src="/app.js"></script>
-</body>
-</html>
-)HTML";
-
-static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en" class="i18n-pending">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
-<title data-i18n="title.controls">ESPGrowatt Controls</title>
-<link rel="stylesheet" href="/app.css">
-</head>
-<body>
-<header class="header"><a class="logo" href="/">ESPGrowatt</a>
-<span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
-<nav id="main-nav">
-<a href="/" data-i18n="nav.dashboard">Dashboard</a>
-<a href="/registers" data-i18n="nav.registers">Registers</a>
-<a href="/controls" data-i18n="nav.controls">Controls</a>
-<a href="/settings" data-i18n="nav.settings">Settings</a>
-<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
-<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
-</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
-<div class="container"><div class="banner offline" id="banner">
-<span class="dot" id="banner-dot"></span>
-<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
-<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
-<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
-<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
-<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
-<span class="error" id="banner-error"></span>
-</div></div>
-<section class="container stack">
-<h1 data-i18n="ctrl.title">Controls</h1>
+</div>
+<div class="card" id="fav-inverter-card" hidden>
+<h2 data-i18n="tab.inverter">Inverter</h2>
+<div class="settings-group fav-poll" id="fav-poll"></div>
+<form class="fav-form" id="fav-inverter"><div class="settings-group"></div></form>
+</div>
+<div class="card" id="fav-bms-card" hidden>
+<h2 data-i18n="tab.bms">BMS</h2>
+<p class="small muted" id="fav-unsupported" hidden></p>
+<form class="fav-form" id="fav-bms"><div class="settings-group"></div></form>
+</div>
+</div>
+<div class="tab-panel stack" role="tabpanel" id="panel-inverter" aria-labelledby="tab-inverter" hidden>
 <div class="card">
 <h2 data-i18n="ctrl.polling">Inverter polling</h2>
 <p><strong id="ctrl-poll-state" data-i18n="ctrl.checking">Checking…</strong> · <span id="ctrl-modbus-state">—</span></p>
@@ -296,181 +260,14 @@ static const char PAGE_CONTROLS_HTML[] = R"HTML(<!DOCTYPE html>
 <label><span data-i18n="ctrl.second">Second</span><input id="set-second" type="number" min="0" max="59" step="1"></label>
 <label><span data-i18n="ctrl.weekday">Weekday</span><input id="set-weekday" type="number" min="0" max="6" step="1"></label>
 </div>
-<div class="btn-row span-all"><button type="submit" class="btn primary" id="btn-settings-save" data-i18n="ctrl.save">Save changed settings</button></div>
+<div class="btn-row span-all" id="settings-save-row"><button type="submit" class="btn primary" id="btn-settings-save" data-i18n="ctrl.save">Save changed settings</button></div>
 </form>
 <p id="settings-status" class="muted"></p>
 </div>
-<div class="card danger-zone">
-<h2 data-i18n="ctrl.maint">Device maintenance</h2>
-<p class="small muted" data-i18n="ctrl.restart_hint">These actions restart the ESP.</p>
-<div class="btn-row"><button class="btn danger" id="btn-reset" data-i18n="ctrl.restart">Restart ESP</button></div>
-<h3 data-i18n="ctrl.ota">Firmware update</h3>
-<form id="ota-form" class="btn-row">
-<input type="file" id="ota-file" accept=".bin" style="flex:1;min-width:240px">
-<button type="submit" class="btn" data-i18n="ctrl.upload">Upload firmware</button>
-</form>
-<p id="ota-status" class="muted" data-i18n="ctrl.ota_hint">Choose a .bin file, then confirm the upload.</p>
-</div></section>
-<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
-<script src="/i18n.js"></script>
-<script src="/app.js"></script>
-</body>
-</html>
-)HTML";
-
-static const char PAGE_WIFI_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en" class="i18n-pending">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
-<title data-i18n="title.settings">ESPGrowatt Settings</title>
-<link rel="stylesheet" href="/app.css">
-</head>
-<body>
-<header class="header"><a class="logo" href="/">ESPGrowatt</a>
-<span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
-<nav id="main-nav">
-<a href="/" data-i18n="nav.dashboard">Dashboard</a>
-<a href="/registers" data-i18n="nav.registers">Registers</a>
-<a href="/controls" data-i18n="nav.controls">Controls</a>
-<a href="/settings" data-i18n="nav.settings">Settings</a>
-<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
-<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
-</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
-<div class="container"><div class="banner offline" id="banner">
-<span class="dot" id="banner-dot"></span>
-<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
-<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
-<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
-<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
-<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
-<span class="error" id="banner-error"></span>
-</div></div>
-<section class="container">
-<h1 data-i18n="set.title">Settings</h1>
-<div class="card" style="margin-bottom:16px">
-<h2 data-i18n="set.device_id">Device identifier</h2>
-<p class="muted" data-i18n="set.device_id_hint">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
-<form class="device-form" id="device-id-form">
-<label><span data-i18n="set.device_id">Device identifier</span> <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House" data-i18n-placeholder="set.device_id_ph"></label>
-<button type="submit" class="btn primary" data-i18n="set.save_id">Save identifier</button>
-</form>
-<p id="device-id-status" class="muted"></p>
 </div>
-<div class="card" style="margin-bottom:16px">
-<h2 data-i18n="set.pin">Device PIN</h2>
-<p class="muted" data-i18n="set.pin_hint">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
-<p><span data-i18n="set.status">Status</span>: <strong id="pin-status">—</strong></p>
-<form class="device-form" id="pin-form">
-<label id="pin-current-wrap" hidden><span data-i18n="set.current_pin">Current PIN</span> <input id="pin-current" type="password" maxlength="31" autocomplete="current-password"></label>
-<label><span data-i18n="set.new_pin">New PIN</span> <input id="pin-new" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
-<label><span data-i18n="set.confirm_pin">Confirm PIN</span> <input id="pin-confirm" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
-<button type="submit" class="btn primary" id="pin-save" data-i18n="set.set_pin">Set PIN</button>
-</form>
-<p id="pin-save-status" class="muted"></p>
-</div>
-<div class="card" style="margin-bottom:16px">
-<h2 data-i18n="set.mqtt">MQTT</h2>
-<p id="mqtt-card-status">MQTT: <b>—</b></p>
-<div class="btn-row">
-<button class="btn primary" id="btn-mqtt-save" data-i18n="set.save_settings">Save settings</button>
-<button class="btn" id="btn-mqtt-connect" data-i18n="set.connect">Connect</button>
-<button class="btn" id="btn-mqtt-disconnect" disabled data-i18n="set.disconnect">Disconnect</button>
-</div>
-<form class="mqtt-form" id="mqtt-form" style="margin-top:16px">
-<label><span data-i18n="set.broker">Broker address</span> <input id="mqtt-host" autocomplete="off"></label>
-<label><span data-i18n="set.port">Port</span> <input id="mqtt-port" type="number" value="1883"></label>
-<label><span data-i18n="set.user">Username</span> <input id="mqtt-user" autocomplete="username"></label>
-<label><span data-i18n="set.password">Password</span> <input id="mqtt-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
-<label><span data-i18n="set.growatt_topic">Growatt topic prefix</span> <input id="mqtt-topic" value="growatt"></label>
-<label><span data-i18n="set.jk_topic">JK-BMS topic prefix</span> <input id="mqtt-jk-topic" value="jk-bms"></label>
-<label class="check span-all"><span data-i18n="set.tls">Use TLS</span> <input type="checkbox" id="mqtt-tls"></label>
-</form>
-<p class="small muted" id="mqtt-log"><span data-i18n="set.status">Status</span>: <span id="mqtt-status">—</span></p>
-</div>
-<div class="card" style="margin-bottom:16px">
-<h2 data-i18n="set.syslog">Syslog</h2>
-<p class="muted" data-i18n="set.syslog_hint">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
-<div class="btn-row">
-<button class="btn primary" type="button" id="btn-syslog-save" data-i18n="set.save_settings">Save settings</button>
-</div>
-<form class="syslog-form" id="syslog-form" style="margin-top:16px">
-<label><span data-i18n="set.host">Host</span> <input id="syslog-host" autocomplete="off"></label>
-<label><span data-i18n="set.port">Port</span> <input id="syslog-port" type="number" value="5514"></label>
-<label><span data-i18n="set.tag">Tag</span> <input id="syslog-tag" autocomplete="off"></label>
-<label><span data-i18n="set.level">Level</span> <select id="syslog-level"><option value="0" data-i18n="set.level0">0 Debug</option><option value="1" selected data-i18n="set.level1">1 Info</option><option value="2" data-i18n="set.level2">2 Warn</option><option value="3" data-i18n="set.level3">3 Error</option></select></label>
-<label class="check span-all"><span data-i18n="set.enabled">Enabled</span> <input type="checkbox" id="syslog-enabled"></label>
-</form>
-<p class="small muted" id="syslog-status"></p>
-</div>
+<div class="tab-panel stack" role="tabpanel" id="panel-bms" aria-labelledby="tab-bms" hidden>
 <div class="card">
-<h2 data-i18n="set.wifi">Wi-Fi</h2>
-<p><span data-i18n="set.current">Current</span>: <strong id="wifi-current">—</strong></p>
-<p class="small muted"><span data-i18n="set.home_wifi">Home Wi-Fi</span> <span id="wifi-sta">—</span></p>
-<p class="note" data-i18n="set.wifi_note">Saving reboots the device. If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1.</p>
-<div class="btn-row" style="margin-top:12px">
-<button class="btn primary" id="btn-wifi-scan" type="button" data-i18n="set.scan">Scan networks</button>
-<span class="pill" id="wifi-scan-status" data-i18n="set.scan_idle">Scan: idle</span>
-</div>
-<p class="small muted" data-i18n="set.scan_hint">Scanning can briefly interrupt this page. Choose a network to fill the form, then enter its password.</p>
-<div class="table-wrap" style="margin-top:12px">
-<table><thead><tr><th data-i18n="set.network">Network</th><th data-i18n="set.signal">Signal</th><th data-i18n="set.channel">Channel</th><th data-i18n="set.security">Security</th><th></th></tr></thead>
-<tbody id="wifi-scan-results"><tr><td colspan="5" data-i18n="set.no_scan">No scan results yet. Start a scan to list nearby networks.</td></tr></tbody></table>
-</div>
-<form class="wifi-form" id="wifi-form" style="margin-top:12px">
-<label><span data-i18n="set.ssid">Home Wi-Fi name</span> <input id="wifi-ssid" autocomplete="off"></label>
-<label><span data-i18n="set.wifi_pass">Home Wi-Fi password</span> <input id="wifi-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
-<label><span data-i18n="set.ap_channel">Access-point channel</span> <input id="wifi-channel" type="number" value="1" min="1" max="13"></label>
-<label><span data-i18n="set.ap_limit">Access-point client limit</span> <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label>
-<label class="check span-all"><span data-i18n="set.join">Join home Wi-Fi</span> <input type="checkbox" id="wifi-enabled"></label>
-<button type="submit" class="btn primary span-all" data-i18n="set.save_reboot">Save and reboot</button>
-</form>
-<p id="wifi-save-status" class="muted"></p>
-</div></section>
-<footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
-<script src="/i18n.js"></script>
-<script src="/app.js"></script>
-</body>
-</html>
-)HTML";
-
-static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
-<html lang="en" class="i18n-pending">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<script>(function(){try{var m=document.cookie.match(/(?:^|; )espgrowatt_lang=([^;]*)/);var l=m?decodeURIComponent(m[1]):"en";if(l!=="el")l="en";document.documentElement.lang=l;}catch(e){}setTimeout(function(){document.documentElement.classList.remove('i18n-pending')},2000);})();</script>
-<title data-i18n="title.jkbms">ESPGrowatt JK-BMS</title>
-<link rel="stylesheet" href="/app.css">
-</head>
-<body>
-<header class="header"><a class="logo" href="/">ESPGrowatt</a>
-<span class="device-id" id="device-id"></span>
-<span class="badge" id="live-badge" data-i18n="badge.connecting">Connecting</span>
-<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
-<nav id="main-nav">
-<a href="/" data-i18n="nav.dashboard">Dashboard</a>
-<a href="/registers" data-i18n="nav.registers">Registers</a>
-<a href="/controls" data-i18n="nav.controls">Controls</a>
-<a href="/settings" data-i18n="nav.settings">Settings</a>
-<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
-<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
-</nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
-<div class="container"><div class="banner offline" id="banner">
-<span class="dot" id="banner-dot"></span>
-<strong id="banner-title" data-i18n="banner.waiting">Waiting for inverter data</strong>
-<span class="pill"><span data-i18n="banner.last_good">Last good read</span> <b id="stat-last-poll" data-i18n="banner.never">never</b></span>
-<span class="pill"><span data-i18n="banner.successful">Successful reads</span> <b id="stat-polls">0</b></span>
-<span class="pill"><span data-i18n="banner.failed">Failed reads</span> <b id="stat-failures">0</b></span>
-<span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
-<span class="error" id="banner-error"></span>
-</div></div>
-<section class="container stack">
-<h1 data-i18n="jk.title">JK-BMS</h1>
-<div class="card">
+<h2 data-i18n="jk.title">JK-BMS</h2>
 <p class="muted" data-i18n="jk.hint">Scan nearby Bluetooth batteries, then connect the JK-BMS you want to monitor.</p>
 <div class="btn-row">
 <button class="btn primary" id="btn-jk-scan" data-i18n="jk.scan">Scan</button>
@@ -621,7 +418,7 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <label data-jk-cmd="0xB5"><span data-i18n="jk.emerg_min">Emergency duration (min)</span> <input type="number" id="jk-cfg-emerg-min" min="1" max="255" step="1"></label>
 </div>
 </section>
-<div class="btn-row">
+<div class="btn-row span-all" id="jk-config-save-row">
 <button type="submit" class="btn primary" id="btn-jk-config-save" data-i18n="jk.save_cfg">Save configuration</button>
 </div>
 </form>
@@ -630,8 +427,108 @@ static const char PAGE_JKBMS_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="table-wrap"><table><thead><tr><th>#</th><th data-i18n="jk.voltage">Voltage</th><th data-i18n="jk.resistance">Resistance</th><th data-i18n="jk.maxmin">Max/Min</th><th data-i18n="jk.chg_dis">Charge / discharge</th><th>UVP / OVP</th></tr></thead>
 <tbody id="jk-cells"><tr><td colspan="6" data-i18n="jk.no_data">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted"><span data-i18n="jk.settings_label">Settings</span>: <span id="jk-settings">—</span></p>
-</div></section>
+</div>
+</div>
+<div class="tab-panel stack" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden>
+<div class="card">
+<h2 data-i18n="set.device_id">Device identifier</h2>
+<p class="muted" data-i18n="set.device_id_hint">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
+<form class="device-form" id="device-id-form">
+<label><span data-i18n="set.device_id">Device identifier</span> <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House" data-i18n-placeholder="set.device_id_ph"></label>
+<button type="submit" class="btn primary" data-i18n="set.save_id">Save identifier</button>
+</form>
+<p id="device-id-status" class="muted"></p>
+</div>
+<div class="card">
+<h2 data-i18n="set.pin">Device PIN</h2>
+<p class="muted" data-i18n="set.pin_hint">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
+<p><span data-i18n="set.status">Status</span>: <strong id="pin-status">—</strong></p>
+<form class="device-form" id="pin-form">
+<label id="pin-current-wrap" hidden><span data-i18n="set.current_pin">Current PIN</span> <input id="pin-current" type="password" maxlength="31" autocomplete="current-password"></label>
+<label><span data-i18n="set.new_pin">New PIN</span> <input id="pin-new" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+<label><span data-i18n="set.confirm_pin">Confirm PIN</span> <input id="pin-confirm" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+<button type="submit" class="btn primary" id="pin-save" data-i18n="set.set_pin">Set PIN</button>
+</form>
+<p id="pin-save-status" class="muted"></p>
+</div>
+<div class="card">
+<h2 data-i18n="set.diag">Diagnostics</h2>
+<label class="check"><input type="checkbox" id="ui-diagnostics"> <span data-i18n="set.diag_enable">Enable diagnostics</span></label>
+<p class="small muted" data-i18n="set.diag_hint">Shows the Diagnostics page, with registers, raw capture, and logs, in the menu of every browser that uses this device.</p>
+</div>
+<div class="card">
+<h2 data-i18n="set.mqtt">MQTT</h2>
+<p id="mqtt-card-status">MQTT: <b>—</b></p>
+<div class="btn-row">
+<button class="btn primary" id="btn-mqtt-save" data-i18n="set.save_settings">Save settings</button>
+<button class="btn" id="btn-mqtt-connect" data-i18n="set.connect">Connect</button>
+<button class="btn" id="btn-mqtt-disconnect" disabled data-i18n="set.disconnect">Disconnect</button>
+</div>
+<form class="mqtt-form" id="mqtt-form" style="margin-top:16px">
+<label><span data-i18n="set.broker">Broker address</span> <input id="mqtt-host" autocomplete="off"></label>
+<label><span data-i18n="set.port">Port</span> <input id="mqtt-port" type="number" value="1883"></label>
+<label><span data-i18n="set.user">Username</span> <input id="mqtt-user" autocomplete="username"></label>
+<label><span data-i18n="set.password">Password</span> <input id="mqtt-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
+<label><span data-i18n="set.growatt_topic">Growatt topic prefix</span> <input id="mqtt-topic" value="growatt"></label>
+<label><span data-i18n="set.jk_topic">JK-BMS topic prefix</span> <input id="mqtt-jk-topic" value="jk-bms"></label>
+<label class="check span-all"><span data-i18n="set.tls">Use TLS</span> <input type="checkbox" id="mqtt-tls"></label>
+</form>
+<p class="small muted" id="mqtt-log"><span data-i18n="set.status">Status</span>: <span id="mqtt-status">—</span></p>
+</div>
+<div class="card">
+<h2 data-i18n="set.syslog">Syslog</h2>
+<p class="muted" data-i18n="set.syslog_hint">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
+<div class="btn-row">
+<button class="btn primary" type="button" id="btn-syslog-save" data-i18n="set.save_settings">Save settings</button>
+</div>
+<form class="syslog-form" id="syslog-form" style="margin-top:16px">
+<label><span data-i18n="set.host">Host</span> <input id="syslog-host" autocomplete="off"></label>
+<label><span data-i18n="set.port">Port</span> <input id="syslog-port" type="number" value="5514"></label>
+<label><span data-i18n="set.tag">Tag</span> <input id="syslog-tag" autocomplete="off"></label>
+<label><span data-i18n="set.level">Level</span> <select id="syslog-level"><option value="0" data-i18n="set.level0">0 Debug</option><option value="1" selected data-i18n="set.level1">1 Info</option><option value="2" data-i18n="set.level2">2 Warn</option><option value="3" data-i18n="set.level3">3 Error</option></select></label>
+<label class="check span-all"><span data-i18n="set.enabled">Enabled</span> <input type="checkbox" id="syslog-enabled"></label>
+</form>
+<p class="small muted" id="syslog-status"></p>
+</div>
+<div class="card">
+<h2 data-i18n="set.wifi">Wi-Fi</h2>
+<p><span data-i18n="set.current">Current</span>: <strong id="wifi-current">—</strong></p>
+<p class="small muted"><span data-i18n="set.home_wifi">Home Wi-Fi</span> <span id="wifi-sta">—</span></p>
+<p class="note" data-i18n="set.wifi_note">Saving reboots the device. If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1.</p>
+<div class="btn-row" style="margin-top:12px">
+<button class="btn primary" id="btn-wifi-scan" type="button" data-i18n="set.scan">Scan networks</button>
+<span class="pill" id="wifi-scan-status" data-i18n="set.scan_idle">Scan: idle</span>
+</div>
+<p class="small muted" data-i18n="set.scan_hint">Scanning can briefly interrupt this page. Choose a network to fill the form, then enter its password.</p>
+<div class="table-wrap" style="margin-top:12px">
+<table><thead><tr><th data-i18n="set.network">Network</th><th data-i18n="set.signal">Signal</th><th data-i18n="set.channel">Channel</th><th data-i18n="set.security">Security</th><th></th></tr></thead>
+<tbody id="wifi-scan-results"><tr><td colspan="5" data-i18n="set.no_scan">No scan results yet. Start a scan to list nearby networks.</td></tr></tbody></table>
+</div>
+<form class="wifi-form" id="wifi-form" style="margin-top:12px">
+<label><span data-i18n="set.ssid">Home Wi-Fi name</span> <input id="wifi-ssid" autocomplete="off"></label>
+<label><span data-i18n="set.wifi_pass">Home Wi-Fi password</span> <input id="wifi-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
+<label><span data-i18n="set.ap_channel">Access-point channel</span> <input id="wifi-channel" type="number" value="1" min="1" max="13"></label>
+<label><span data-i18n="set.ap_limit">Access-point client limit</span> <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label>
+<label class="check span-all"><span data-i18n="set.join">Join home Wi-Fi</span> <input type="checkbox" id="wifi-enabled"></label>
+<button type="submit" class="btn primary span-all" data-i18n="set.save_reboot">Save and reboot</button>
+</form>
+<p id="wifi-save-status" class="muted"></p>
+</div>
+<div class="card danger-zone">
+<h2 data-i18n="ctrl.maint">Device maintenance</h2>
+<p class="small muted" data-i18n="ctrl.restart_hint">These actions restart the ESP.</p>
+<div class="btn-row"><button class="btn danger" id="btn-reset" data-i18n="ctrl.restart">Restart ESP</button></div>
+<h3 data-i18n="ctrl.ota">Firmware update</h3>
+<form id="ota-form" class="btn-row">
+<input type="file" id="ota-file" accept=".bin" style="flex:1;min-width:240px">
+<button type="submit" class="btn" data-i18n="ctrl.upload">Upload firmware</button>
+</form>
+<p id="ota-status" class="muted" data-i18n="ctrl.ota_hint">Choose a .bin file, then confirm the upload.</p>
+</div>
+</div>
+</section>
 <footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
+<div class="toast" id="prefs-status" role="status"></div>
 <script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
@@ -654,11 +551,8 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu" data-i18n-aria="nav.menu" aria-expanded="false" aria-controls="main-nav"><span class="nav-bars" aria-hidden="true"></span></button>
 <nav id="main-nav">
 <a href="/" data-i18n="nav.dashboard">Dashboard</a>
-<a href="/registers" data-i18n="nav.registers">Registers</a>
-<a href="/controls" data-i18n="nav.controls">Controls</a>
 <a href="/settings" data-i18n="nav.settings">Settings</a>
-<a href="/jk-bms" data-i18n="nav.jkbms">JK-BMS</a>
-<a href="/diagnostics" data-i18n="nav.diagnostics">Diagnostics</a>
+<a href="/diagnostics" id="nav-diagnostics" hidden data-i18n="nav.diagnostics">Diagnostics</a>
 </nav><label class="lang-select"><select id="ui-language" aria-label="Language" data-i18n-aria="lang.label"><option value="en">English</option><option value="el">Ελληνικά</option></select></label><span class="header-version"><span data-i18n="header.version">Version</span> <span class="fw-version">)HTML" ESPGROWATT_VERSION R"HTML(</span></span></header>
 <div class="container"><div class="banner offline" id="banner">
 <span class="dot" id="banner-dot"></span>
@@ -706,7 +600,26 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card">
 <h2 data-i18n="diag.recent">Recent log</h2>
 <div class="log-stream" id="log-stream" data-i18n="diag.no_log">No log lines yet.</div>
-</div></section>
+</div>
+<div class="card" id="registers">
+<h2 data-i18n="reg.title">Registers</h2>
+<div class="tabbar">
+<button class="tab active" data-tab="input" data-i18n="reg.input">Input</button>
+<button class="tab" data-tab="holding" data-i18n="reg.holding">Holding</button>
+<label style="flex:1"><span data-i18n="reg.search">Search</span> <input type="search" id="register-search" placeholder="Name, index, or value" data-i18n-placeholder="reg.search_ph"></label>
+<button class="btn" id="btn-decoded" aria-pressed="true" data-i18n="reg.decoded_on">Show decoded: on</button>
+<button class="btn" id="btn-export-input" data-i18n="reg.export_input">Export input CSV</button>
+<button class="btn" id="btn-export-holding" data-i18n="reg.export_holding">Export holding CSV</button>
+</div>
+<div class="table-wrap">
+<table>
+<thead><tr><th data-i18n="reg.index">Index</th><th data-i18n="reg.block">Block</th><th data-i18n="reg.raw">Raw</th><th data-i18n="reg.decoded">Decoded</th><th data-i18n="reg.unit">Unit</th><th data-i18n="reg.name">Name</th></tr></thead>
+<tbody id="register-tbody"></tbody>
+</table>
+</div>
+<p class="small muted" id="register-count">0 rows</p>
+</div>
+</section>
 <footer class="container"><p class="footer-row"><span data-i18n="footer.monitor">ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1</span></p></footer>
 <script src="/i18n.js"></script>
 <script src="/app.js"></script>
@@ -753,25 +666,16 @@ static esp_err_t metrics_page_handler(httpd_req_t *req)
     return send_html(req, PAGE_DASHBOARD_HTML);
 }
 
-static esp_err_t registers_page_handler(httpd_req_t *req)
+static esp_err_t settings_page_handler(httpd_req_t *req)
 {
-    return send_html(req, PAGE_REGISTERS_HTML);
+    return send_html(req, PAGE_SETTINGS_HTML);
 }
 
-static esp_err_t controls_page_handler(httpd_req_t *req)
-{
-    return send_html(req, PAGE_CONTROLS_HTML);
-}
-
-static esp_err_t wifi_page_handler(httpd_req_t *req)
-{
-    return send_html(req, PAGE_WIFI_HTML);
-}
-
-static esp_err_t wifi_redirect_handler(httpd_req_t *req)
+/* 302 to the page (and tab fragment) passed as user_ctx. */
+static esp_err_t redirect_handler(httpd_req_t *req)
 {
     char host[64] = {0};
-    char location[96];
+    char location[112];
     if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK || !host[0]) {
         char sta_ip[16] = {0};
         if (g_state) {
@@ -781,15 +685,10 @@ static esp_err_t wifi_redirect_handler(httpd_req_t *req)
         }
         snprintf(host, sizeof(host), "%s", sta_ip[0] ? sta_ip : "192.168.4.1");
     }
-    snprintf(location, sizeof(location), "http://%s/settings", host);
+    snprintf(location, sizeof(location), "http://%s%s", host, (const char *)req->user_ctx);
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", location);
     return httpd_resp_send(req, NULL, 0);
-}
-
-static esp_err_t jk_bms_page_handler(httpd_req_t *req)
-{
-    return send_html(req, PAGE_JKBMS_HTML);
 }
 
 static esp_err_t diagnostics_page_handler(httpd_req_t *req)
@@ -1306,6 +1205,7 @@ static esp_err_t send_write_json(httpd_req_t *req, int status, const char *json)
     httpd_resp_set_type(req, "application/json");
     if (status == 400) httpd_resp_set_status(req, "400 Bad Request");
     else if (status == 409) httpd_resp_set_status(req, "409 Conflict");
+    else if (status == 500) httpd_resp_set_status(req, "500 Internal Server Error");
     else if (status == 503) httpd_resp_set_status(req, "503 Service Unavailable");
     else if (status == 504) httpd_resp_set_status(req, "504 Gateway Timeout");
     return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
@@ -1494,8 +1394,7 @@ static size_t jk_json_append(char *buf, size_t size, size_t off, const char *fmt
 
 static float jk_eta_hours_or_none(float hours)
 {
-    /* -1 = no estimate. Reject non-finite / absurd hours. 1000 h is
-     * 100 % / 0.1 %/h, the minimum usable slope. */
+    /* -1 = no estimate. Reject non-finite / absurd hours (> 1000 h). */
     if (hours < 0.0f) return hours;
     if (!isfinite(hours) || hours > 1000.0f) return -1.0f;
     return hours;
@@ -1676,9 +1575,8 @@ static esp_err_t jk_bms_handler(httpd_req_t *req)
         bms->emergency_duration_min,
         bms->rebulk_soc,
         (unsigned long long)((bms->last_update_ms && now_ms >= bms->last_update_ms) ? (now_ms - bms->last_update_ms) : 0),
-        /* Hour fields and slope/sample count are exposed while fresh,
-         * including provisional hours before trend_valid. estimate_valid
-         * stays the strict confidence flag. */
+        /* ETA fields are exposed only while fresh. estimate_valid is
+         * true when either hour field holds an estimate. */
         jk_fresh ? jk_eta_hours_or_none(bms->time_to_full_h) : -1.0f,
         jk_fresh ? jk_eta_hours_or_none(bms->time_to_empty_h) : -1.0f,
         (jk_fresh && bms->trend_valid) ? "true" : "false",
@@ -2197,6 +2095,88 @@ static esp_err_t device_id_handler(httpd_req_t *req)
     return httpd_resp_send(req, "Device identifier saved", 23);
 }
 
+/* GET /ui_prefs: {"favorites":["i37","bovp"],"diagnostics":false}. Stored
+ * lists contain only UI_FAVS key characters, so no escaping is needed. */
+static esp_err_t ui_prefs_handler(httpd_req_t *req)
+{
+    const size_t cap = UI_FAVS_MAX_LEN + 3 * UI_FAVS_MAX_COUNT + 64;
+    char *buf = heap_caps_malloc(UI_FAVS_MAX_LEN + 1 + cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buf) return send_write_json(req, 500, "{\"ok\":false,\"error\":\"No memory\"}");
+    char *favorites = buf;
+    char *json = buf + UI_FAVS_MAX_LEN + 1;
+    bool diagnostics = false;
+    esp_err_t err = settings_load_ui_prefs(favorites, UI_FAVS_MAX_LEN + 1, &diagnostics);
+    if (err != ESP_OK) {
+        heap_caps_free(buf);
+        return send_write_json(req, 500, "{\"ok\":false,\"error\":\"Could not read UI preferences\"}");
+    }
+    size_t off = json_append(json, cap, 0, "{\"favorites\":[");
+    if (favorites[0]) {
+        off = json_append(json, cap, off, "\"");
+        for (const char *p = favorites; *p; p++) {
+            off = *p == ',' ? json_append(json, cap, off, "\",\"") : json_append(json, cap, off, "%c", *p);
+        }
+        off = json_append(json, cap, off, "\"");
+    }
+    off = json_append(json, cap, off, "],\"diagnostics\":%s}", diagnostics ? "true" : "false");
+    if (off >= cap) err = send_write_json(req, 500, "{\"ok\":false,\"error\":\"UI preferences truncated\"}");
+    else {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        err = httpd_resp_send(req, json, off);
+    }
+    heap_caps_free(buf);
+    return err;
+}
+
+/* POST /ui_prefs, body "favorites=i37,bovp&diagnostics=1"; either field may
+ * be omitted. The list goes in the body because it can exceed the 512-byte
+ * URI limit. */
+static esp_err_t ui_prefs_save_handler(httpd_req_t *req)
+{
+    if (!require_pin(req)) return ESP_OK;
+    const size_t cap = UI_FAVS_MAX_LEN + 64;
+    const size_t len = req->content_len;
+    if (len == 0 || len >= cap) {
+        return send_write_json(req, 400, "{\"ok\":false,\"error\":\"Missing or oversized preferences\"}");
+    }
+    char *body = heap_caps_malloc(cap + UI_FAVS_MAX_LEN + 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!body) return send_write_json(req, 500, "{\"ok\":false,\"error\":\"No memory\"}");
+    char *favorites = body + cap;
+    for (size_t got = 0; got < len; ) {
+        int n = httpd_req_recv(req, body + got, len - got);
+        if (n <= 0) {
+            heap_caps_free(body);
+            return ESP_FAIL; /* Close; the client reports the failed save. */
+        }
+        got += (size_t)n;
+    }
+    body[len] = '\0';
+    char diag[4] = {0};
+    /* The extra byte lets an over-long list fail validation, not truncate. */
+    esp_err_t have_favs = httpd_query_key_value(body, "favorites", favorites, UI_FAVS_MAX_LEN + 2);
+    esp_err_t have_diag = httpd_query_key_value(body, "diagnostics", diag, sizeof(diag));
+    bool valid = strlen(body) == len &&
+        (have_favs == ESP_OK || have_favs == ESP_ERR_NOT_FOUND) &&
+        (have_diag == ESP_OK || have_diag == ESP_ERR_NOT_FOUND) &&
+        (have_favs == ESP_OK || have_diag == ESP_OK) &&
+        (have_favs != ESP_OK || ui_favorites_valid(favorites)) &&
+        (have_diag != ESP_OK || strcmp(diag, "0") == 0 || strcmp(diag, "1") == 0);
+    if (!valid) {
+        heap_caps_free(body);
+        return send_write_json(req, 400, "{\"ok\":false,\"error\":\"Invalid preferences\"}");
+    }
+    bool diagnostics = diag[0] == '1';
+    esp_err_t err = settings_save_ui_prefs(have_favs == ESP_OK ? favorites : NULL,
+                                           have_diag == ESP_OK ? &diagnostics : NULL);
+    heap_caps_free(body);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "UI preferences save failed: %s", esp_err_to_name(err));
+        return send_write_json(req, 500, "{\"ok\":false,\"error\":\"Could not save UI preferences\"}");
+    }
+    return send_write_json(req, 200, "{\"ok\":true}");
+}
+
 static esp_err_t wifi_config_handler(httpd_req_t *req)
 {
     if (!require_pin(req)) return ESP_OK;
@@ -2625,25 +2605,6 @@ static esp_err_t ota_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-static esp_err_t wildcard_handler(httpd_req_t *req)
-{
-    char host[64] = {0};
-    char location[96];
-    if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK || !host[0]) {
-        char sta_ip[16] = {0};
-        if (g_state) {
-            app_state_take_lock();
-            strncpy(sta_ip, g_state->wifi_sta_ip, sizeof(sta_ip) - 1);
-            app_state_give_lock();
-        }
-        snprintf(host, sizeof(host), "%s", sta_ip[0] ? sta_ip : "192.168.4.1");
-    }
-    snprintf(location, sizeof(location), "http://%s/", host);
-    httpd_resp_set_status(req, "302 Found");
-    httpd_resp_set_hdr(req, "Location", location);
-    return httpd_resp_send(req, NULL, 0);
-}
-
 static httpd_handle_t s_server = NULL;
 
 void web_ui_register_handlers(void)
@@ -2658,22 +2619,22 @@ void web_ui_register_handlers(void)
     httpd_uri_t metrics_page = { .uri = "/metrics", .method = HTTP_GET, .handler = metrics_page_handler };
     httpd_register_uri_handler(s_server, &metrics_page);
 
-    httpd_uri_t registers_page = { .uri = "/registers", .method = HTTP_GET, .handler = registers_page_handler };
-    httpd_register_uri_handler(s_server, &registers_page);
+    httpd_uri_t registers_redirect = { .uri = "/registers", .method = HTTP_GET, .handler = redirect_handler, .user_ctx = "/diagnostics#registers" };
+    httpd_register_uri_handler(s_server, &registers_redirect);
 
-    httpd_uri_t controls_page = { .uri = "/controls", .method = HTTP_GET, .handler = controls_page_handler };
-    httpd_register_uri_handler(s_server, &controls_page);
+    httpd_uri_t controls_redirect = { .uri = "/controls", .method = HTTP_GET, .handler = redirect_handler, .user_ctx = "/settings#inverter" };
+    httpd_register_uri_handler(s_server, &controls_redirect);
 
-    httpd_uri_t mqtt_page = { .uri = "/mqtt", .method = HTTP_GET, .handler = wifi_redirect_handler };
-    httpd_register_uri_handler(s_server, &mqtt_page);
+    httpd_uri_t mqtt_redirect = { .uri = "/mqtt", .method = HTTP_GET, .handler = redirect_handler, .user_ctx = "/settings#general" };
+    httpd_register_uri_handler(s_server, &mqtt_redirect);
 
-    httpd_uri_t settings_page = { .uri = "/settings", .method = HTTP_GET, .handler = wifi_page_handler };
+    httpd_uri_t settings_page = { .uri = "/settings", .method = HTTP_GET, .handler = settings_page_handler };
     httpd_register_uri_handler(s_server, &settings_page);
-    httpd_uri_t wifi_page = { .uri = "/wifi", .method = HTTP_GET, .handler = wifi_redirect_handler };
-    httpd_register_uri_handler(s_server, &wifi_page);
+    httpd_uri_t wifi_redirect = { .uri = "/wifi", .method = HTTP_GET, .handler = redirect_handler, .user_ctx = "/settings#general" };
+    httpd_register_uri_handler(s_server, &wifi_redirect);
 
-    httpd_uri_t jk_bms_page = { .uri = "/jk-bms", .method = HTTP_GET, .handler = jk_bms_page_handler };
-    httpd_register_uri_handler(s_server, &jk_bms_page);
+    httpd_uri_t jk_bms_redirect = { .uri = "/jk-bms", .method = HTTP_GET, .handler = redirect_handler, .user_ctx = "/settings#bms" };
+    httpd_register_uri_handler(s_server, &jk_bms_redirect);
 
     httpd_uri_t diagnostics_page = { .uri = "/diagnostics", .method = HTTP_GET, .handler = diagnostics_page_handler };
     httpd_register_uri_handler(s_server, &diagnostics_page);
@@ -2732,6 +2693,12 @@ void web_ui_register_handlers(void)
 
     httpd_uri_t device_id = { .uri = "/device_id", .method = HTTP_POST, .handler = device_id_handler };
     httpd_register_uri_handler(s_server, &device_id);
+
+    httpd_uri_t ui_prefs = { .uri = "/ui_prefs", .method = HTTP_GET, .handler = ui_prefs_handler };
+    httpd_register_uri_handler(s_server, &ui_prefs);
+
+    httpd_uri_t ui_prefs_save = { .uri = "/ui_prefs", .method = HTTP_POST, .handler = ui_prefs_save_handler };
+    httpd_register_uri_handler(s_server, &ui_prefs_save);
 
     httpd_uri_t syslog_config = { .uri = "/syslog_config", .method = HTTP_POST, .handler = syslog_config_handler };
     httpd_register_uri_handler(s_server, &syslog_config);
@@ -2793,7 +2760,8 @@ void web_ui_register_handlers(void)
     httpd_uri_t wildcard = {
         .uri = "/*",
         .method = HTTP_GET,
-        .handler = wildcard_handler,
+        .handler = redirect_handler,
+        .user_ctx = "/",
     };
     esp_err_t wild_err = httpd_register_uri_handler(s_server, &wildcard);
     if (wild_err != ESP_OK) {
@@ -2808,7 +2776,7 @@ void web_ui_init(void)
     /* Keep HTTPD_DEFAULT_CONFIG's internal stack for NVS and OTA writes.
      * OTA begin/end still run on the dedicated finalizer stack. */
     config.stack_size = 24 * 1024;
-    config.max_uri_handlers = 59; /* pages, JSON, assets, diagnostics, JK config, device id, PIN, settings, syslog */
+    config.max_uri_handlers = 59; /* 53 registered: pages, redirects, JSON, assets, writes, UI prefs, wildcard */
     config.recv_wait_timeout = 5;
     config.send_wait_timeout = 5;
     /* 10 client sessions + 3 httpd internal sockets = 13, within

@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "esp_err.h"
 
 /* Persistent settings (NVS namespace "settings").
  * Survive reboot / power loss. Defaults are applied in app_state_init()
@@ -57,3 +58,15 @@ void settings_save_wifi(void);
 void settings_save_device_id(void);
 void settings_save_pin(void);
 void settings_save_syslog(void);
+
+/* Web UI preferences (keys "ui_favs", "ui_diag"), read and written only by
+ * /ui_prefs and kept out of g_state. Favorites are comma-separated control
+ * keys: a lowercase letter, then lowercase letters, digits or '-'. All
+ * current controls together need about 600 bytes. */
+#define UI_FAVS_MAX_LEN 1024
+#define UI_FAVS_MAX_COUNT 128
+#define UI_FAV_KEY_MAX 15
+bool ui_favorites_valid(const char *list);
+esp_err_t settings_load_ui_prefs(char *favorites, size_t size, bool *diagnostics);
+/* NULL leaves a value alone; unchanged values are not rewritten. */
+esp_err_t settings_save_ui_prefs(const char *favorites, const bool *diagnostics);

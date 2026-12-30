@@ -124,142 +124,118 @@ static void jk_bms_mark_updated_locked(jk_bms_state_t *bms)
     bms->last_update_ms = app_now_ms();
 }
 
-/* 1.3.2-rc1: trend-only SOC estimate. RAM-only ring buffer, no NVS.
- * 1.3.2-rc3: ring lives in PSRAM (inverter already uses SPIRAM malloc)
- * so the 4096-byte buffer is not in internal .bss. */
-#define JK_TREND_MAX_SAMPLES 256
-#define JK_TREND_MIN_INTERVAL_MS 30000ULL
-#define JK_TREND_MIN_SAMPLES 10
-#define JK_TREND_MIN_SPAN_MS 300000ULL
-#define JK_TREND_MIN_SLOPE_PCT_PER_H 0.1f
-#define JK_TREND_FRESH_MS 15000ULL
-/* Provisional ETA for GET /jk_bms, the web UI, and MQTT: a slope from
- * the samples already collected. Hours require the same minimum
- * |slope| as trend_valid (0.1 %/h) so a near-zero slope cannot
- * produce absurd (100-soc)/slope results. trend_valid remains the
- * strict confidence flag (10 samples, 5 min span, 0.1 %/h). */
-#define JK_TREND_PROVISIONAL_MIN_SAMPLES 2
-/* 100 % / 0.1 %/h. Hours above this, or non-finite, are rejected. */
-#define JK_TREND_MAX_ETA_H 1000.0f
+/* ETA from pack energy, rolling average power, and SOC. The ring of
+ * (timestamp, signed W) samples is RAM-only (PSRAM preferred), no NVS. */
+#define JK_ETA_WINDOW_MS 60000ULL
+#define JK_ETA_SAMPLE_INTERVAL_MS 1000ULL
+/* A 60 s window at >= 1 s spacing holds at most 61 samples. */
+#define JK_ETA_MAX_SAMPLES 64
+/* Below this average |W| the pack is treated as idle: no ETA. */
+#define JK_ETA_MIN_POWER_W 15.0f
+/* LiFePO4 nominal cell voltage, used for pack energy. */
+#define JK_ETA_CELL_NOMINAL_V 3.2f
+#define JK_ETA_FRESH_MS 15000ULL
+/* Hours above this, or non-finite, are rejected. */
+#define JK_ETA_MAX_H 1000.0f
 
 typedef struct {
     uint64_t timestamp_ms;
-    uint8_t soc;
-    float current;
-} jk_trend_sample_t;
+    float power_w; /* positive = charging, negative = discharging */
+} jk_eta_sample_t;
 
-static jk_trend_sample_t *s_trend_samples = NULL;
-static size_t s_trend_count = 0;
-static size_t s_trend_next = 0;
-static uint64_t s_last_trend_sample_ms = 0;
+static jk_eta_sample_t *s_eta_samples = NULL;
+static size_t s_eta_count = 0;
+static size_t s_eta_next = 0;
+static uint64_t s_last_eta_sample_ms = 0;
 
 static bool jk_bms_trend_ensure_ring(void)
 {
-    if (s_trend_samples) return true;
-    size_t bytes = JK_TREND_MAX_SAMPLES * sizeof(*s_trend_samples);
-    s_trend_samples = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!s_trend_samples) {
+    if (s_eta_samples) return true;
+    size_t bytes = JK_ETA_MAX_SAMPLES * sizeof(*s_eta_samples);
+    s_eta_samples = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_eta_samples) {
         /* Last resort if PSRAM is unavailable; estimator still works. */
-        s_trend_samples = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        s_eta_samples = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     }
-    if (!s_trend_samples) {
-        ESP_LOGE(TAG, "JK trend ring alloc failed (%u bytes)", (unsigned)bytes);
+    if (!s_eta_samples) {
+        ESP_LOGE(TAG, "JK ETA ring alloc failed (%u bytes)", (unsigned)bytes);
         return false;
     }
-    memset(s_trend_samples, 0, bytes);
+    memset(s_eta_samples, 0, bytes);
     return true;
 }
 
-static void jk_bms_trend_reset(void)
+static void jk_bms_eta_clear(jk_bms_state_t *bms)
 {
-    s_trend_count = 0;
-    s_trend_next = 0;
-    s_last_trend_sample_ms = 0;
-    if (s_trend_samples) {
-        memset(s_trend_samples, 0, JK_TREND_MAX_SAMPLES * sizeof(*s_trend_samples));
-    }
-}
-
-static void jk_bms_trend_update(jk_bms_state_t *bms, uint64_t now_ms)
-{
-    if (!jk_bms_trend_ensure_ring()) {
-        bms->time_to_full_h = -1.0f;
-        bms->time_to_empty_h = -1.0f;
-        bms->trend_valid = false;
-        return;
-    }
-    if (s_last_trend_sample_ms != 0 && now_ms - s_last_trend_sample_ms < JK_TREND_MIN_INTERVAL_MS) {
-        return;
-    }
-    s_last_trend_sample_ms = now_ms;
-    s_trend_samples[s_trend_next].timestamp_ms = now_ms;
-    s_trend_samples[s_trend_next].soc = bms->soc;
-    s_trend_samples[s_trend_next].current = bms->battery_current;
-    if (s_trend_count < JK_TREND_MAX_SAMPLES) {
-        s_trend_count++;
-    }
-    s_trend_next = (s_trend_next + 1) % JK_TREND_MAX_SAMPLES;
-    bms->trend_sample_count = (uint16_t)s_trend_count;
-
-    double sum_x = 0.0;
-    double sum_y = 0.0;
-    double sum_xy = 0.0;
-    double sum_x2 = 0.0;
-    uint64_t min_ts = UINT64_MAX;
-    uint64_t max_ts = 0;
-    for (size_t i = 0; i < s_trend_count; i++) {
-        const jk_trend_sample_t *s = &s_trend_samples[i];
-        double x = (double)s->timestamp_ms / 3600000.0;
-        double y = (double)s->soc;
-        sum_x += x;
-        sum_y += y;
-        sum_xy += x * y;
-        sum_x2 += x * x;
-        if (s->timestamp_ms < min_ts) min_ts = s->timestamp_ms;
-        if (s->timestamp_ms > max_ts) max_ts = s->timestamp_ms;
-    }
-    double denom = (double)s_trend_count * sum_x2 - sum_x * sum_x;
-    float slope = 0.0f;
-    if (denom != 0.0) {
-        slope = (float)(((double)s_trend_count * sum_xy - sum_x * sum_y) / denom);
-    }
-    if (!isfinite(slope)) {
-        slope = 0.0f;
-    }
-    uint64_t span_ms = (max_ts > min_ts) ? (max_ts - min_ts) : 0;
-    bool fresh = bms->last_update_ms != 0 && now_ms >= bms->last_update_ms &&
-                 (now_ms - bms->last_update_ms) < JK_TREND_FRESH_MS;
-    bool slope_usable = isfinite(slope) &&
-                        fabsf(slope) >= JK_TREND_MIN_SLOPE_PCT_PER_H;
-    bool valid = s_trend_count >= JK_TREND_MIN_SAMPLES &&
-                 span_ms >= JK_TREND_MIN_SPAN_MS &&
-                 slope_usable && fresh;
-    bool provisional = s_trend_count >= JK_TREND_PROVISIONAL_MIN_SAMPLES &&
-                       span_ms > 0 && slope_usable && fresh;
-    bms->soc_slope_pct_per_h = slope;
     bms->time_to_full_h = -1.0f;
     bms->time_to_empty_h = -1.0f;
+    bms->soc_slope_pct_per_h = 0.0f;
+    bms->trend_sample_count = 0;
     bms->trend_valid = false;
-    /* Fill hour fields as soon as a usable slope exists so the web UI
-     * and MQTT can show an improving estimate. Inactive direction stays
-     * -1. Reject non-finite or absurd hours. trend_valid stays the
-     * strict confidence flag. */
-    if (provisional) {
-        float hours = -1.0f;
-        if (slope > 0.0f) {
-            hours = (100.0f - (float)bms->soc) / slope;
-            if (isfinite(hours) && hours >= 0.0f && hours <= JK_TREND_MAX_ETA_H) {
-                bms->time_to_full_h = hours;
-            }
-        } else if (slope < 0.0f) {
-            hours = (float)bms->soc / fabsf(slope);
-            if (isfinite(hours) && hours >= 0.0f && hours <= JK_TREND_MAX_ETA_H) {
-                bms->time_to_empty_h = hours;
-            }
+}
+
+/* Drop all samples and the published estimate. Once the BLE task runs,
+ * the caller must hold the app_state lock. */
+static void jk_bms_trend_reset(jk_bms_state_t *bms)
+{
+    s_eta_count = 0;
+    s_eta_next = 0;
+    s_last_eta_sample_ms = 0;
+    jk_bms_eta_clear(bms);
+}
+
+/* Caller holds app_state lock. */
+static void jk_bms_trend_update(jk_bms_state_t *bms, uint64_t now_ms)
+{
+    jk_bms_eta_clear(bms);
+    if (!jk_bms_trend_ensure_ring()) return;
+
+    /* V * I keeps the sign of battery_current. */
+    float power_w = bms->battery_voltage * bms->battery_current;
+    if (isfinite(power_w) &&
+        (s_last_eta_sample_ms == 0 || now_ms - s_last_eta_sample_ms >= JK_ETA_SAMPLE_INTERVAL_MS)) {
+        s_last_eta_sample_ms = now_ms;
+        s_eta_samples[s_eta_next].timestamp_ms = now_ms;
+        s_eta_samples[s_eta_next].power_w = power_w;
+        s_eta_next = (s_eta_next + 1) % JK_ETA_MAX_SAMPLES;
+        if (s_eta_count < JK_ETA_MAX_SAMPLES) s_eta_count++;
+    }
+
+    float sum_w = 0.0f;
+    uint16_t active = 0;
+    for (size_t i = 0; i < s_eta_count; i++) {
+        const jk_eta_sample_t *s = &s_eta_samples[i];
+        if (now_ms - s->timestamp_ms <= JK_ETA_WINDOW_MS) {
+            sum_w += s->power_w;
+            active++;
         }
     }
-    if (valid) {
-        bms->trend_valid = true;
+    bms->trend_sample_count = active;
+
+    /* Pack size comes from the settings frame (0x96). */
+    if (!bms->settings_valid || !(bms->nominal_capacity_ah > 0.0f) || bms->cell_count == 0) return;
+    float full_wh = bms->nominal_capacity_ah * (float)bms->cell_count * JK_ETA_CELL_NOMINAL_V;
+    bool fresh = bms->last_update_ms != 0 && now_ms >= bms->last_update_ms &&
+                 (now_ms - bms->last_update_ms) < JK_ETA_FRESH_MS;
+    if (!fresh || active == 0) return;
+
+    float avg_power_w = sum_w / (float)active;
+    float soc = bms->soc > 100 ? 100.0f : (float)bms->soc;
+    /* Equivalent SOC rate, so trend_slope_pct_per_h keeps its meaning. */
+    bms->soc_slope_pct_per_h = avg_power_w / full_wh * 100.0f;
+
+    if (avg_power_w >= JK_ETA_MIN_POWER_W) {
+        float hours = full_wh * (100.0f - soc) / 100.0f / avg_power_w;
+        if (isfinite(hours) && hours >= 0.0f && hours <= JK_ETA_MAX_H) {
+            bms->time_to_full_h = hours;
+            bms->trend_valid = true;
+        }
+    } else if (avg_power_w <= -JK_ETA_MIN_POWER_W) {
+        float hours = full_wh * soc / 100.0f / fabsf(avg_power_w);
+        if (isfinite(hours) && hours >= 0.0f && hours <= JK_ETA_MAX_H) {
+            bms->time_to_empty_h = hours;
+            bms->trend_valid = true;
+        }
     }
 }
 
@@ -275,11 +251,9 @@ void jk_bms_ble_init(jk_bms_ble_t *ble)
     memset(&ble->bms, 0, sizeof(ble->bms));
     /* memset leaves hour fields at 0.0, which is a valid 100%/0% ETA.
      * -1.0 means "no estimate" so MQTT/HTTP do not publish 0 h before
-     * the first cell-info trend update. */
-    ble->bms.time_to_full_h = -1.0f;
-    ble->bms.time_to_empty_h = -1.0f;
+     * the first cell-info update; jk_bms_trend_reset() sets it. */
     jk_bms_trend_ensure_ring();
-    jk_bms_trend_reset();
+    jk_bms_trend_reset(&ble->bms);
     s_ble = ble;
 }
 
@@ -790,6 +764,8 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
                 app_state_take_lock();
                 s_connected_at_ms = app_now_ms();
                 s_ble->bms.last_cell_ms = 0;
+                /* A late frame may have added a sample after disconnect. */
+                jk_bms_trend_reset(&s_ble->bms);
                 s_ble->conn_handle = event->connect.conn_handle;
                 s_ble->connected = true;
                 app_state_give_lock();
@@ -811,6 +787,7 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
                 s_ble->bms.online = false;
                 s_ble->bms.settings_valid = false;
                 s_ble->bms.device_info_valid = false;
+                jk_bms_trend_reset(&s_ble->bms);
                 app_state_give_lock();
             }
             break;
@@ -1103,6 +1080,7 @@ void jk_bms_ble_disconnect(void)
         s_ble->bms.online = false;
         s_ble->bms.settings_valid = false;
         s_ble->bms.device_info_valid = false;
+        jk_bms_trend_reset(&s_ble->bms);
         app_state_give_lock();
     }
     if (g_state) {

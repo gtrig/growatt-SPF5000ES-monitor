@@ -46,8 +46,13 @@ passed all three rc2 failure points, the last by about 150 s. Compare
 `GET /version` against this baseline. The cause of earlier interrupt
 watchdog resets remains unproven.
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.3.4` (`main/config.h`).
-  The [JK-BMS web UI](web-ui.md#balancer-on-the-dashboard-and-jk-bms)
+- Inverter firmware: `ESPGROWATT_VERSION` `1.3.5` (`main/config.h`),
+  release candidates hardware-tested on `.231` and final `1.3.5`
+  deployed to `.231`/`.232`. The web UI has one
+  [Settings page](web-ui.md#settings-page) with Favorites, Inverter, BMS
+  and General Settings tabs. [Diagnostics](web-ui.md#navigation), which
+  includes Registers, is hidden from the menu by default.
+  The [JK-BMS web UI](web-ui.md#balancer-on-the-dashboard-and-bms-tab)
   reports live balancing, signed amps and estimated high/low cells.
   [Boot diagnostics](web-ui.md#boot-diagnostics) distinguish reset
   cause from saved panic history and expose memory and stack headroom.
@@ -57,16 +62,15 @@ watchdog resets remains unproven.
   RC testing is limited to `.231`. See [ota.md](ota.md).
   The [syslog worker](configuration.md#syslog) drains 32 structured
   entries and formats each record outside the lock in a 256-byte buffer.
-- Display firmware: `DISPLAY_VERSION` `1.3.4`
+- Display firmware: `DISPLAY_VERSION` `1.3.5`
   (`display/main/ui_common.h`). The Inverter tab sets output and charger
   source priority from two
   [dropdowns](../display/README.md#what-it-does).
   View 1 shows load % under CONSUMPTION and an
   ETA FULL / ETA EMPTY / ETA block in place of LOAD%. Display ETA
   consumes the inverter MQTT ETA topics. The inverter
-  publishes those topics whenever JK is fresh (< 15 s), including
-  provisional hours with `|slope| >= 0.1` %/h; `trend_valid` is not
-  the MQTT publish gate. Display source rejects absurd MQTT hours.
+  publishes those topics whenever JK is fresh (< 15 s). Display source
+  rejects absurd MQTT hours.
   First install
   from `display/` to `ttyACM0`, subsequent updates via OTA
   (`POST /ota`, `GET /version`).
@@ -91,23 +95,19 @@ watchdog resets remains unproven.
   `POST /write` behind the device PIN and are enabled (`ENABLE_WRITE_TEST=1`).
   See [modbus.md](modbus.md) and [web-ui.md](web-ui.md).
 - MQTT: publishes `growatt/status` + `growatt/metrics` and JK-BMS HA-style
-  state topics under configurable `growatt` / `jk-bms` prefixes. 1.3.2-rc1
-  adds trend-only ETA sensor topics `sensor/jk-bms_time_to_full/state` and
-  `sensor/jk-bms_time_to_empty/state` (hours, retained). 1.3.2-rc6 fills
-  provisional hour fields for `GET /jk_bms` and the web UI as soon as
-  a slope exists. 1.3.2-rc9: MQTT publishes those same hour fields
-  whenever JK is fresh, including provisional hours and `-1` / `-1`
-  when there is no estimate; `trend_valid` remains the strict
-  confidence flag and is not the MQTT publish gate. 1.3.2-rc10:
-  provisional hours require `|slope| >= 0.1` %/h and reject absurd
-  results. See
+  state topics under configurable `growatt` / `jk-bms` prefixes. The
+  retained ETA topics `sensor/jk-bms_time_to_full/state` and
+  `sensor/jk-bms_time_to_empty/state` (hours) are
+  [calculated](jk-bms-ble.md#time-to-full--empty) from pack size, 60 s
+  average power and SOC. See
   [mqtt.md](mqtt.md) and [jk-bms-ble.md](jk-bms-ble.md).
   Telemetry is queued at QoS 1 within a per-cycle time budget.
   PIN-protected [commands](mqtt.md#commands-subscribe) include output
   (holding 1) and charger (holding 2) source priority.
   Reconnect/backoff: 5 s → 10 s → 30 s. See [mqtt.md](mqtt.md#publishing-and-locking).
 - Persistence: `settings_load()` in `app_state_init()`, saved on
-  polling/MQTT/Wi-Fi/JK-BMS/PIN changes. See [persistence.md](persistence.md).
+  polling/MQTT/Wi-Fi/JK-BMS/PIN changes. Web UI favorites and the
+  diagnostics toggle are stored separately. See [persistence.md](persistence.md).
 - Device PIN: GET stays open. Until a PIN is set, mutations return 401.
   After that, mutations require `X-ESPGrowatt-Pin`. See [web-ui.md](web-ui.md).
 - UI mockup: `ui/dashboard_design.html` is an approval-gate mockup, not

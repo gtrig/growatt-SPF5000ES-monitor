@@ -19,9 +19,9 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/error_log.c/.h` | Named Growatt and JK-BMS error text, SNTP clock, and the last 5 errors kept in NVS |
 | `main/growatt_modbus.c/.h` | Modbus RTU TX/RX, CRC-16, raw capture, write helpers |
 | `main/growatt_decode.c/.h` | `growatt_state_t`, status text, output/charge config, battery type text |
-| `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`). 1.3.2-rc6: `jk_bms_trend_update()` fills provisional `time_to_full_h` / `time_to_empty_h` from ≥2 samples when a slope exists and data is fresh; `trend_valid` remains the strict confidence flag (≥10 samples, ≥300 s, \|slope\| ≥ 0.1 %/h). 1.3.2-rc9: MQTT publishes those hour fields whenever JK is fresh. 1.3.2-rc10: provisional hours require \|slope\| ≥ 0.1 %/h; non-finite or > 1000 h results stay -1 |
-| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (enqueue status/metrics, JK-BMS, holding at QoS 1 within a per-cycle budget; subscribe commands). 1.3.2-rc9: ETA topics publish provisional or strict hours whenever JK is fresh; `-1` / `-1` when there is no estimate. 1.3.2-rc10: MQTT publish rejects non-finite / > 1000 h values |
-| `main/web_ui.c/.h` | HTTP server handlers (dashboard, status.json, poll, write, controls, MQTT, Settings, JK-BMS, OTA). Serves `/app.css`, `/app.js`, and `/i18n.js`. Dashboard HTML puts the Inverter power flow graph first after the header; the connection banner sits under that card; the three summary cards sit at the bottom of the flow card. `max_open_sockets=10`, `lru_purge_enable=true`; 5 s socket waits, 120 s OTA body inactivity limit; httpd stack 24 KiB internal |
+| `main/jk_bms_ble.c/.h` | JK-BMS BLE only (NimBLE scan/connect/GATT/parse, `jk_bms_host_task`, `jk_bms_ble_task`). `jk_bms_trend_update()` calculates `time_to_full_h` / `time_to_empty_h` from pack size (nominal Ah × cells × 3.2 V), 60 s average signed power and SOC; see [jk-bms-ble.md](jk-bms-ble.md#time-to-full--empty) |
+| `main/mqtt_client_app.c/.h` | `esp_mqtt_client` wrapper (enqueue status/metrics, JK-BMS, holding at QoS 1 within a per-cycle budget; subscribe commands). ETA topics publish whenever JK is fresh, with `-1` for no estimate or a non-finite / > 1000 h value |
+| `main/web_ui.c/.h` | HTTP server handlers (Dashboard, Settings and Diagnostics pages, old-page redirects, status.json, poll, write, controls.json, UI preferences, MQTT, JK-BMS, OTA). Serves `/app.css`, `/app.js`, and `/i18n.js`. Dashboard HTML puts the Inverter power flow graph first after the header; the connection banner sits under that card; the three summary cards sit at the bottom of the flow card. `max_open_sockets=10`, `lru_purge_enable=true`; 5 s socket waits, 120 s OTA body inactivity limit; httpd stack 24 KiB internal |
 | `main/web/i18n.js` | Web UI English/Greek strings. Header language select has no visible Language label and persists `espgrowatt_lang` in a cookie. Greek strings keep the English word inverter |
 | `main/tcp_debug.c/.h` | TCP debug server on port 1234. 1.3.2-rc8: client `SO_RCVTIMEO` 60 s; idle/stuck client is closed. Command set unchanged |
 | `main/config.h` | Pins, baud, AP defaults, `MODBUS_SWAP_TX_RX`, `ENABLE_WRITE_TEST` |
@@ -122,7 +122,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      HTTP 200. A long soak of the socket fix was not run. The
      extra reboot 2527 → 2528 was later identified from syslog as
      `reset=interrupt watchdog(5)`. Current source
-     is `1.3.4`. After rc10 verification on `.231` (`ui`
+     is `1.3.5`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
      was deployed. Source `1.3.3` was OTA'd to `.231`, then
      `.232`, then display `.230`.
@@ -167,13 +167,13 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
 6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
    health marking). Source boot log is
-   `LCD monitor v1.3.4 ready`. Source
-   `DISPLAY_VERSION` is `1.3.4`.
+   `LCD monitor v1.3.5 ready`. Source
+   `DISPLAY_VERSION` is `1.3.5`.
    Home views 1 and 2 show load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
    `estimate_valid` gate; view 3 shows no ETA. Inverter
    source publishes those topics whenever JK is
-   fresh, including provisional hours, and rejects absurd hours.
+   fresh, and rejects absurd hours.
    Display `battery_estimate_minutes()` rejects non-finite /
    `> 1000` h MQTT values.
 
@@ -193,7 +193,7 @@ before `esp_ota_begin()`.
 
 - `growatt` (`growatt_state_t`: `input[128]` for 0-97, `holding[113]` for 0-112, `poll_successes`, `poll_failures`, `last_poll_duration_ms` — diagnostic counters exposed via `GET /status.json`)
 - `modbus` (`modbus_client_t`)
-- `jk_bms` (`jk_bms_ble_t` with `jk_bms_state_t` — cell voltages, SOC, temps, errors, trend hour fields / `trend_valid`)
+- `jk_bms` (`jk_bms_ble_t` with `jk_bms_state_t` — cell voltages, SOC, temps, errors, ETA hour fields / `trend_valid`)
 - `mqtt_client` (`mqtt_client_t`) + `mqtt_host/user/password/topic/jk_bms_topic`
 - `wifi_ssid/password/channel/max_sta/enabled`
 - `poll_interval_ms` (persisted, default `POLL_INTERVAL_MS` = 5000)

@@ -22,7 +22,7 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.3.4` | UI version shown on the right side of the header menu (all six pages). The dashboard and JK-BMS page show live balancing separately from the balancer switch; no new settings. Dashboard BMS ETA shows only Full while charging or Empty while discharging. |
+| `ESPGROWATT_VERSION` | `1.3.5` | UI version shown on the right side of the header menu (Dashboard, Settings and Diagnostics). The dashboard and the BMS settings tab show live balancing separately from the balancer switch. Dashboard BMS ETA shows only Full while charging or Empty while discharging. |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
 | `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
 
@@ -46,18 +46,9 @@
   DRAM only), the init returns without starting the task, and
   `GET /syslog_status` reports `enabled:true` with `sent`/`dropped`/`queued`
   all zero — an allocation failure, not a Wi-Fi or `sendto()` gate.
-  1.3.2-rc3: the JK-BMS trend sample ring (256 samples) is also allocated
-  with `heap_caps_malloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)`, with
-  an internal-heap fallback if PSRAM is unavailable. The estimate remains
-  RAM-only (no NVS) and resets on reboot. 1.3.2-rc6: hour fields are
-  filled as soon as ≥2 samples, a non-zero span, and
-  fresh JK data (< 15 s) exist; `trend_valid` / `estimate_valid` remain
-  the strict flag (≥10 samples, ≥300 s span, |slope| ≥ 0.1 %/h).
-  1.3.2-rc9: MQTT ETA topics publish those hour fields whenever JK is
-  fresh, including provisional hours and `-1` / `-1` when there is no
-  estimate; `trend_valid` is not the MQTT publish gate. 1.3.2-rc10:
-  provisional hours require `|slope| >= 0.1` %/h; non-finite or
-  `> 1000` h results stay `-1`. 1.3.2-rc7:
+  The JK-BMS [ETA](jk-bms-ble.md#time-to-full--empty) sample ring (64
+  power samples) also prefers PSRAM, with an internal-heap fallback. It
+  is not stored in NVS. 1.3.2-rc7:
   the display shows load % under CONSUMPTION and an ETA FULL /
   ETA EMPTY / ETA block (home views 1 and 2; view 3 shows no ETA).
 - Inverter allocation policy: with PSRAM present, `app_main()` calls
@@ -548,7 +539,7 @@ Inverter HTTP: `POST /syslog_config` (PIN-protected,
 `dropped_queue_full`, `dropped_no_work_buffers`, `gated`, `poll_failures`,
 `wifi_disconnects`, `mqtt_disconnects`; `max_uri_handlers` 59). The
 hostname is `g_state->device_id` when set (lock copy, UTF-8 preserved),
-falling back to the MAC-hex fallback with a warn-once log. The Settings page exposes
+falling back to the MAC-hex fallback with a warn-once log. The General Settings tab exposes
 a Syslog card (`renderSyslog()` / `saveSyslog()` in `app.js`) that
 fetches `GET /syslog_status` and saves via `POST /syslog_config` — no
 reboot, unlike Wi-Fi. Display: a `SETUP_SYSLOG` page in `ui_setup.c`
@@ -569,7 +560,7 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display and inverter source: 1.3.4 (`DISPLAY_VERSION` in
+# Display and inverter source: 1.3.5 (`DISPLAY_VERSION` in
 # display/main/ui_common.h mirrors ESPGROWATT_VERSION). RC tests: .231 only.
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,
@@ -613,9 +604,10 @@ join `ESPGrowatt-Test` and browse to `http://192.168.4.1`.
 
 See [persistence.md](persistence.md) and [web-ui.md](web-ui.md):
 `POST /wifi_scan_start` and `GET /wifi_scan` list nearby networks for the
-Settings page, `POST /wifi_config` (SSID/password/channel/max_sta/enabled
+General Settings tab, `POST /wifi_config` (SSID/password/channel/max_sta/enabled
 -> reboot; empty password joins an open network), `POST /device_id`
-(header name, persisted, no reboot), `POST /mqtt_config`
+(header name, persisted, no reboot), `POST /ui_prefs` (web UI favorites
+and diagnostics toggle, no reboot), `POST /mqtt_config`
 (host/port/user/password/growatt_topic/jk_topic/use_tls),
 `POST /jk_bms_connect?mac=`, `POST /jk_bms_disconnect`, polling
 start/stop + `poll_interval_ms`, and `POST /pin`. Until a PIN is set,
