@@ -13,7 +13,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
 | `main/main.c` | `app_main`, UART init, Wi-Fi AP, polling task, NimBLE host + JK-BMS tasks, MQTT auto-start; watchdog ISR flag |
 | `main/boot_diag.c/.h` | Boot diagnostics (reset reason, partition/ota_state, `boot_count`, `rollback_count`, deferred health marking, cached `panic_v1`, RTC breadcrumb, stack samples, syslog boot-report replay) |
 | `main/panic_capture.c` | `__wrap_esp_panic_handler()` — stores last panic in `.rtc_noinit` RAM only (no syslog/locks/heap/NVS); NVS persist is deferred to `boot_diag_init()` |
-| `main/syslog_client.c/.h` | RFC 5424 UDP syslog; 32 structured PSRAM entries; worker starts after `settings_load` and `init_wifi` and formats into a 256-byte wire buffer outside the spinlock |
+| `main/syslog_client.c/.h` | RFC 5424 UDP syslog with two channels, `debug` (software diagnostics) and `device` (Inverter & BMS events); 32 structured PSRAM entries; worker starts after `settings_load` and `init_wifi`, or without a reboot when syslog is enabled at runtime, and formats into a 288-byte wire buffer outside the spinlock |
 | `main/state.c/.h` | Shared `app_state_t`, `g_state`, polling control (`s_polling_enabled`, `s_poll_requested`), mutex, log ring |
 | `main/settings.c/.h` | NVS persistence (see [persistence.md](persistence.md)) |
 | `main/error_log.c/.h` | Named Growatt and JK-BMS error text, SNTP clock, and the last 5 errors kept in NVS |
@@ -122,7 +122,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      HTTP 200. A long soak of the socket fix was not run. The
      extra reboot 2527 → 2528 was later identified from syslog as
      `reset=interrupt watchdog(5)`. Current source
-     is `1.3.5`. After rc10 verification on `.231` (`ui`
+     is `1.3.6`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
      was deployed. Source `1.3.3` was OTA'd to `.231`, then
      `.232`, then display `.230`.
@@ -167,8 +167,8 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
 6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
    health marking). Source boot log is
-   `LCD monitor v1.3.5 ready`. Source
-   `DISPLAY_VERSION` is `1.3.5`.
+   `LCD monitor v1.3.6 ready`. Source
+   `DISPLAY_VERSION` is `1.3.6`.
    Home views 1 and 2 show load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
    `estimate_valid` gate; view 3 shows no ETA. Inverter

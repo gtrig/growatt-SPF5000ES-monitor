@@ -2,6 +2,34 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.6 (final) — 2027-01-02
+
+- **Two-level syslog (inverter):**
+  - Split syslog into two independently toggleable channels: **Debug**
+    (software diagnostics, levels `0..3`) and **Inverter & BMS**
+    (device events, levels `1..3`), tagged with an RFC 5424 `channel`
+    structured-data field.
+  - Mapped device event criticality: `ERROR` for faults/alarms, `WARN`
+    for warnings, offline states, disconnects, and failsafe triggers,
+    and `INFO` for cleared states, online/connected events, and status
+    transitions.
+  - Added NVS keys `syslog_dbg`, `syslog_dev`, and `syslog_dlvl`, and
+    runtime worker startup on config update without requiring a reboot.
+- **Settings page (inverter web UI):**
+  - Standardized Settings cards to a uniform layout with the **Save**
+    button at the end of each section (**Favorites**, **Inverter**,
+    **BMS**, and **General**).
+  - Updated the Syslog card with per-channel enable toggles and level
+    selectors.
+- **Dashboard (inverter web UI):**
+  - Added at-a-glance **Inverter** and **BMS** card groups matching
+    the LCD display metrics (SOC bar, remaining/nominal Ah, cell delta
+    mV, battery power badge, self-sufficiency, daily grid/solar/consumption
+    kWh, and AC output state).
+  - Renamed **JK-BMS** to **BMS** on the dashboard.
+- **Version:**
+  - Bumped `ESPGROWATT_VERSION` and `DISPLAY_VERSION` to `1.3.6`.
+
 ## 1.3.5 (final — deployed to `.231` and `.232`) — 2026-12-30
 
 - **Settings redesign (inverter web UI):**

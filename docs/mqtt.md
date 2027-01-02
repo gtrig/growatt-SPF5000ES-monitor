@@ -173,7 +173,7 @@ retained value cannot leave a stale ETA on the display.
 `estimate_valid` is not the publish gate.
 Display ETA remains on those MQTT topics;
 home views 1 and 2 show the estimate as ETA FULL / ETA EMPTY / ETA;
-view 3 shows no ETA. Current source is `1.3.5`.
+view 3 shows no ETA. Current source is `1.3.6`.
 Prefix is the configurable
 `jk_bms_topic` (default `jk-bms`):
 

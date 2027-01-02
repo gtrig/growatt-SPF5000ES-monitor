@@ -47,13 +47,29 @@ typedef struct {
     char syslog_host[64];
     int syslog_port;
     char syslog_tag[32];
-    int syslog_level;
+    int syslog_level;          // debug channel, 0..3
+    bool syslog_debug_enabled;
+    bool syslog_device_enabled;
+    int syslog_device_level;   // device channel, 1..3
 } persisted_settings_t;
 ```
 
 The control PIN is stored separately in NVS key `device_pin` and loaded
 into `g_state->device_pin`. It is not part of `persisted_settings_t`, and
 it is never returned by HTTP JSON.
+
+### Syslog channel keys
+
+These keys in `settings` hold the inverter's
+[syslog channel](configuration.md#syslog-channels-inverter) settings.
+
+| Key | Type | Default if missing | Content |
+|---|---|---|---|
+| `syslog_dbg` | u8 | `1` | `debug` channel on/off |
+| `syslog_dev` | u8 | `1` | `device` channel on/off |
+| `syslog_dlvl` | i32 | `1` (Info) | `device` channel minimum level, clamped to `1..3` on load |
+
+`syslog_level` (i32, `0..3`) is the `debug` channel level.
 
 ### Web UI preferences
 

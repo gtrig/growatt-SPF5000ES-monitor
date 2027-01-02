@@ -15,13 +15,13 @@ The approved layout is in [`ui/lcd_monitor_mockup.html`](ui/lcd_monitor_mockup.h
 
 ## Version
 
-The home header shows the display firmware version as `ESPGrowatt v1.3.5`
+The home header shows the display firmware version as `ESPGrowatt v1.3.6`
 (`DISPLAY_VERSION` in `main/ui_common.h`). The boot log prints
-`LCD monitor v1.3.5 ready`. Bump `DISPLAY_VERSION` on every display firmware
+`LCD monitor v1.3.6 ready`. Bump `DISPLAY_VERSION` on every display firmware
 change, mirroring the inverter's `ESPGROWATT_VERSION`. The web balancer
-summary and reliability changes are inverter-only. `1.3.5` mirrors the
+summary and reliability changes are inverter-only. `1.3.6` mirrors the
 inverter release version bump (inverter release candidates were
-hardware-tested on `.231` and final `1.3.5` is deployed to `.231`/`.232`). `1.3.4` replaced the Inverter tab's four priority buttons with
+hardware-tested on `.231` and final `1.3.6` is being deployed to `.231`/`.232`). `1.3.4` replaced the Inverter tab's four priority buttons with
 [two source-priority dropdowns](#what-it-does). Final `1.3.4` was OTA'd
 to display `.230` (`ota_0`, `boot_count` 710, `health_ok` true; verified
 via HTTP endpoints only — on-screen touch dropdowns remain a user visual

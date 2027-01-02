@@ -10,7 +10,7 @@ shows and controls up to four inverters from the same broker.
 
 | At a glance | |
 |---|---|
-| Version | `1.3.5` (both projects) |
+| Version | `1.3.6` (both projects) |
 | Framework | ESP-IDF 5.5.6 |
 | Inverter firmware | Repo root: ESP32-S3, 8 MB flash, PSRAM |
 | Display firmware | [`display/`](display/README.md): Waveshare ESP32-S3-Touch-LCD-7, LVGL 9 |

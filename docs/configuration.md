@@ -22,9 +22,12 @@
 | `AP_STA_RETRY_REBOOT_MS` | 300000 | If a configured home Wi-Fi join fails and the recovery AP starts, reboot after 5 minutes so the next boot can try that network again. Intentional AP mode with no STA config does not reboot. |
 | `STA_RECONNECT_MAX` | 8 | Retry STA this many times on the first join, and after a later disconnect, before the recovery AP |
 | `STA_RECONNECT_GAP_MS` | 2000 | Delay between STA reconnect attempts |
-| `ESPGROWATT_VERSION` | `1.3.5` | UI version shown on the right side of the header menu (Dashboard, Settings and Diagnostics). The dashboard and the BMS settings tab show live balancing separately from the balancer switch. Dashboard BMS ETA shows only Full while charging or Empty while discharging. |
+| `ESPGROWATT_VERSION` | `1.3.6` | UI version shown on the right side of the header menu (Dashboard, Settings and Diagnostics). The dashboard and the BMS settings tab show live balancing separately from the balancer switch. Dashboard BMS ETA shows only Full while charging or Empty while discharging. |
 | `SYSLOG_ENABLED` | 1 | Compile-time syslog enablement. When 0, `syslog_client.c` is a no-op and its task is not created. Runtime flag `syslog_enabled` (default true) in NVS `settings` overrides it. See [syslog](#syslog) below. |
-| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. See [syslog](#syslog) below. |
+| `SYSLOG_DEFAULT_HOST` / `SYSLOG_DEFAULT_PORT` / `SYSLOG_DEFAULT_TAG` / `SYSLOG_DEFAULT_LEVEL` | `10.0.0.2` / 5514 / `ESPGrowatt` / 1 (INFO) | Syslog defaults used when NVS has no stored value. UDP only, no TLS/auth. INFO and above forwarded by default; DEBUG (0) via `POST /syslog_config?level=0`. `SYSLOG_DEFAULT_LEVEL` applies to the inverter's `debug` channel only. See [syslog](#syslog) below. |
+| `SYSLOG_DEFAULT_DEBUG_ENABLED` | 1 | Inverter only. Default for the `debug` syslog channel (software diagnostics). See [syslog channels](#syslog-channels-inverter). |
+| `SYSLOG_DEFAULT_DEVICE_ENABLED` | 1 | Inverter only. Default for the `device` syslog channel (Inverter & BMS events). |
+| `SYSLOG_DEFAULT_DEVICE_LEVEL` | 1 (Info) | Inverter only. Default minimum level of the `device` channel, `1..3`. |
 
 ## `sdkconfig.defaults`
 
@@ -444,14 +447,49 @@ it — there is no Kconfig option). When 0, `syslog_client.c` is a no-op
 and its task is not created. Runtime config is persisted in NVS:
 inverter namespace `settings` keys `syslog_enabled` (default true),
 `syslog_host` (`10.0.0.2`), `syslog_port` (5514), `syslog_tag`
-(`ESPGrowatt` / `ESPGrowattDisplay`), `syslog_level` (default INFO=1).
-The display stores the same keys in `lcdmon`. `settings_load()` (inverter)
+(`ESPGrowatt` / `ESPGrowattDisplay`), `syslog_level` (default INFO=1),
+plus the inverter-only channel keys `syslog_dbg` (default 1),
+`syslog_dev` (default 1) and `syslog_dlvl` (default 1). The display
+stores the other keys in `lcdmon` and has no channels. `settings_load()` (inverter)
 and `settings_init()` (display) migrate a stored host that is exactly
 `SYSLOG_LEGACY_DEFAULT_HOST` (`logs.arctosweblabs.gr`) to
 `SYSLOG_DEFAULT_HOST` (`10.0.0.2`) on first boot after the update and
 persist it via `settings_save_syslog()` / `settings_save()`; custom
 user-set hosts are untouched. The change takes effect without a
 `POST /syslog_config` on already-flashed devices.
+
+### Syslog channels (inverter)
+
+Both channels share the host, port, tag, queue and worker. The master
+flag `syslog_enabled` must be on for either to send.
+
+| Channel | Content | Enable flag | Minimum level |
+|---|---|---|---|
+| `debug` | Software diagnostics: boot, watchdog, Wi-Fi, MQTT, OTA, polling, BLE | `syslog_dbg` | `syslog_level`, `0..3` |
+| `device` | Inverter & BMS errors, cleared states and operational transitions | `syslog_dev` | `syslog_dlvl`, `1..3` |
+
+Levels are `0` Debug, `1` Info, `2` Warn, `3` Error. A message is sent
+when its level is at or above the channel's minimum. Messages filtered
+out by a channel's flag or level are not counted as `dropped`.
+
+The `device` channel sends:
+
+| Level | PRI and version | Events |
+|---|---|---|
+| ERROR | `<11>1` | Growatt fault, JK-BMS alarm |
+| WARN | `<12>1` | Growatt warning without a fault, Growatt Modbus offline, JK-BMS BLE disconnected, Wi-Fi failsafe re-enabling inverter output |
+| INFO | `<14>1` | Growatt faults/warnings cleared, JK-BMS alarms cleared, Growatt Modbus online, Growatt status or output change, JK-BMS BLE connected |
+
+Fault, warning, alarm, Modbus and status events are sent only on a
+change, not on every poll. JK bit 4, battery fully charged, is not an
+alarm. Any failed poll chunk marks Modbus offline for that poll; if the
+first poll after boot fails, no offline event is sent. The last fault
+state comes from the [error log](persistence.md), so a fault that is
+still active after a reboot is not sent again. Clearing a fault does not
+write NVS, so a reboot before the next new error can send the cleared
+event a second time.
+
+### Delivery and format
 
 Delivery: UDP only, RFC 5424
 `<priority>1 <ISO8601> <hostname> <tag> <procId> <msgId> <structuredData> <msg>`
@@ -464,19 +502,21 @@ Structured Data: each record includes a Proc ID (last
 two MAC bytes as 4 hex digits, e.g. `d34e`; never `-`, fallback `0000`
 if the MAC cannot be read), a monotonic Msg ID (`MSG-%06lu`, incremented
 under the queue lock), and one Structured Data element before the MSG:
-`[syslog@32473 level="info" tag="ESPGrowatt" host="10.0.0.2" port="5514"]`
-(and `tag="ESPGrowattDisplay"` on the display). The `level` value is a
+`[syslog@32473 level="info" channel="debug" tag="ESPGrowatt" host="10.0.0.2" port="5514"]`.
+On the inverter, `channel` is `"debug"` or `"device"`; the display uses
+`tag="ESPGrowattDisplay"` and sends no `channel` field. The `level` value is a
 human-readable name (`debug`/`info`/`warn`/`error`), `host`/`port`
 come from the effective syslog config, and `"`/`\`/`]` in values are
 escaped per RFC 5424 (`syslog_escape_sd()`). Example:
 `<14>1 2026-12-27T08:40:49Z aabbccddeeff ESPGrowatt d34e MSG-000001
-[syslog@32473 level="info" tag="ESPGrowatt" host="10.0.0.2" port="5514"]
+[syslog@32473 level="info" channel="debug" tag="ESPGrowatt" host="10.0.0.2" port="5514"]
 Hello, world`.
 
-**Inverter queue:** producers check the level, then format and scrub
+**Inverter queue:** producers check the channel's
+enable flag and level, then format and scrub
 the message in a local 96-byte buffer outside the spinlock. The PSRAM
 queue holds **32 structured entries** (timestamp, sequence ID, level,
-configuration snapshot and message), dropping the oldest when full.
+channel, configuration snapshot and message), dropping the oldest when full.
 Timestamps use SNTP-synced UTC when available, otherwise monotonic time
 mapped onto the epoch. Producers never look up the hostname or wait for
 the worker. The spinlock protects only fixed-size copies and counters
@@ -486,8 +526,8 @@ under it.
 The worker copies one entry, releases the lock, then resolves the
 destination and formats the RFC 5424 record in private PSRAM scratch.
 It reads `device_id` under the app-state mutex, falling back to MAC hex
-or `unknown`. The **256-byte wire buffer** is not the queue entry size:
-long records can be truncated to 255 bytes plus NUL. The worker uses
+or `unknown`. The **288-byte wire buffer** is not the queue entry size:
+long records can be truncated to 287 bytes plus NUL. The worker uses
 the current destination for delivery and the entry snapshot for the
 record's tag and structured data. A failed resolution requeues the
 entry if space remains, preserving timestamp and ID; a failed `sendto()`
@@ -503,7 +543,12 @@ inverter, `wifi_app_connected()` on the display) and pauses on OTA
 (`polling_is_paused()` / `mqtt_mon_is_paused()` / `syslog_client_pause()`).
 Backoff on send/resolve failure: 5 s -> 10 s -> 30 s (capped).
 
-`syslog_client_init()` sets `s_started = true` before
+On the inverter, `syslog_client_init()` allocates the queue and work
+buffer even when syslog is disabled. `syslog_client_update_config()`
+then starts the worker when syslog is enabled at runtime, without a
+reboot. Disabling it leaves the worker idle.
+
+The start path sets `s_started = true` before
 `xTaskCreateWithCaps()` (resetting it to `false` if task creation fails),
 and the task loop no longer exits on `!s_started`. Enqueue already
 checks `s_started`. On queue, work-buffer, or task-creation failure the
@@ -516,7 +561,9 @@ is created, `polling_is_paused()` starts `false` and `mqtt_client_wifi_ready()`
 only defers drain until STA/AP is ready — a gated worker accumulates the
 queue (`queued > 0`), it does not report `sent/dropped/queued == 0`.
 
-Forwarding: INFO and above by default. `syslog_client_info()` /
+Forwarding: INFO and above by default. On the inverter, the helpers in
+this paragraph use the `debug` channel; `syslog_client_device_info()` /
+`_warn()` / `_error()` use the `device` channel. `syslog_client_info()` /
 `syslog_client_debug()` helpers forward selected, high-value events —
 boot, watchdog, Wi-Fi STA got IP/disconnected, polling started/stopped,
 CRC self-test OK, OTA begin/end, `app_state_log()` poll/write OK paths,
@@ -531,9 +578,11 @@ are throttled to once per 10 s per device. Callers must not log Wi-Fi/MQTT
 passwords, device PINs or Modbus/MQTT payloads.
 
 Inverter HTTP: `POST /syslog_config` (PIN-protected,
-`?host=&port=&tag=&enabled=&level=`, `level=0` DEBUG / `1` INFO /
-`2` WARN / `3` ERROR; default INFO=1) and `GET /syslog_status`
-(`enabled`, `compile_enabled`, `host`, `port`, `tag`, `level`, `hostname`,
+`?host=&port=&tag=&enabled=&level=&debug_enabled=&device_enabled=&device_level=`,
+`level=0` DEBUG / `1` INFO / `2` WARN / `3` ERROR, `device_level` `1..3`;
+both default to INFO=1) and `GET /syslog_status`
+(`enabled`, `compile_enabled`, `host`, `port`, `tag`, `level`,
+`debug_enabled`, `device_enabled`, `device_level`, `hostname`,
 `sent`, `dropped`, `queued`, `resolve_failed`, `send_failed`,
 `queue_drops`, `dropped_not_started`, `dropped_disabled`,
 `dropped_queue_full`, `dropped_no_work_buffers`, `gated`, `poll_failures`,
@@ -560,7 +609,7 @@ idf.py build
 # Display: first install via ttyACM0, subsequent updates via
 # POST /ota on the display (no PIN) — dual ota_0/ota_1 0x300000 each in
 # display/partitions.csv, with otadata; verify with GET /version.
-# Display and inverter source: 1.3.5 (`DISPLAY_VERSION` in
+# Display and inverter source: 1.3.6 (`DISPLAY_VERSION` in
 # display/main/ui_common.h mirrors ESPGROWATT_VERSION). RC tests: .231 only.
 # The `SETUP_MAIN` Settings landing page (v1.2.13) is a 2-column row-wrap
 # grid of 110 px compact cards (Montserrat 14 title + single-line,

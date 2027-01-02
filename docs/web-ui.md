@@ -6,7 +6,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 5 s, skips polling while the page is hidden, and fetches `/version` once. After the header, the Inverter power flow card is the first content: heading, flow graph, legend, story, then the three summary cards (what the inverter is doing, what is feeding the load, battery), then the flow note. In the flow graph the Inverter icon is the centre hub, with Solar above, Grid left, Load right and Battery below. Labels stay clear of the connecting lines at every width: Solar text is to the right of its icon, Grid, Load and Battery text is under their icons, and the Inverter text is in the bottom-right corner under Load. `drawFlowPaths()` measures the icons, not the labels, so lines join icon centres. The Solar–Inverter and Inverter–Battery centre distances are equal: two matching `1fr` grid rows grow together with the Grid and Load text. The last Battery line (`n-batt-eta`) shows `Full in Xh YYm` while charging above 0.2 A, `Empty in Xh YYm` while discharging above 0.2 A, and `—` when idle, offline or without a valid estimate. The connection banner sits immediately under that card. The compact Dashboard heading and metrics note follow the banner. Then inverter metric cards and JK-BMS metric cards in two columns on phone widths below 640 px (2 columns from 640 px, 3 from 1024 px, 4 from 1280 px), including consumption in watts, named Growatt faults and warnings, live JK-BMS data, and the last 5 errors kept on the device. Battery voltage, SOC, and charge direction come from the JK-BMS. BMS errors are shown by name, with the hex mask beside them. JK data is treated as stale after 15 s without an update. |
+| `/` | GET | Dashboard HTML. Polls `/status.json` and `/jk_bms` every 5 s, skips polling while the page is hidden, and fetches `/version` once. After the header, the Inverter power flow card is the first content: heading, flow graph, legend, story, then the three summary cards (what the inverter is doing, what is feeding the load, battery), then the flow note. In the flow graph the Inverter icon is the centre hub, with Solar above, Grid left, Load right and Battery below. Labels stay clear of the connecting lines at every width: Solar text is to the right of its icon, Grid, Load and Battery text is under their icons, and the Inverter text is in the bottom-right corner under Load. `drawFlowPaths()` measures the icons, not the labels, so lines join icon centres. The Solar–Inverter and Inverter–Battery centre distances are equal: two matching `1fr` grid rows grow together with the Grid and Load text. The last Battery line (`n-batt-eta`) shows `Full in Xh YYm` while charging above 0.2 A, `Empty in Xh YYm` while discharging above 0.2 A, and `—` when idle, offline or without a valid estimate. The connection banner sits immediately under that card. The [Inverter and BMS cards](#dashboard-cards) follow the banner, then the last 5 errors kept on the device and the cell voltages. Battery voltage, SOC, and charge direction come from the BMS. BMS errors are shown by name, with the hex mask beside them. JK data is treated as stale after 15 s without an update. |
 | `/registers` `/controls` `/jk-bms` `/wifi` `/mqtt` | GET | 302 redirects for old links; see [Navigation](#navigation). |
 | `/settings` | GET | [Settings page](#settings-page) with Favorites, Inverter, BMS and General Settings tabs. |
 | `/metrics` | GET | Same page as `/`. |
@@ -17,7 +17,7 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/poll_start` / `/poll_stop` | POST | Start / stop polling (persisted) |
 | `/toggle` | POST | Toggle holding 0 (`0x0000` / `0x0100`). `ENABLE_WRITE_TEST=1` — see `/write` above. |
 | `/reset` | POST | `esp_restart()`. Used by Restart ESP in General Settings and Reboot on Diagnostics. |
-| `/version` | GET | `version` (build), `ui` (`1.3.5` in source), `partition`, `offset`, `size` and [boot diagnostics](#boot-diagnostics). Returns 500 on truncation. The three HTML page headers use `ESPGROWATT_VERSION` from `main/config.h`. |
+| `/version` | GET | `version` (build), `ui` (`1.3.6` in source), `partition`, `offset`, `size` and [boot diagnostics](#boot-diagnostics). Returns 500 on truncation. The three HTML page headers use `ESPGROWATT_VERSION` from `main/config.h`. |
 | `/ota` | POST | Firmware upload (see [ota.md](ota.md)) |
 | `/diagnostics` | GET | Diagnostics page with raw capture, a Reboot button, TCP debug at the current hostname `:1234`, the last 5 device errors, the recent log, and [Registers](#registers). Loads even when hidden from the menu. Reboot posts `/reset`. |
 | `/raw` | POST | Raw RX capture |
@@ -35,8 +35,8 @@ HTTP server on port 80 (`WEB_PORT`), `web_ui.c`.
 | `/mqtt_config` | POST | `?host=&port=&user=&password=&topic=&growatt_topic=&jk_topic=&use_tls=` — configure + start. Empty topic prefixes and Growatt/JK collisions are rejected with `400 Bad Request`; bare defaults (`growatt`/`jk-bms`) are warned (not rejected) and the response warns when both are bare defaults. The default MQTT password `test1234` is flagged in the log when set — change it on first setup. |
 | `/mqtt_connect` / `/mqtt_disconnect` | POST | Start / stop MQTT |
 | `/mqtt_status` | GET | MQTT config, connected state, `use_tls`, JK MAC/enabled. Also returns `default_growatt_topic`, `default_jk_topic`, `both_default_topics`, `default_mqtt_password`, `suggested_growatt_topic`, `suggested_jk_topic` (device-unique suggestion: `growatt-<device_id>` or `growatt-<STA MAC hex>`), and `warnings` (advisory only — bare defaults / default password do not change published topics), plus diagnostic counters: `publish_attempts`, `publish_success` ([queued, not acknowledged](mqtt.md#publishing-and-locking)), `publish_failed`, `publish_dropped_disconnected`, `reconnect_attempts`, `disconnects`, `errors`, `last_connect_ms`, `last_disconnect_ms`, `last_publish_ms`, `next_retry_ms`, `started`, `pending`, and (1.3.0-rc9) OTA pause diagnostics: `ota_paused`, `last_ota_pause_ms`, `last_ota_resume_ms`, `publish_attempts_during_ota`. |
-| `/syslog_config` | POST | `?host=&port=&tag=&enabled=&level=` — persist syslog config (defaults `10.0.0.2:5514`, tag `ESPGrowatt`, level INFO=1; `level=0` DEBUG, `1` INFO, `2` WARN, `3` ERROR). PIN-protected; no reboot; calls `syslog_client_update_config()`. The Settings Syslog card (`renderSyslog()` / `saveSyslog()` in `app.js`, form `syslog-form`, fields `syslog-host`/`syslog-port`/`syslog-tag`/`syslog-level`/`syslog-enabled`, button `btn-syslog-save`, status `syslog-status`) builds the same query and calls this endpoint via `postFetch()` (PIN prompt included), and refreshes `syslog-status` from `GET /syslog_status`. Port must be 1-65535. |
-| `/syslog_status` | GET | Syslog config and counters: `enabled`, `compile_enabled` (`SYSLOG_ENABLED`), `host`, `port`, `tag`, `level`, `hostname`, `sent`, `dropped`, `queued`, `resolve_failed`, `send_failed`, `queue_drops`, `dropped_not_started`, `dropped_disabled`, `dropped_queue_full`, `dropped_no_work_buffers`, `gated`, `poll_failures`, `wifi_disconnects`, `mqtt_disconnects`. The Syslog card fetches this in `pollAll()` while the General Settings tab is open and renders `host:port`, `tag`, `level`, `sent`/`dropped`/`queued` into `syslog-status`. Display also exposes `GET /syslog_status` (no PIN, LAN only) and `POST /syslog_config` (no PIN — LAN only, port 1–65535) with the same detailed counters (display hostname is always `GRWDisplay`). 1.3.2-rc5: inverter boot/panic diagnostics are replayed by the syslog worker on the first ungated send loop (`mqtt_client_wifi_ready()` true and not paused; AP mode counts as ready), so those boot lines are not queued during the Wi-Fi wait and are no longer sent only while syslog is not started. Other early `syslog_client_*` calls (watchdog init, CRC, Wi-Fi join) still occur before start and can increment `dropped_not_started`. After the `.231` OTA of `1.3.2-rc5`, `GET /syslog_status` reported enabled, host `10.0.0.2:5514`, level 0, hostname `Home`; `sent` was growing (297 at recheck), `dropped` 9, `queue_drops` 8, `dropped_not_started` 11, `send_failed` 1, `gated` 58, `wifi_disconnects` 0. Collector content was not readable, so the boot_diag syslog lines were not observed on the collector. |
+| `/syslog_config` | POST | `?host=&port=&tag=&enabled=&level=&debug_enabled=&device_enabled=&device_level=` — persist syslog config (defaults `10.0.0.2:5514`, tag `ESPGrowatt`, level INFO=1; `level=0` DEBUG, `1` INFO, `2` WARN, `3` ERROR). `enabled` is the master switch; `level` applies to the `debug` channel. Optional: `debug_enabled` and `device_enabled` (`0`/`1`, default 1) switch the [two channels](configuration.md#syslog-channels-inverter), and `device_level` (`1..3`, default 1) sets the `device` minimum level. Omitted parameters keep their value, and an out-of-range `level` or `device_level` is ignored. PIN-protected; no reboot; calls `syslog_client_update_config()`, which also starts the worker if syslog was off at boot. The Settings Syslog card (`renderSyslog()` / `saveSyslog()` in `app.js`, form `syslog-form`, fields `syslog-host`/`syslog-port`/`syslog-tag`/`syslog-enabled`/`syslog-debug-enabled`/`syslog-level`/`syslog-device-enabled`/`syslog-device-level`, button `btn-syslog-save`, status `syslog-status`) builds the same query and calls this endpoint via `postFetch()` (PIN prompt included), and refreshes `syslog-status` from `GET /syslog_status`. Port must be 1-65535. |
+| `/syslog_status` | GET | Syslog config and counters: `enabled`, `compile_enabled` (`SYSLOG_ENABLED`), `host`, `port`, `tag`, `level` (`debug` channel), `debug_enabled`, `device_enabled`, `device_level`, `hostname`, `sent`, `dropped`, `queued`, `resolve_failed`, `send_failed`, `queue_drops`, `dropped_not_started`, `dropped_disabled`, `dropped_queue_full`, `dropped_no_work_buffers`, `gated`, `poll_failures`, `wifi_disconnects`, `mqtt_disconnects`. The Syslog card fetches this in `pollAll()` while the General Settings tab is open and renders `host:port`, `tag`, each channel's level (or `off`), `sent`/`dropped`/`queued` into `syslog-status`. Display also exposes `GET /syslog_status` (no PIN, LAN only) and `POST /syslog_config` (no PIN — LAN only, port 1–65535) with the same detailed counters but no channel parameters or fields (display hostname is always `GRWDisplay`). 1.3.2-rc5: inverter boot/panic diagnostics are replayed by the syslog worker on the first ungated send loop (`mqtt_client_wifi_ready()` true and not paused; AP mode counts as ready), so those boot lines are not queued during the Wi-Fi wait and are no longer sent only while syslog is not started. Other early `syslog_client_*` calls (watchdog init, CRC, Wi-Fi join) still occur before start and can increment `dropped_not_started`. After the `.231` OTA of `1.3.2-rc5`, `GET /syslog_status` reported enabled, host `10.0.0.2:5514`, level 0, hostname `Home`; `sent` was growing (297 at recheck), `dropped` 9, `queue_drops` 8, `dropped_not_started` 11, `send_failed` 1, `gated` 58, `wifi_disconnects` 0. Collector content was not readable, so the boot_diag syslog lines were not observed on the collector. |
 | `/wifi_status` | GET | STA/AP mode, SSID, and IP (`sta_ip`, `sta_ssid`, `ap_ssid`, `sta_enabled`). Strings are JSON-escaped. The General Settings Wi-Fi card (`renderWifi` in `app.js`) shows `wifi-sta` as `Connected <ip>` and `wifi-current` as `Home Wi-Fi: <ssid> · <ip>` in STA mode, or `Access point: <ap_ssid> · 192.168.4.1` in AP mode. |
 | `/wifi_config` | POST | `?ssid=&password=&channel=&max_sta=&enabled=&open=` — persist, `esp_restart()`. Blank password keeps the saved one. `open=1` stores an empty password for an open network. |
 | `/device_id` | POST | `?id=` — persist the header name. Empty clears it. Does not reboot. |
@@ -175,8 +175,30 @@ unknown fragment opens Favorites.
 |---|---|---|
 | Favorites | `#favorites` | Starred controls from the Inverter and BMS tabs |
 | Inverter | `#inverter` | Polling and the SPF 5000 ES settings, using the manual names, including Solar battery utility (SBU) and Solar utility battery (SUB). Holding values come from `/status.json`. |
-| BMS | `#bms` | JK-BMS scan and connection, live summary, configuration, and cells |
-| General Settings | `#general` | Device identifier, device PIN, Enable diagnostics, MQTT, Syslog, Wi-Fi, and Device maintenance (restart and firmware upload) |
+| BMS | `#bms` | JK-BMS scan and connection, battery status, error log, configuration, and cells |
+| General Settings | `#general` | Device identifier, device PIN, Enable diagnostics, MQTT, Syslog, Wi-Fi, Firmware update, and Device maintenance (restart) |
+
+### Card layout
+
+Every Settings card uses the same order: heading, hint, current state
+where there is one, controls, action row (`btn-row actions`), and status
+line (`small muted`). Save is the first button in the action row, at the
+end of the card. Scan buttons stay with their results table. The poll
+interval and Enable diagnostics have no Save button because they save as
+soon as they change. Forms use `settings-form` with `settings-group`
+grids, and the card grid in `app.css` sets all vertical spacing.
+
+### Syslog card
+
+The card has Host, Port, Tag and a master Enabled checkbox, then one
+switch and level per channel:
+
+| Control | Levels | Content |
+|---|---|---|
+| Debug logging (software) / Debug level | `0` Debug to `3` Error | Software diagnostics |
+| Inverter & BMS logs / Inverter & BMS level | `1` Info to `3` Error | Inverter & BMS errors, cleared states and operational transitions |
+
+Saving needs the PIN and does not reboot the device.
 
 ### Favorites
 
@@ -234,6 +256,40 @@ select, Greek keeps the word Inverter. HTML was 1.3.3
 present). The `/i18n.js` Greek strings used
 `inverter`/`Inverter` and contain no `αντιστροφ`.
 
+## Dashboard cards
+
+The dashboard has two card groups, **Inverter** and **BMS**, showing the
+values used on the LCD display. Both use data already in `/status.json`
+and `/jk_bms`. Cards are in 2 columns, or 4 from 1024 px.
+
+| Inverter card | Content | Source |
+|---|---|---|
+| Inverter status | Status, named fault or warnings, AC output on/off | Input 0, 40-42; holding 0 (`0` = on) |
+| Solar | W, V, A, kWh today | Input 3-4, 1, 7, 48-49 |
+| Consumption | W, load % (red above 80%), A, kWh today | Input 9-10, 27, 34, 85-86 |
+| Grid | Input W, V, Hz, kWh today, AC charge W | Input 36-37, 20, 21, 56-57 + 64-65, 13-14 |
+| Self-sufficiency | Solar today / consumption today, capped at 100%; `—` with no consumption | Input 48-49, 85-86 |
+| Output | V, Hz | Input 22, 23 |
+| Temperatures | Inverter, DC-DC, Buck | Input 25, 26, 32 |
+| Output priority | Output and charge source priority | Holding 1, 2 |
+
+| BMS card | Content |
+|---|---|
+| State of charge | SOC % with a bar (red to 10%, orange to 20%), remaining / nominal Ah |
+| Battery power | W without sign, and Charging, Discharging or Idle |
+| BMS ETA | See [Dashboard BMS ETA](#dashboard-bms-eta) |
+| Pack | V and signed A |
+| Cells | Average V, cell count, difference in mV, min and max cell with number |
+| MOSFET | Temperature, charge and discharge MOSFET on/off |
+| BMS errors | Named errors and hex mask |
+| BMS status | Connection, name and MAC, data age |
+| Balancer | See [Balancer](#balancer-on-the-dashboard-and-bms-tab) |
+
+Nominal Ah is shown once the BMS settings have arrived. If a `/jk_bms`
+request fails, the status reads Stale and the BMS values clear to `—`.
+Each group greys out from its own data, so an offline inverter does not
+grey out the BMS cards. Lifetime energy totals are not shown.
+
 ## Balancer on the dashboard and BMS tab
 
 Both use the existing five-second `GET /jk_bms` poll. The Balancer
@@ -250,10 +306,10 @@ estimation rules](jk-bms-ble.md#live-balancing-get-jk_bms).
 
 ## Dashboard BMS ETA
 
-The dashboard JK-BMS section (in `main/web_ui.c`, rendered by
+The dashboard BMS section (in `main/web_ui.c`, rendered by
 `renderDashBms()` / `renderDashBmsEta()` in `main/web/app.js` from the
 existing `GET /jk_bms` poll — no new fetch) has a dedicated **BMS ETA**
-metric card next to BMS charge. It shows only one direction at a
+metric card after Battery power. It shows only one direction at a
 time, as `Xh YYm`, rounded to the nearest minute (`0h 00m` when the
 hour value is 0). Charging (`battery_current > 0.2` A) shows Full
 and `time_to_full_h` (`dash-bms-eta-dir` / `dash-bms-eta`) when
@@ -298,9 +354,8 @@ idle/offline show `—` with no Full/Empty label. The mockup header also preview
 with no visible Language label.
 The mockup matches the live dashboard order: power-flow graph first
 inside the Inverter power flow card, with the three summary cards
-below the graph, then the connection banner, then the Dashboard
-heading and metric cards. Dashboard metric cards, including the JK-BMS
-metric grid, are two columns on mobile widths below 640 px.
+below the graph, then the connection banner, then the Inverter and BMS
+cards in 2 columns, or 4 from 1024 px.
 `ui/dashboard_design.html` is a self-contained approval-gate mockup,
 not live firmware. It previews: status banner, metric cards, input/holding
 tables, controls (poll, toggle holding 0 confirm disabled, reset, OTA),
