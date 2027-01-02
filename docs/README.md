@@ -46,8 +46,8 @@ passed all three rc2 failure points, the last by about 150 s. Compare
 `GET /version` against this baseline. The cause of earlier interrupt
 watchdog resets remains unproven.
 
-- Inverter firmware: `ESPGROWATT_VERSION` `1.3.6` (`main/config.h`),
-  release candidates hardware-tested on `.231` and final `1.3.6`
+- Inverter firmware: `ESPGROWATT_VERSION` `1.3.7` (`main/config.h`),
+  release candidates hardware-tested on `.231` and final `1.3.7`
   deployed to `.231`/`.232`. The web UI has one
   [Settings page](web-ui.md#settings-page) with Favorites, Inverter, BMS
   and General Settings tabs. [Diagnostics](web-ui.md#navigation), which
@@ -62,7 +62,7 @@ watchdog resets remains unproven.
   RC testing is limited to `.231`. See [ota.md](ota.md).
   The [syslog worker](configuration.md#syslog) drains 32 structured
   entries and formats each record outside the lock in a 288-byte buffer.
-- Display firmware: `DISPLAY_VERSION` `1.3.6`
+- Display firmware: `DISPLAY_VERSION` `1.3.7`
   (`display/main/ui_common.h`). The Inverter tab sets output and charger
   source priority from two
   [dropdowns](../display/README.md#what-it-does).

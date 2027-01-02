@@ -725,7 +725,7 @@ never logs inside a critical section. The `1.3.0-rc6` panic was a
 label (`ui`), `partition`, `offset` and `size`. Compare the running
 partition and `ui` before and after OTA, then check `health_ok`,
 `health_reason`, `boot_count` and `rollback_count`. Both projects are
-`1.3.6` in source; see the [device snapshot](README.md#current-status)
+`1.3.7` in source; see the [device snapshot](README.md#current-status)
 for installed versions.
 
 On the inverter, also check `GET /jk_bms` and `GET /status.json`.

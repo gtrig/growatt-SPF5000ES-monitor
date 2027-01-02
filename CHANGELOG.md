@@ -2,6 +2,17 @@
 
 History only. Current behaviour is documented in `README.md`, `display/README.md`, and `docs/*.md`. This file is the single place for version and commit history.
 
+## 1.3.7 (final) — 2027-01-02
+
+- **Wi-Fi monitor stack & OTA reboot stability (inverter):**
+  - Increased `wifi_monitor` task stack from 2048 B to 4096 B (`WIFI_MONITOR_STACK`) to fix restart stack overflow (`A stack overflow in task wifi_monitor`).
+  - Added a shutdown handler to ignore Wi-Fi disconnects triggered by `esp_restart()`, avoiding disconnect logging, reconnect attempts, and failsafe work during OTA reboot.
+- **Boot diagnostics (`main/boot_diag.c`):**
+  - Panic capture now preserves the real abort message instead of `"Exception was unhandled."`.
+- **Version & hardware verification:**
+  - Bumped `ESPGROWATT_VERSION` and `DISPLAY_VERSION` to `1.3.7` (ESP-IDF 5.5.6 baseline).
+  - Verified on `.231` (ESP-IDF 5.5.6, clean double-OTA restart, healthy heap ~34.8–36.3 KB min, Modbus/BMS/MQTT/syslog OK).
+
 ## 1.3.6 (final) — 2027-01-02
 
 - **Two-level syslog (inverter):**

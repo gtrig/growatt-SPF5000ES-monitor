@@ -122,7 +122,7 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
      HTTP 200. A long soak of the socket fix was not run. The
      extra reboot 2527 → 2528 was later identified from syslog as
      `reset=interrupt watchdog(5)`. Current source
-     is `1.3.6`. After rc10 verification on `.231` (`ui`
+     is `1.3.7`. After rc10 verification on `.231` (`ui`
      `1.3.2-rc10`, `ota_1`, `boot_count` 2535), final `1.3.2`
      was deployed. Source `1.3.3` was OTA'd to `.231`, then
      `.232`, then display `.230`.
@@ -167,8 +167,8 @@ USB/TTL, so the ESP talks RS-232 via an HW-027 MAX3232 module over UART1.
    `mqtt_mon_poll()` + `model_process_queue()` every 500 ms
 6. `boot_diag_start_health_check()` (1.3.0-rc9: 15 s time-based deferred
    health marking). Source boot log is
-   `LCD monitor v1.3.6 ready`. Source
-   `DISPLAY_VERSION` is `1.3.6`.
+   `LCD monitor v1.3.7 ready`. Source
+   `DISPLAY_VERSION` is `1.3.7`.
    Home views 1 and 2 show load % under CONSUMPTION and an ETA FULL /
    ETA EMPTY / ETA block from MQTT ETA topics + the 60 s
    `estimate_valid` gate; view 3 shows no ETA. Inverter
