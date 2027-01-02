@@ -184,6 +184,19 @@ static bool s_ap_retry_armed = false;
 static int s_sta_reconnects = 0;
 static uint64_t s_sta_reconnect_at_ms = 0;
 
+/* Each disconnect/reconnect path formats several serial and syslog lines and
+ * may run the whole AP fallback; 2048 bytes overflowed. Internal RAM. */
+#define WIFI_MONITOR_STACK 4096
+
+/* Set while esp_restart() runs its shutdown handlers. The Wi-Fi driver's own
+ * handler stops Wi-Fi, which looks like a dropped connection. */
+static volatile bool s_restarting = false;
+
+static void wifi_monitor_shutdown(void)
+{
+    s_restarting = true;
+}
+
 static void wifi_fallback_to_ap(void);
 
 /* Wi-Fi failsafe (v1.1.14, gated by FAILSAFE_OUTPUT). Triggered only on a
@@ -246,7 +259,7 @@ static void wifi_failsafe_reenable_output(void)
 static void wifi_monitor_task(void *arg)
 {
     while (true) {
-        if (s_wifi_sta_disconnected) {
+        if (s_wifi_sta_disconnected && !s_restarting) {
             s_wifi_sta_disconnected = false;
             /* First STA disconnect is a Wi-Fi failure transition: try the
              * FAILSAFE_OUTPUT re-enable at most once per 30 s (throttled in
@@ -1033,7 +1046,13 @@ void app_main(void)
      * settings_load and init_wifi. */
     syslog_client_info("Boot: ESPGrowatt starting (CRC self-test %s)", crc == 0x0A84 ? "OK" : "FAILED");
     wifi_scan_init();
-    xTaskCreate(wifi_monitor_task, "wifi_monitor", 2048, NULL, 8, NULL);
+    /* Handlers run newest first, so registering after init_wifi() sets the
+     * flag before the driver stops Wi-Fi. */
+    esp_err_t shutdown_err = esp_register_shutdown_handler(wifi_monitor_shutdown);
+    if (shutdown_err != ESP_OK) {
+        ESP_LOGW(TAG, "wifi_monitor shutdown handler not registered: %s", esp_err_to_name(shutdown_err));
+    }
+    xTaskCreate(wifi_monitor_task, "wifi_monitor", WIFI_MONITOR_STACK, NULL, 8, NULL);
     web_ui_init();
     tcp_debug_start();
 

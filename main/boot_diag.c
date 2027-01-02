@@ -149,7 +149,11 @@ void boot_diag_panic_ram_capture(const void *info)
     }
     s_panic_ram.generation++;
     panic_copy_text(s_panic_ram.reason, sizeof(s_panic_ram.reason), pi->reason);
-    panic_copy_text(s_panic_ram.description, sizeof(s_panic_ram.description), pi->description);
+    /* For abort()/assert()/stack overflow the original handler replaces the
+     * generic "Exception was unhandled." with this text, but only after this
+     * wrapper has run. Record it here or the cause is lost. */
+    const char *desc = (g_panic_abort && g_panic_abort_details) ? g_panic_abort_details : pi->description;
+    panic_copy_text(s_panic_ram.description, sizeof(s_panic_ram.description), desc);
     s_panic_ram.core = pi->core;
     s_panic_ram.pc = pi->addr ? (uint32_t)(uintptr_t)pi->addr : 0;
     s_panic_ram.sp = pi->frame ? ((XtExcFrame *)pi->frame)->a1 : 0;
