@@ -69,12 +69,14 @@ should act**. History is preserved in `CHANGELOG.md` only.
   mockups.
 - If a subagent believes `AGENTS.md` is stale, it must report it in its
   report back to the PM — it must not fix it itself.
-- `AGENTS.md` must describe current behaviour only, in present tense.
-  Version numbers in this file are current-state facts, not history.
+- `AGENTS.md` contains rules and directions only, in present tense.
+  Do not record release version numbers or currently installed device
+  versions here — read them from `main/config.h`,
+  `display/main/ui_common.h`, or `GET /version`.
 
 ## Layout
 
-Two independent ESP-IDF 5.5.6 projects in one repo:
+Two independent ESP-IDF projects in one repo:
 
 - **Inverter firmware** (root): `main/`, `main/web/`, `ui/`, `docs/`,
   `partitions.csv`, `sdkconfig.defaults`. Builds to `build/ESPGrowatt.bin`.
@@ -123,8 +125,6 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `DISPLAY_VERSION`) bump together, and all version strings in
   `main/web_ui.c`, `display/ui/lcd_monitor_mockup.html`, and docs must
   match in the same change.
-- The next version after the current `1.2.16` is `1.3.0` (patch
-  overflow: reset patch to 0, increment minor).
 
 ### RC (under development)
 
@@ -143,8 +143,8 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 ## Current devices
 
 - `.231` and `.232` are production inverter devices on the home LAN
-  (STA Wi-Fi). Both run the same firmware (currently `1.2.8`), have
-  device PINs set, and are updated via OTA only.
+  (STA Wi-Fi). Both run the same inverter firmware, have device PINs
+  set, and are updated via OTA only.
 - **RC deployment rule (`.232`):** never push RC (`x.y.z-rcN`) builds
   to `.232` — it has no easy physical access if a build breaks. Use
   `.231` only for debugging RCs. Push to `.232` only after `.231` has
@@ -164,7 +164,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
 - Verify an update with `GET /version` — it returns
   `{"version": "<git-describe>", "ui": "<ESPGROWATT_VERSION>",
   "partition": "ota_0|ota_1", "offset": ..., "size": ...}`. OTA swaps
-  `ota_0`/`ota_1` and reboots; `curl` exit 56/55/52/56 is expected
+  `ota_0`/`ota_1` and reboots; `curl` exit 56/55/52 is expected
   because the device restarts mid-upload — retry, don't assume a code
   bug. OTA over the AP is unreliable; prefer the LAN IPs.
 - Display: STA-only, no AP fallback and no 30-minute reboot. HTTP:
@@ -199,7 +199,7 @@ Two independent ESP-IDF 5.5.6 projects in one repo:
   `esp_wifi_connect()` immediately on `WIFI_EVENT_STA_DISCONNECTED`,
   with no AP fallback, no retry counter / gap, and no 5-minute reboot.
   Do not copy the inverter AP-fallback behaviour to the display.
-- `FAILSAFE_OUTPUT` in `main/config.h` (currently `1`): when `1`,
+- `FAILSAFE_OUTPUT` in `main/config.h`: when `1`,
   `wifi_failsafe_reenable_output()` in `main/main.c` auto-re-enables
   the inverter output only on a Wi-Fi STA failure transition, if
   `holding_valid && holding[0] == 0x0100` and polling is enabled,
