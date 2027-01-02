@@ -1,4 +1,5 @@
 #include "error_log.h"
+#include "syslog_client.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "nvs.h"
@@ -268,6 +269,7 @@ void error_log_note_growatt(uint16_t fault, uint16_t warn_low, uint16_t warn_hig
     error_format_growatt(fault, warn_low, warn_high, text, sizeof(text));
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool had_prev = s_log.last_growatt_seen && strcmp(s_log.last_growatt, "None") != 0;
     bool changed = !s_log.last_growatt_seen || strcmp(s_log.last_growatt, text) != 0;
     if (changed) {
         snprintf(s_log.last_growatt, sizeof(s_log.last_growatt), "%s", text);
@@ -275,25 +277,33 @@ void error_log_note_growatt(uint16_t fault, uint16_t warn_low, uint16_t warn_hig
         if (strcmp(text, "None") != 0) append_locked("Growatt", text);
     }
     xSemaphoreGive(s_lock);
+    if (!changed) return;
+    if (fault != 0) syslog_client_device_error("Growatt fault: %s", text);
+    else if (strcmp(text, "None") != 0) syslog_client_device_warn("Growatt warning: %s", text);
+    else if (had_prev) syslog_client_device_info("Growatt faults/warnings cleared");
 }
 
 void error_log_note_jk(uint32_t mask)
 {
     /* Bit 4 is "Battery is fully charged", which is a status, not a fault. */
     uint32_t faults = mask & ~(1u << 4);
+    char text[ERROR_LOG_TEXT];
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool had_prev = s_log.last_jk_seen && s_log.last_jk_mask != 0;
     bool changed = !s_log.last_jk_seen || s_log.last_jk_mask != faults;
     if (changed) {
         s_log.last_jk_mask = faults;
         s_log.last_jk_seen = 1;
         if (faults) {
-            char text[ERROR_LOG_TEXT];
             error_format_jk(faults, text, sizeof(text));
             append_locked("JK-BMS", text);
         }
     }
     xSemaphoreGive(s_lock);
+    if (!changed) return;
+    if (faults) syslog_client_device_error("JK-BMS alarm: %s", text);
+    else if (had_prev) syslog_client_device_info("JK-BMS alarms cleared");
 }
 
 int error_log_copy(error_log_entry_t *out, int max)

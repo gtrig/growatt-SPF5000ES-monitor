@@ -40,6 +40,9 @@ void syslog_client_debug(const char *fmt, ...) { (void)fmt; }
 void syslog_client_info(const char *fmt, ...) { (void)fmt; }
 void syslog_client_warn(const char *fmt, ...) { (void)fmt; }
 void syslog_client_error(const char *fmt, ...) { (void)fmt; }
+void syslog_client_device_info(const char *fmt, ...) { (void)fmt; }
+void syslog_client_device_warn(const char *fmt, ...) { (void)fmt; }
+void syslog_client_device_error(const char *fmt, ...) { (void)fmt; }
 void syslog_client_get_config(syslog_config_t *out) { if (out) memset(out, 0, sizeof(*out)); }
 void syslog_client_get_stats(uint32_t *sent, uint32_t *dropped, uint32_t *queued) {
     if (sent) *sent = 0;
@@ -54,8 +57,8 @@ bool syslog_client_enabled(void) { return false; }
 static const char *TAG = "syslog";
 
 #define SYSLOG_QUEUE_CAP 32
-#define SYSLOG_RECORD_LEN 256
-#define SYSLOG_MSG_LEN (SYSLOG_RECORD_LEN - 160)
+#define SYSLOG_RECORD_LEN 288
+#define SYSLOG_MSG_LEN (SYSLOG_RECORD_LEN - 192)
 #define SYSLOG_TASK_STACK 6144
 #define SYSLOG_TASK_PRIORITY 2
 #define SYSLOG_POLL_MS 100
@@ -65,6 +68,7 @@ typedef struct {
     time_t timestamp;
     uint32_t msg_id;
     int level;
+    syslog_channel_t channel;
     syslog_config_t cfg;
     char msg[SYSLOG_MSG_LEN];
 } syslog_entry_t;
@@ -239,6 +243,9 @@ static void syslog_read_config(syslog_config_t *cfg)
         .port = SYSLOG_DEFAULT_PORT,
         .tag = SYSLOG_DEFAULT_TAG,
         .level = SYSLOG_DEFAULT_LEVEL,
+        .debug_enabled = SYSLOG_DEFAULT_DEBUG_ENABLED,
+        .device_enabled = SYSLOG_DEFAULT_DEVICE_ENABLED,
+        .device_level = SYSLOG_DEFAULT_DEVICE_LEVEL,
     };
     if (g_state) {
         app_state_take_lock();
@@ -253,6 +260,11 @@ static void syslog_read_config(syslog_config_t *cfg)
             cfg->tag[sizeof(cfg->tag) - 1] = '\0';
         }
         if (g_state->syslog_level >= 0 && g_state->syslog_level <= 3) cfg->level = g_state->syslog_level;
+        cfg->debug_enabled = g_state->syslog_debug_enabled;
+        cfg->device_enabled = g_state->syslog_device_enabled;
+        cfg->device_level = g_state->syslog_device_level;
+        if (cfg->device_level < SYSLOG_LEVEL_INFO) cfg->device_level = SYSLOG_LEVEL_INFO;
+        if (cfg->device_level > SYSLOG_LEVEL_ERROR) cfg->device_level = SYSLOG_LEVEL_ERROR;
         app_state_give_lock();
     }
     syslog_lock();
@@ -271,6 +283,40 @@ static void syslog_task(void *arg);
 static int syslog_largest_free_caps(int caps)
 {
     return (int)heap_caps_get_largest_free_block(caps);
+}
+
+/* Starts the worker once; a no-op if it is already running or the PSRAM
+ * buffers are missing. Called at boot and when syslog is enabled later. */
+static void syslog_start_task(const syslog_config_t *cfg)
+{
+    /* Set s_started before creating the task so messages logged during
+     * startup are queued. Claiming it under the lock also prevents a
+     * second worker. */
+    syslog_lock();
+    bool start = !s_started && s_queue && s_work;
+    if (start) s_started = true;
+    syslog_unlock();
+    if (!start) return;
+    BaseType_t ret = xTaskCreateWithCaps(syslog_task, "syslog", SYSLOG_TASK_STACK, NULL,
+                                          SYSLOG_TASK_PRIORITY, NULL,
+                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ret != pdPASS) {
+        syslog_lock();
+        s_started = false;
+        syslog_unlock();
+        ESP_LOGE(TAG, "syslog task creation failed: %d (free_heap=%d free_internal=%d largest_free_internal=%d largest_free_psram=%d)",
+                  (int)ret, (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
+                  syslog_largest_free_caps(MALLOC_CAP_INTERNAL),
+                  syslog_largest_free_caps(MALLOC_CAP_SPIRAM));
+        return;
+    }
+    char hostname[32] = {0};
+    syslog_hostname(hostname, sizeof(hostname));
+    ESP_LOGI(TAG, "syslog task started (host=%s port=%d tag=%s level=%d hostname=%s)",
+              cfg->host, cfg->port, cfg->tag, cfg->level, hostname);
+    /* s_started is already true here, so this enqueues via the new INFO helper. */
+    syslog_client_info("syslog task started host=%s port=%d tag=%s level=%d hostname=%s",
+                       cfg->host, cfg->port, cfg->tag, cfg->level, hostname);
 }
 
 void syslog_client_init(void)
@@ -299,33 +345,7 @@ void syslog_client_init(void)
         ESP_LOGI(TAG, "syslog disabled (runtime flag off)");
         return;
     }
-    /* Set s_started before creating the task: the new task's first loop
-     * iteration must not see s_started == false and exit immediately
-     * (FreeRTOS "Task should not return"). Enqueue already checks
-     * s_started, so setting it early is safe. */
-    syslog_lock();
-    s_started = true;
-    syslog_unlock();
-    BaseType_t ret = xTaskCreateWithCaps(syslog_task, "syslog", SYSLOG_TASK_STACK, NULL,
-                                          SYSLOG_TASK_PRIORITY, NULL,
-                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (ret != pdPASS) {
-        syslog_lock();
-        s_started = false;
-        syslog_unlock();
-        ESP_LOGE(TAG, "syslog task creation failed: %d (free_heap=%d free_internal=%d largest_free_internal=%d largest_free_psram=%d)",
-                  (int)ret, (int)esp_get_free_heap_size(), (int)esp_get_free_internal_heap_size(),
-                  syslog_largest_free_caps(MALLOC_CAP_INTERNAL),
-                  syslog_largest_free_caps(MALLOC_CAP_SPIRAM));
-        return;
-    }
-    char hostname[32] = {0};
-    syslog_hostname(hostname, sizeof(hostname));
-    ESP_LOGI(TAG, "syslog task started (host=%s port=%d tag=%s level=%d hostname=%s)",
-              cfg.host, cfg.port, cfg.tag, cfg.level, hostname);
-    /* s_started is already true here, so this enqueues via the new INFO helper. */
-    syslog_client_info("syslog task started host=%s port=%d tag=%s level=%d hostname=%s",
-                       cfg.host, cfg.port, cfg.tag, cfg.level, hostname);
+    syslog_start_task(&cfg);
 }
 
 void syslog_client_update_config(void)
@@ -334,8 +354,10 @@ void syslog_client_update_config(void)
     syslog_read_config(&cfg);
     char hostname[32] = {0};
     syslog_hostname(hostname, sizeof(hostname));
-    ESP_LOGI(TAG, "syslog config updated: enabled=%d host=%s port=%d tag=%s level=%d hostname=%s",
-             cfg.enabled, cfg.host, cfg.port, cfg.tag, cfg.level, hostname);
+    ESP_LOGI(TAG, "syslog config updated: enabled=%d host=%s port=%d tag=%s debug=%d level=%d device=%d device_level=%d hostname=%s",
+             cfg.enabled, cfg.host, cfg.port, cfg.tag, cfg.debug_enabled, cfg.level,
+             cfg.device_enabled, cfg.device_level, hostname);
+    if (cfg.enabled) syslog_start_task(&cfg);
 }
 
 void syslog_client_pause(bool paused)
@@ -377,6 +399,11 @@ static const char *syslog_level_name(int level)
         case SYSLOG_LEVEL_ERROR: return "error";
         default:                 return "warn";
     }
+}
+
+static const char *syslog_channel_name(syslog_channel_t channel)
+{
+    return channel == SYSLOG_CHANNEL_DEVICE ? "device" : "debug";
 }
 
 /* Stable Proc ID (v1.2.5): last two MAC bytes as 4 hex digits, e.g. "d34e".
@@ -427,8 +454,9 @@ static void syslog_format_record(syslog_work_t *work)
     syslog_escape_sd(entry->cfg.tag, work->tag_esc, sizeof(work->tag_esc));
     syslog_escape_sd(entry->cfg.host, work->host_esc, sizeof(work->host_esc));
     snprintf(work->sd, sizeof(work->sd),
-             "[syslog@32473 level=\"%s\" tag=\"%s\" host=\"%s\" port=\"%d\"]",
-             syslog_level_name(entry->level), work->tag_esc, work->host_esc, entry->cfg.port);
+             "[syslog@32473 level=\"%s\" channel=\"%s\" tag=\"%s\" host=\"%s\" port=\"%d\"]",
+             syslog_level_name(entry->level), syslog_channel_name(entry->channel),
+             work->tag_esc, work->host_esc, entry->cfg.port);
     syslog_proc_id(work->proc_id, sizeof(work->proc_id));
     snprintf(work->msg_id, sizeof(work->msg_id), "MSG-%06lu", (unsigned long)entry->msg_id);
     int written = snprintf(work->record, sizeof(work->record),
@@ -438,7 +466,7 @@ static void syslog_format_record(syslog_work_t *work)
     if (written < 0) work->record[0] = '\0';
 }
 
-static void syslog_client_log_v(int level, const char *fmt, va_list args)
+static void syslog_client_log_v(syslog_channel_t channel, int level, const char *fmt, va_list args)
 {
     bool enqueue = false;
     syslog_lock();
@@ -449,8 +477,10 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
     } else if (!s_cfg.enabled) {
         s_dropped_disabled++;
         s_dropped++;
+    } else if (channel == SYSLOG_CHANNEL_DEVICE) {
+        enqueue = s_cfg.device_enabled && level >= s_cfg.device_level;
     } else {
-        enqueue = level >= s_cfg.level;
+        enqueue = s_cfg.debug_enabled && level >= s_cfg.level;
     }
     syslog_unlock();
     if (!enqueue) return;
@@ -478,6 +508,7 @@ static void syslog_client_log_v(int level, const char *fmt, va_list args)
     entry->timestamp = timestamp;
     entry->msg_id = ++s_msg_id;
     entry->level = level;
+    entry->channel = channel;
     entry->cfg = s_cfg;
     memcpy(entry->msg, msg, sizeof(msg));
     s_queue_tail = (s_queue_tail + 1) % SYSLOG_QUEUE_CAP;
@@ -489,24 +520,36 @@ void syslog_client_log(int level, const char *fmt, ...)
 {
     va_list args;
     va_start(args, fmt);
-    syslog_client_log_v(level, fmt, args);
+    syslog_client_log_v(SYSLOG_CHANNEL_DEBUG, level, fmt, args);
     va_end(args);
 }
 void syslog_client_debug(const char *fmt, ...)
 {
-    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_DEBUG, fmt, args); va_end(args);
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEBUG, SYSLOG_LEVEL_DEBUG, fmt, args); va_end(args);
 }
 void syslog_client_info(const char *fmt, ...)
 {
-    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_INFO, fmt, args); va_end(args);
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEBUG, SYSLOG_LEVEL_INFO, fmt, args); va_end(args);
 }
 void syslog_client_warn(const char *fmt, ...)
 {
-    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_WARN, fmt, args); va_end(args);
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEBUG, SYSLOG_LEVEL_WARN, fmt, args); va_end(args);
 }
 void syslog_client_error(const char *fmt, ...)
 {
-    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_LEVEL_ERROR, fmt, args); va_end(args);
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEBUG, SYSLOG_LEVEL_ERROR, fmt, args); va_end(args);
+}
+void syslog_client_device_info(const char *fmt, ...)
+{
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEVICE, SYSLOG_LEVEL_INFO, fmt, args); va_end(args);
+}
+void syslog_client_device_warn(const char *fmt, ...)
+{
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEVICE, SYSLOG_LEVEL_WARN, fmt, args); va_end(args);
+}
+void syslog_client_device_error(const char *fmt, ...)
+{
+    va_list args; va_start(args, fmt); syslog_client_log_v(SYSLOG_CHANNEL_DEVICE, SYSLOG_LEVEL_ERROR, fmt, args); va_end(args);
 }
 
 void syslog_client_get_config(syslog_config_t *out)

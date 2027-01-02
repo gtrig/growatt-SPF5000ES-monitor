@@ -759,6 +759,7 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
             }
             ESP_LOGI(TAG, "Connected conn_handle=%d", event->connect.conn_handle);
             syslog_client_info("JK connected conn_handle=%d", (int)event->connect.conn_handle);
+            syslog_client_device_info("JK-BMS BLE connected");
             if (s_ble) {
                 jk_bms_reset_session();
                 app_state_take_lock();
@@ -776,6 +777,7 @@ static int jk_bms_gap_event(struct ble_gap_event *event, void *arg)
         case BLE_GAP_EVENT_DISCONNECT:
             ESP_LOGI(TAG, "Disconnected conn_handle=%d reason=%d", event->disconnect.conn.conn_handle, event->disconnect.reason);
             syslog_client_info("JK disconnected conn_handle=%d reason=%d", (int)event->disconnect.conn.conn_handle, (int)event->disconnect.reason);
+            syslog_client_device_warn("JK-BMS BLE disconnected (reason=%d)", (int)event->disconnect.reason);
             s_connecting = false;
             jk_bms_reset_session();
             if (s_ble) {

@@ -51,6 +51,10 @@ typedef struct {
     int syslog_port;
     char syslog_tag[32];
     int syslog_level;
+    /* Per-channel switches; syslog_level filters the debug channel only. */
+    bool syslog_debug_enabled;
+    bool syslog_device_enabled;
+    int syslog_device_level;    /* 1..3 (INFO/WARN/ERROR) */
 } app_state_t;
 
 bool device_pin_is_set(void);

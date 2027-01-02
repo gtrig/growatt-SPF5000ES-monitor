@@ -69,3 +69,10 @@
  * default (via syslog_client_info/debug helpers); DEBUG (0) is available
  * via POST /syslog_config?level=0. No passwords/PINs/payloads are sent. */
 #define SYSLOG_DEFAULT_LEVEL 1
+/* Two syslog channels share the host/port/tag and the master enable flag:
+ * "debug" (firmware diagnostics, filtered by SYSLOG_DEFAULT_LEVEL) and
+ * "device" (inverter/BMS faults and operational events). The device level
+ * is 1..3 (INFO/WARN/ERROR). */
+#define SYSLOG_DEFAULT_DEBUG_ENABLED 1
+#define SYSLOG_DEFAULT_DEVICE_ENABLED 1
+#define SYSLOG_DEFAULT_DEVICE_LEVEL 1

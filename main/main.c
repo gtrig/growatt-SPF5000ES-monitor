@@ -236,6 +236,7 @@ static void wifi_failsafe_reenable_output(void)
     if (inverter_write_holding_async(0, 0x0000)) {
         ESP_LOGW(TAG, "Wi-Fi failsafe: queued holding[0] = 0x0000");
         app_state_log("Wi-Fi failsafe: queued holding[0] = 0x0000");
+        syslog_client_device_warn("Wi-Fi failsafe re-enabling inverter output");
     } else {
         ESP_LOGW(TAG, "Wi-Fi failsafe: failed to queue holding[0] = 0x0000 (write pending or disabled)");
         app_state_log("Wi-Fi failsafe: failed to queue holding[0] = 0x0000");
@@ -636,6 +637,35 @@ void poll_once(void)
     mqtt_client_publish_jk_bms(&g_state->mqtt_client);
 }
 
+/* Device-channel syslog events, sent only when a value changes. Called by
+ * polling_task after each poll. Any failed chunk marks Modbus offline for
+ * that poll; the first poll after boot reports online but not offline. */
+static void report_inverter_transitions(void)
+{
+    static int s_prev_modbus_online = -1;
+    static int s_prev_status = -1;
+    static int s_prev_output = -1;   /* -1 until holding[0] has been read */
+
+    app_state_take_lock();
+    int online = g_state->growatt.modbus_online ? 1 : 0;
+    int status = g_state->growatt.input_valid ? g_state->growatt.input[0] : s_prev_status;
+    int output = s_prev_output;
+    if (g_state->growatt.holding_valid) output = (g_state->growatt.holding[0] != 0x0100) ? 1 : 0;
+    app_state_give_lock();
+
+    if (online != s_prev_modbus_online) {
+        if (online) syslog_client_device_info("Growatt Modbus online");
+        else if (s_prev_modbus_online != -1) syslog_client_device_warn("Growatt Modbus offline");
+        s_prev_modbus_online = online;
+    }
+    if (status != -1 && (status != s_prev_status || output != s_prev_output)) {
+        syslog_client_device_info("Growatt status=%u output=%s", (unsigned)status,
+                                  output < 0 ? "unknown" : (output ? "on" : "off"));
+        s_prev_status = status;
+        s_prev_output = output;
+    }
+}
+
 /* 1.3.0-rc6 polling watchdog audit: worst-case poll_once() is ~9.5 s
  * (5 chunks x (900 ms gap + 1000 ms response timeout)) plus
  * mqtt_client_service(). No portENTER_CRITICAL / app_state_lock /
@@ -730,6 +760,7 @@ static void polling_task(void *arg)
             esp_task_wdt_reset();
             boot_diag_breadcrumb_update("inverter_write");
             inverter_write_service();
+            report_inverter_transitions();
         }
         polling_uart_end();
         esp_task_wdt_reset();

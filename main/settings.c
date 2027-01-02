@@ -145,6 +145,15 @@ void settings_load(void)
     if (!g_state->syslog_tag[0]) strncpy(g_state->syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(g_state->syslog_tag) - 1);
     settings_get_i32(handle, "syslog_level", &g_state->syslog_level, SYSLOG_DEFAULT_LEVEL);
     if (g_state->syslog_level < 0 || g_state->syslog_level > 3) g_state->syslog_level = SYSLOG_DEFAULT_LEVEL;
+    uint8_t syslog_dbg = SYSLOG_DEFAULT_DEBUG_ENABLED;
+    settings_get_u8(handle, "syslog_dbg", &syslog_dbg, SYSLOG_DEFAULT_DEBUG_ENABLED);
+    g_state->syslog_debug_enabled = (syslog_dbg != 0);
+    uint8_t syslog_dev = SYSLOG_DEFAULT_DEVICE_ENABLED;
+    settings_get_u8(handle, "syslog_dev", &syslog_dev, SYSLOG_DEFAULT_DEVICE_ENABLED);
+    g_state->syslog_device_enabled = (syslog_dev != 0);
+    settings_get_i32(handle, "syslog_dlvl", &g_state->syslog_device_level, SYSLOG_DEFAULT_DEVICE_LEVEL);
+    if (g_state->syslog_device_level < 1) g_state->syslog_device_level = 1;
+    if (g_state->syslog_device_level > 3) g_state->syslog_device_level = 3;
     /* Warn, do not auto-rename: bare defaults (growatt/jk-bms) are kept for
      * backward compatibility with existing .231/.232 subscribers. */
     mqtt_log_topic_prefix_warning(g_state->mqtt_topic, g_state->jk_bms_topic);
@@ -232,6 +241,9 @@ static void settings_save_internal(void)
     nvs_set_i32(handle, "syslog_port", snapshot.syslog_port);
     settings_set_str(handle, "syslog_tag", snapshot.syslog_tag);
     nvs_set_i32(handle, "syslog_level", snapshot.syslog_level);
+    nvs_set_u8(handle, "syslog_dbg", snapshot.syslog_debug_enabled ? 1 : 0);
+    nvs_set_u8(handle, "syslog_dev", snapshot.syslog_device_enabled ? 1 : 0);
+    nvs_set_i32(handle, "syslog_dlvl", snapshot.syslog_device_level);
 
     nvs_commit(handle);
     nvs_close(handle);

@@ -351,6 +351,9 @@ void app_state_init(void)
     strncpy(s_state.syslog_tag, SYSLOG_DEFAULT_TAG, sizeof(s_state.syslog_tag) - 1);
     s_state.syslog_tag[sizeof(s_state.syslog_tag) - 1] = '\0';
     s_state.syslog_level = SYSLOG_DEFAULT_LEVEL;
+    s_state.syslog_debug_enabled = (SYSLOG_DEFAULT_DEBUG_ENABLED != 0);
+    s_state.syslog_device_enabled = (SYSLOG_DEFAULT_DEVICE_ENABLED != 0);
+    s_state.syslog_device_level = SYSLOG_DEFAULT_DEVICE_LEVEL;
     /* Create the app_state mutex before settings_load(): the v1.2.2
      * syslog-host migration in settings_load() calls
      * settings_save_syslog(), which snapshots g_state under this lock.
