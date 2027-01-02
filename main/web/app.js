@@ -18,7 +18,7 @@ const OUTPUT_VOLT = {0:'208 V',1:'230 V',2:'240 V',3:'220 V'};
 const AC_INPUT = ['Appliance','UPS','Generator'];
 /* Holding address to control id. Favorites use the key i<address>. */
 const SETTING_IDS = {0:'set-output-enable',1:'set-output-config',2:'set-charge-config',3:'set-out-start',4:'set-out-end',5:'set-chg-start',6:'set-chg-end',7:'set-pv-mode',8:'set-ac-input',15:'set-language',18:'set-output-volt',19:'set-output-freq',20:'set-overload-restart',21:'set-overtemp-restart',22:'set-buzzer',30:'set-address',34:'set-max-charge',35:'set-bulk',36:'set-float',37:'set-bat-low',38:'set-ac-charge',39:'set-battery-type',45:'set-year',46:'set-month',47:'set-day',48:'set-hour',49:'set-minute',50:'set-second',72:'set-weekday',81:'set-batt-count',82:'set-cutoff',95:'set-bat-back',96:'set-bypass',97:'set-power-save',104:'set-backlight',106:'set-li-protocol',107:'set-source-beep',108:'set-eq-enable',109:'set-eq-volt',110:'set-eq-time',111:'set-eq-timeout',112:'set-eq-interval'};
-const EMPTY_IDS = ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
+const EMPTY_IDS = ['m-status-code','m-ac-output','m-pv-w','m-pv-v','m-pv-a','m-pv-today','m-cons-w','m-cons-pct','m-cons-a','m-load-today','m-grid-w','m-grid-v','m-grid-f','m-grid-today','m-ac-w','m-self','m-out-v','m-out-f','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'];
 const JK_ERROR_NAMES = ['Wire resistance','MOSFET overtemperature','Cell count is not equal to settings','Current sensor anomaly','Battery is fully charged','Battery pack overvoltage','Charge overcurrent','Charge short circuit','Charge overtemperature','Charge undertemperature','Coprocessor communication error','Cell undervoltage','Battery pack undervoltage','Discharge overcurrent','Discharge short circuit','Discharge overtemperature','Charging MOSFET abnormal','Discharging MOSFET abnormal','GPS disconnected','Modify password in time','Discharge on failed','Battery overtemperature','Temperature sensor anomaly','PL module anomaly','SCP release failed','Discharge OCP II','Discharge OCP III','Discharge undertemperature alarm','GPS remote lock'];
 const GROWATT_FAULTS = {1:'Fan is locked',2:'Over temperature',3:'Battery voltage is too high',4:'Battery voltage is too low',5:'Output short circuited',6:'Output voltage is too high',7:'Overload time out',8:'Bus voltage is too high',9:'Bus soft start failed',51:'Over current or surge',52:'Bus voltage is too low',53:'Inverter soft start failed',55:'Over DC voltage in AC output',56:'Battery connection is open',57:'Current sensor failed',58:'Output voltage is too low',60:'Negative power fault',61:'PV voltage is too high',62:'Internal communication error',80:'CAN fault',81:'Host loss'};
 const GROWATT_WARN_LOW = ['Fan is locked','Battery is over-charged','Low battery','Overload','Output power derating','Solar charger stops due to low battery','Solar charger stops due to high PV voltage','Solar charger stops due to overload','Parallel input utility grid different','Parallel input phase error','Parallel output phase loss','Over temperature','Buck over current','Battery disconnect','BMS communication error','PV power insufficient'];
@@ -326,35 +326,12 @@ function bmsFlowText(){
   if (amps < -0.2) return tt('bms.discharging');
   return tt('bms.idle');
 }
-function renderBatteryCard(){
-  if (!$('m-batt-v')) return;
-  const card = $('m-batt-v').closest('.metric');
-  if (card) card.classList.toggle('is-empty', !bmsOnline());
-  const gauge = $('batt-gauge');
-  if (!bmsOnline()) {
-    setText('m-batt-v', '—');
-    setText('m-soc', '—');
-    setText('m-batt-flow', bmsFlowText());
-    setText('batt-gauge-text', '—');
-    if (gauge) gauge.style.strokeDashoffset = 263.9;
-    return;
-  }
-  const soc = Number(state.jk.soc || 0);
-  setText('m-batt-v', fmt(state.jk.battery_voltage || 0, 2));
-  setText('m-soc', state.jk.soc ?? '—');
-  setText('m-batt-flow', bmsFlowText());
-  if (gauge) gauge.style.strokeDashoffset = 263.9 * (1 - soc / 100);
-  setText('batt-gauge-text', soc + '%');
-}
-
 function renderMetrics(){
   if (!$('m-status') && !$('m-pv-v')) return;
   const mode = dataMode();
-  document.querySelectorAll('#metrics .metric, .grid.metrics .metric').forEach(c => {
-    if (c.querySelector('#m-batt-v')) return;
+  document.querySelectorAll('#inv-metrics .metric').forEach(c => {
     c.classList.toggle('is-empty', mode === 'empty' || mode === 'offline');
   });
-  renderBatteryCard();
   if (mode === 'empty' || mode === 'offline') {
     setText('m-status', tt('metric.no_data'));
     if ($('m-status')) $('m-status').className = 'status-badge warn';
@@ -372,19 +349,27 @@ function renderMetrics(){
   if (fault) setText('m-status-code', growattFaultText(faultCode) + (warnings !== tt('err.none') ? ' · ' + warnings : ''));
   else if (warnings !== tt('err.none')) setText('m-status-code', warnings);
   else setText('m-status-code', in_[41] ? tt('metric.warning_present') : tt('metric.running'));
-  setText('m-pv-v', fmt((in_[1] || 0) * 0.1, 1));
+  setText('m-ac-output', state.holding_valid ? tt(hd[0] === 0 ? 'bms.on' : 'bms.off') : '—');
   setText('m-pv-w', fmt(watts(3), 0));
+  setText('m-pv-v', fmt((in_[1] || 0) * 0.1, 1));
   setText('m-pv-a', fmt((in_[7] || 0) * 0.1, 1));
-  setText('m-out-v', fmt((in_[22] || 0) * 0.1, 1));
-  setText('m-out-f', fmt((in_[23] || 0) * 0.01, 2));
-  setText('m-out-w', fmt(watts(9), 0));
-  setText('m-load-pct', fmt((in_[27] || 0) * 0.1, 1));
   setText('m-cons-w', fmt(watts(9), 0));
-  setText('m-cons-pct', fmt((in_[27] || 0) * 0.1, 1));
+  const loadPct = (in_[27] || 0) * 0.1;
+  setText('m-cons-pct', fmt(loadPct, 1));
+  if ($('m-cons-pct')) $('m-cons-pct').className = loadPct > 80 ? 'bad' : '';
   setText('m-cons-a', fmt((in_[34] || 0) * 0.1, 1));
+  setText('m-grid-w', fmt(watts(36), 0));
   setText('m-grid-v', fmt((in_[20] || 0) * 0.1, 1));
   setText('m-grid-f', fmt((in_[21] || 0) * 0.01, 2));
   setText('m-ac-w', fmt(watts(13), 0));
+  /* Same daily counters and self-sufficiency rule as the LCD display. */
+  const pvToday = energyKwh(48), loadToday = energyKwh(85);
+  setText('m-pv-today', fmt(pvToday, 1));
+  setText('m-load-today', fmt(loadToday, 1));
+  setText('m-grid-today', fmt(energyKwh(56) + energyKwh(64), 1));
+  setText('m-self', loadToday > 0 ? fmt(Math.min(100, pvToday / loadToday * 100), 0) : '—');
+  setText('m-out-v', fmt((in_[22] || 0) * 0.1, 1));
+  setText('m-out-f', fmt((in_[23] || 0) * 0.01, 2));
   setText('m-temp', fmt((in_[25] || 0) * 0.1, 1));
   setText('m-temp-dcdc', fmt((in_[26] || 0) * 0.1, 1));
   setText('m-temp-buck', fmt((in_[32] || 0) * 0.1, 1));
@@ -1023,15 +1008,18 @@ function renderDashBms(){
   if (!$('dash-bms-status')) return;
   const j = state.jk || {};
   const balanceMark = renderBalance(j);
-  const status = j.enabled === false ? tt('bms.disabled') : (j.online ? tt('bms.connected') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected')));
+  const online = bmsOnline();
+  const lost = !!(j.online && !online);
+  const status = j.enabled === false ? tt('bms.disabled') : (online ? tt('bms.connected') : (lost ? tt('flow.stale') : (j.connected ? tt('badge.connecting') : tt('bms.not_connected'))));
   setText('dash-bms-status', status);
-  if ($('dash-bms-status')) {
-    $('dash-bms-status').className = 'status-badge ' + (j.online ? 'ok' : (j.enabled === false ? 'warn' : 'bad'));
-  }
+  $('dash-bms-status').className = 'status-badge ' + (online ? 'ok' : (lost || j.enabled === false ? 'warn' : 'bad'));
+  document.querySelectorAll('#bms-metrics .metric').forEach(c => c.classList.toggle('is-empty', !online));
+  const bar = $('dash-bms-soc-bar');
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : tt('bms.no_selected'));
   const grid = $('dash-bms-cell-grid');
-  if (!j.online) {
-    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
+  if (!online) {
+    if (bar) bar.style.width = '0';
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-flow','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
     if ($('dash-bms-eta-dir')) { $('dash-bms-eta-dir').textContent = ''; $('dash-bms-eta-dir').hidden = true; }
     if ($('dash-bms-flow')) $('dash-bms-flow').className = 'status-badge';
     setText('dash-bms-note', j.enabled === false ? tt('bms.off_note') : tt('bms.offline_note'));
@@ -1046,17 +1034,20 @@ function renderDashBms(){
     if (v > cells[maxI]) maxI = i;
   });
   setText('dash-bms-soc', j.soc ?? '—');
-  setText('dash-bms-remain', Number(j.remaining_capacity_ah || 0).toFixed(1));
+  if (bar) {
+    /* Colour steps match the LCD display: 10% and 20%. */
+    const soc = Math.max(0, Math.min(100, Number(j.soc) || 0));
+    bar.style.width = soc + '%';
+    bar.className = soc <= 10 ? 'bad' : (soc <= 20 ? 'warn' : '');
+  }
+  const capacity = j.settings_valid ? Number(j.nominal_capacity_ah) : 0;
+  setText('dash-bms-remain', Number(j.remaining_capacity_ah || 0).toFixed(1) + (capacity > 0 ? ' / ' + capacity.toFixed(0) : ''));
   setText('dash-bms-cells', j.cell_count ?? '—');
   setText('dash-bms-v', Number(j.battery_voltage || 0).toFixed(2));
   setText('dash-bms-a', Number(j.battery_current || 0).toFixed(2));
-  const packW = (j.battery_power && Math.abs(j.battery_power) > 0.05)
-    ? j.battery_power
-    : ((j.battery_voltage || 0) * (j.battery_current || 0));
-  setText('dash-bms-w', Number(packW).toFixed(0));
+  /* Magnitude only: the badge under it gives the direction. */
+  setText('dash-bms-w', Math.abs(bmsPower()).toFixed(0));
   const amps = Number(j.battery_current || 0);
-  setText('dash-bms-amps', amps.toFixed(2));
-  setText('dash-bms-flow-w', Number(packW).toFixed(0));
   const flow = $('dash-bms-flow');
   if (amps > 0.2) {
     setText('dash-bms-flow', tt('bms.charging'));
@@ -1070,9 +1061,9 @@ function renderDashBms(){
   }
   renderDashBmsEta(j);
   setText('dash-bms-avg', Number(j.avg_cell_voltage || 0).toFixed(3));
-  setText('dash-bms-delta', Number(j.delta_cell_voltage || 0).toFixed(3));
-  setText('dash-bms-min', cells.length ? ((minI + 1) + ' · ' + cells[minI].toFixed(3) + ' V') : '—');
-  setText('dash-bms-max', cells.length ? ((maxI + 1) + ' · ' + cells[maxI].toFixed(3) + ' V') : '—');
+  setText('dash-bms-delta', (Number(j.delta_cell_voltage || 0) * 1000).toFixed(0));
+  setText('dash-bms-min', cells.length ? ('#' + (minI + 1) + ' · ' + cells[minI].toFixed(3) + ' V') : '—');
+  setText('dash-bms-max', cells.length ? ('#' + (maxI + 1) + ' · ' + cells[maxI].toFixed(3) + ' V') : '—');
   setText('dash-bms-mos', Number(j.mos_temp || 0).toFixed(1));
   setText('dash-bms-charge', j.charge_mosfet ? tt('bms.on') : tt('bms.off'));
   setText('dash-bms-discharge', j.discharge_mosfet ? tt('bms.on') : tt('bms.off'));
@@ -1343,8 +1334,9 @@ function renderSyslog(){
   const s = state.syslog;
   if (!s || !$('syslog-host')) return;
   const levelNames = [tt('set.debug'), tt('set.info'), tt('set.warn'), tt('set.error')];
-  const level = (s.level != null && levelNames[s.level] !== undefined) ? levelNames[s.level] : (s.level != null ? tt('set.level_n', {n: s.level}) : '—');
-  const syslogLine = (s.host || '—') + (s.port ? ':' + s.port : '') + ' · ' + (s.tag || '—') + ' · ' + level + ' · ' + tt('set.syslog_sent') + ' ' + (s.sent ?? 0) + ' / ' + tt('set.syslog_dropped') + ' ' + (s.dropped ?? 0) + (s.queued != null ? ' · ' + tt('set.syslog_queued') + ' ' + s.queued : '');
+  const channel = (key, on, lvl) => tt(key) + ': ' + (!on ? tt('set.syslog_channel_off') : lvl == null ? '—' : (levelNames[lvl] ?? tt('set.level_n', {n: lvl})));
+  const channels = channel('set.syslog_channel_debug', s.debug_enabled, s.level) + ' · ' + channel('set.syslog_channel_device', s.device_enabled, s.device_level);
+  const syslogLine = (s.host || '—') + (s.port ? ':' + s.port : '') + ' · ' + (s.tag || '—') + ' · ' + channels + ' · ' + tt('set.syslog_sent') + ' ' + (s.sent ?? 0) + ' / ' + tt('set.syslog_dropped') + ' ' + (s.dropped ?? 0) + (s.queued != null ? ' · ' + tt('set.syslog_queued') + ' ' + s.queued : '');
   setText('syslog-status', (s.enabled ? tt('set.syslog_on') : tt('set.syslog_off')) + ': ' + syslogLine + (s.compile_enabled === false ? tt('set.syslog_not_compiled') : ''));
   if (!editing('syslog-form')) {
     if (s.host) $('syslog-host').value = s.host;
@@ -1352,6 +1344,9 @@ function renderSyslog(){
     if (s.tag) $('syslog-tag').value = s.tag;
     if (s.level != null && $('syslog-level')) $('syslog-level').value = String(s.level);
     if ($('syslog-enabled')) $('syslog-enabled').checked = !!s.enabled;
+    if ($('syslog-debug-enabled')) $('syslog-debug-enabled').checked = !!s.debug_enabled;
+    if ($('syslog-device-enabled')) $('syslog-device-enabled').checked = !!s.device_enabled;
+    if (s.device_level != null && $('syslog-device-level')) $('syslog-device-level').value = String(s.device_level);
   }
 }
 
@@ -1560,9 +1555,9 @@ function initStars(){
   // Favorites follow the order of the home tabs.
   STARS.sort((a, b) => a.field.compareDocumentPosition(b.field) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
   // The Save button and messages travel with the controls.
-  [['settings-note','fav-inverter',true],['settings-save-row','fav-inverter'],['settings-status','fav-inverter'],
-   ['jk-config-save-row','fav-bms'],['jk-config-status','fav-bms']].forEach(([id, form, first]) => {
-    SAVE_PARTS.push({el: $(id), form: $(form), first, home: document.createComment(id)});
+  [['settings-note','fav-inverter','fav-poll'],['settings-save-row','fav-inverter'],['settings-status','fav-inverter'],
+   ['jk-config-save-row','fav-bms'],['jk-config-status','fav-bms']].forEach(([id, form, before]) => {
+    SAVE_PARTS.push({el: $(id), form: $(form), before: before && $(before), home: document.createComment(id)});
   });
 }
 const SAVE_PARTS = [];
@@ -1590,7 +1585,8 @@ function renderFavorites(){
     if (open && on) next.set(star.dest, star.field);
   }
   const has = id => $(id).querySelector('.field') !== null;
-  SAVE_PARTS.forEach(part => place(part.el, part.home, open && has(part.form.id) ? part.form : null, part.first && part.form.firstChild));
+  // The hint goes under the card heading, the other parts at the end of the form.
+  SAVE_PARTS.forEach(part => place(part.el, part.home, open && has(part.form.id) ? (part.before?.parentNode || part.form) : null, part.before));
   if (!open) return;
   $('fav-inverter').hidden = !has('fav-inverter');
   $('fav-inverter-card').hidden = !has('fav-inverter-card');
@@ -1844,7 +1840,10 @@ async function saveSyslog(){
     port: $('syslog-port').value,
     tag: $('syslog-tag').value,
     enabled: $('syslog-enabled').checked ? '1' : '0',
-    level: $('syslog-level').value
+    level: $('syslog-level').value,
+    debug_enabled: $('syslog-debug-enabled').checked ? '1' : '0',
+    device_enabled: $('syslog-device-enabled').checked ? '1' : '0',
+    device_level: $('syslog-device-level').value
   };
   const response = await postFetch('/syslog_config?' + new URLSearchParams(params));
   if (response && response.ok) {

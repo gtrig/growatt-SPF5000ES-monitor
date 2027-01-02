@@ -7,8 +7,6 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .header .logo{font-weight:700;color:var(--accent)}
 .header .device-id{color:var(--text);font-weight:600}
 .header .device-id:empty{display:none}
-.device-form{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin-top:12px}
-.device-form label{flex:1 1 220px}
 .header nav{display:flex;gap:6px;flex-wrap:wrap}
 .header nav a{padding:8px 10px;border-radius:6px;min-height:44px;display:inline-flex;align-items:center}
 .header nav a:hover,.header nav a[aria-current="page"]{background:var(--card);color:var(--text)}
@@ -21,8 +19,7 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .grid.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid.metrics>.card{min-width:0}
 @media(min-width:640px){.grid.two{grid-template-columns:repeat(2,1fr)}}
-@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(min-width:1280px){.grid.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
 .banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:16px 0}
 .banner.online{border-color:var(--ok)} .banner.offline{border-color:var(--bad)} .banner.stale{border-color:var(--warn)}
@@ -33,13 +30,22 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;overflow-wrap:anywhere}
 .metric .value{font-size:2rem;font-weight:700;overflow-wrap:anywhere} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}
 .metric .value.eta-text{font-size:1.35rem;line-height:1.3}
+.metric .value.text{font-size:1.15rem;line-height:1.35}
+.metric .value .status-badge{margin:4px 0;border-radius:14px;font-size:1.05rem}
+.metric .rows{margin:8px 0 0;padding-top:6px;border-top:1px solid var(--border);font-size:.85rem}
+.metric .rows>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
+.metric .rows dt{color:var(--muted)} .metric .rows dt::first-letter{text-transform:uppercase} .metric .rows dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.soc-bar{height:8px;margin:6px 0;border-radius:4px;background:var(--card2);overflow:hidden}
+.soc-bar i{display:block;width:0;height:100%;border-radius:4px;background:var(--batt)} .soc-bar i.warn{background:var(--warn)} .soc-bar i.bad{background:var(--bad)}
+#dash-bms>h2{font-size:1.2rem;margin:20px 0 4px}
+#dash-bms-note:empty{display:none}
 #dash-bms-eta-dir:empty,#dash-bms-eta-dir[hidden]{display:none}
 .metric .value.error-text{font-size:1.15rem;line-height:1.35;overflow-wrap:anywhere}
 .kv dd{overflow-wrap:anywhere}
 .error-log{margin:8px 0 0;padding-left:1.2em;list-style:disc}
 .error-log li{margin:0 0 8px;overflow-wrap:anywhere}
 .error-log .when{display:block;color:var(--muted);font-size:.85rem}
-.metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
+.card.metric{border-top-width:3px} .metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
 .metric.is-empty .value{color:var(--muted);font-size:1.35rem}
 .bms-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px}
 .bms-cell{border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--card2)}
@@ -50,27 +56,30 @@ h1,h2,h3{margin:0.6em 0 0.4em} h1{font-size:1.6rem} h2{font-size:1.35rem} h3{fon
 .metric.balance-line{grid-column:1/-1}
 .balance-line :empty{display:none}
 .balance-mark{display:block;font-size:.75rem;color:var(--batt)}
-.batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)} .batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round} .batt-gauge .track{stroke:var(--card2)} .batt-gauge .fill{stroke:var(--batt)} .batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
 .status-badge{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--card2);font-weight:700}
 .status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)} .status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)} .status-badge.info{background:rgba(33,150,243,.15);color:#64b5f6} .status-badge.warn{background:rgba(255,152,0,.15);color:var(--warn)}
 .btn{display:inline-flex;align-items:center;justify-content:center;padding:10px 16px;border:1px solid var(--border);background:var(--card2);color:var(--text);border-radius:8px;cursor:pointer;font-size:1rem;font-weight:600;min-height:44px}
 .btn:hover{background:#222d3a} .btn:disabled,.btn.disabled{opacity:.5;cursor:not-allowed}
 .btn.primary{background:var(--accent);color:#111;border-color:var(--accent)} .btn.danger{background:rgba(244,67,54,.15);color:var(--bad);border-color:var(--bad)} .btn.success{background:rgba(76,175,80,.15);color:var(--ok);border-color:var(--ok)}
 .btn-row{display:flex;flex-wrap:wrap;gap:10px} .btn-row .btn{flex:1 1 auto;min-width:120px} @media(min-width:640px){.btn-row .btn{flex:0 1 auto;min-width:0}}
-.poll-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
-.poll-actions .btn{width:100%;min-width:0}
-.poll-interval{min-width:0}
-@media(min-width:760px){.poll-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
 input,select{padding:8px 10px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;min-height:44px}
 input[type="checkbox"]{width:20px;height:20px;min-height:20px;accent-color:var(--accent)}
 label{display:flex;flex-direction:column;gap:6px;font-size:.9rem;color:var(--muted)} label input,label select{width:100%}
 label.check{flex-direction:row;align-items:center;gap:10px}
-.mqtt-form,.wifi-form,.jk-form,.syslog-form{display:grid;gap:14px;grid-template-columns:1fr} @media(min-width:640px){.mqtt-form,.wifi-form,.jk-form,.syslog-form{grid-template-columns:repeat(2,1fr)}} @media(min-width:1024px){.mqtt-form,.wifi-form,.jk-form,.syslog-form{grid-template-columns:repeat(3,1fr)}}
-.settings-form{display:grid;gap:18px}
-.settings-note{margin:0 0 4px;max-width:72ch}
+.syslog-channels{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)} @media(min-width:640px){.syslog-channels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Settings cards: heading, hint, controls, action row, status line. The card
+ * grid owns all vertical spacing, so its children carry no margins. */
+.tab-panel>.card,.settings-form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.tab-panel>.card>*,.settings-form>*,.tab-panel h2{margin:0}
+.tab-panel>.card[hidden],.settings-form[hidden],.tab-panel p:empty{display:none}
+.btn-row{align-items:center}
+.btn-row.actions{border-top:1px solid var(--border);padding-top:14px}
 .settings-group{display:grid;gap:14px;grid-template-columns:1fr;align-items:stretch} @media(min-width:640px){.settings-group{grid-template-columns:repeat(2,minmax(0,1fr))}} @media(min-width:1024px){.settings-group{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .settings-group h3{grid-column:1/-1;margin:0}
 .settings-group label{min-width:0;height:100%}
+.settings-group label.check{height:auto;min-height:44px;align-self:end}
+.settings-group label.check input{flex:0 0 auto;width:20px;margin:0}
+.settings-group label[hidden]{display:none}
 .settings-group .field-name{display:block;line-height:1.35;overflow-wrap:anywhere}
 .settings-group label input,.settings-group label select{margin-top:auto;min-width:0}
 .span-all{grid-column:1/-1}
@@ -92,7 +101,7 @@ pre.mini{font-size:.75em} .muted{color:var(--muted)} .small{font-size:.85em} .ok
 .page-tab{min-width:0;min-height:44px;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-weight:600;line-height:1.25;cursor:pointer}
 .page-tab:hover{color:var(--text)}
 .page-tab[aria-selected="true"]{background:var(--card2);color:var(--accent);border-color:var(--border)}
-.tab-panel>.card>h2:first-child,#registers>h2:first-child{margin-top:0}
+#registers>h2:first-child{margin-top:0}
 #registers{scroll-margin-top:110px}
 .field{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px;align-items:end;min-width:0}
 .field>label{align-self:stretch;min-width:0}
@@ -105,9 +114,7 @@ pre.mini{font-size:.75em} .muted{color:var(--muted)} .small{font-size:.85em} .ok
 .star i::before{content:"\2606"}
 .star input:checked+i{color:var(--accent)} .star input:checked+i::before{content:"\2605"}
 .star input:focus-visible+i{outline:2px solid var(--accent);outline-offset:6px;border-radius:4px}
-.fav-form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-.fav-form[hidden],.fav-poll:empty{display:none}
-.fav-poll{margin-bottom:14px}
+.fav-poll:empty{display:none}
 .toast{position:fixed;left:16px;right:16px;bottom:16px;z-index:40;max-width:560px;margin:0 auto;padding:12px 16px;background:var(--card2);border:1px solid var(--bad);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .toast:empty{display:none}
 .danger-zone{border-color:var(--bad)}
@@ -145,7 +152,6 @@ html.nav-open{overflow:hidden}
 }
 @media(prefers-reduced-motion:reduce){.nav-bars::before,.nav-bars::after{transition:none}}
 html.i18n-pending body{visibility:hidden}
-.note{margin:12px 0 0}
 .page-dash .banner{margin:10px 0}
 .dash .flow-card{margin-top:10px}
 .dash h1{font-size:1.2rem;margin:14px 0 4px}
@@ -170,10 +176,11 @@ html.i18n-pending body{visibility:hidden}
 .page-dash .grid.metrics .metric .value{font-size:1.3rem;line-height:1.25}
 .page-dash .grid.metrics .metric .value.eta-text{font-size:1.05rem}
 .page-dash .grid.metrics .metric .value.error-text{font-size:.95rem}
+.page-dash .grid.metrics .metric .value.text{font-size:.95rem}
+.page-dash .grid.metrics .metric .rows{font-size:.75rem}
 .page-dash .grid.metrics .metric .unit{font-size:.85rem}
 .page-dash .grid.metrics .metric .sub{font-size:.72rem;line-height:1.35}
 .page-dash .grid.metrics .status-badge{padding:3px 8px;font-size:.82rem}
-.page-dash .grid.metrics .batt-gauge{width:84px;height:84px}
 .page-dash .grid.metrics .metric.is-empty .value{font-size:1.05rem}
 }
 .flow-map{position:relative;max-width:760px;margin:0 auto}

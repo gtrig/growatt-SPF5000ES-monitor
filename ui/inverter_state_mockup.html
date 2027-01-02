@@ -5,7 +5,10 @@
      Settings tabs) and Diagnostics with Registers, shown in the menu only
      after "Enable diagnostics". Settings and Diagnostics show a sample of
      the live controls.
-     Updated: 2026-12-30 (v1.3.5: unified Settings page with Favorites,
+     Updated: 2027-01-02 (v1.3.6: separate Inverter and BMS dashboard
+     cards with the values shown on the LCD display; every Settings card uses heading,
+     hint, controls, action row, status line, with Save at the end;
+     v1.3.5: unified Settings page with Favorites,
      Diagnostics hidden until enabled, Registers under Diagnostics; power
      flow labels moved off connecting lines with equal vertical spacing
      and battery ETA line;
@@ -95,8 +98,7 @@ html.nav-open{overflow:hidden}
 .grid.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid.metrics>.card{min-width:0}
 @media(min-width:640px){.grid.two{grid-template-columns:repeat(2,1fr)}}
-@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(min-width:1280px){.grid.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1024px){.grid.metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
 .banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:16px 0}
 .banner.online{border-color:var(--ok)} .banner.offline{border-color:var(--bad)} .banner.stale{border-color:var(--warn)}
@@ -107,8 +109,17 @@ html.nav-open{overflow:hidden}
 .metric .label{font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;overflow-wrap:anywhere}
 .metric .value{font-size:2rem;font-weight:700;overflow-wrap:anywhere} .metric .unit{font-size:1rem;color:var(--muted)} .metric .sub{font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}
 .metric .value.eta-text{font-size:1.35rem;line-height:1.3}
+.metric .value.text{font-size:1.15rem;line-height:1.35}
+.metric .value .status-badge{margin:4px 0;border-radius:14px;font-size:1.05rem}
+.metric .rows{margin:8px 0 0;padding-top:6px;border-top:1px solid var(--border);font-size:.85rem}
+.metric .rows>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
+.metric .rows dt{color:var(--muted)} .metric .rows dt::first-letter{text-transform:uppercase} .metric .rows dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.soc-bar{height:8px;margin:6px 0;border-radius:4px;background:var(--card2);overflow:hidden}
+.soc-bar i{display:block;width:0;height:100%;border-radius:4px;background:var(--batt)} .soc-bar i.warn{background:var(--warn)} .soc-bar i.bad{background:var(--bad)}
+#dash-bms>h2{font-size:1.2rem;margin:20px 0 4px}
+#dash-bms-note:empty{display:none}
 #dash-bms-eta-dir:empty,#dash-bms-eta-dir[hidden]{display:none}
-.metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
+.card.metric{border-top-width:3px} .metric.metric-pv{border-top:3px solid var(--pv)} .metric.metric-out{border-top:3px solid var(--out)} .metric.metric-batt{border-top:3px solid var(--batt)} .metric.metric-grid{border-top:3px solid var(--grid)} .metric.metric-temp{border-top:3px solid var(--temp)}
 .metric.is-empty .value{color:var(--muted);font-size:1.35rem}
 .bms-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px}
 .bms-cell{border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--card2)}
@@ -119,7 +130,6 @@ html.nav-open{overflow:hidden}
 .metric.balance-line{grid-column:1/-1}
 .balance-line :empty{display:none}
 .balance-mark{display:block;font-size:.75rem;color:var(--batt)}
-.batt-gauge{width:110px;height:110px;margin:auto;transform:rotate(-90deg)} .batt-gauge circle{fill:none;stroke-width:8;stroke-linecap:round} .batt-gauge .track{stroke:var(--card2)} .batt-gauge .fill{stroke:var(--batt)} .batt-gauge .txt{transform:rotate(90deg);font-size:1.4rem;font-weight:700;fill:var(--text)}
 .status-badge{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--card2);font-weight:700;max-width:100%;white-space:normal;line-height:1.3}
 .status-badge.ok{background:rgba(76,175,80,.15);color:var(--ok)} .status-badge.bad{background:rgba(244,67,54,.15);color:var(--bad)} .status-badge.info{background:rgba(33,150,243,.15);color:#64b5f6} .status-badge.warn{background:rgba(255,152,0,.15);color:var(--warn)}
 .muted{color:var(--muted)} .small{font-size:.85em} .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
@@ -175,10 +185,11 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
   .page-dash .grid.metrics .metric .value{font-size:1.3rem;line-height:1.25}
   .page-dash .grid.metrics .metric .value.eta-text{font-size:1.05rem}
   .page-dash .grid.metrics .metric .value.error-text{font-size:.95rem}
+  .page-dash .grid.metrics .metric .value.text{font-size:.95rem}
+  .page-dash .grid.metrics .metric .rows{font-size:.75rem}
   .page-dash .grid.metrics .metric .unit{font-size:.85rem}
   .page-dash .grid.metrics .metric .sub{font-size:.72rem;line-height:1.35}
   .page-dash .grid.metrics .status-badge{padding:3px 8px;font-size:.82rem}
-  .page-dash .grid.metrics .batt-gauge{width:84px;height:84px}
   .page-dash .grid.metrics .metric.is-empty .value{font-size:1.05rem}
 }
 .flow-map{position:relative;max-width:760px;margin:0 auto}
@@ -271,7 +282,17 @@ footer .footer-version{margin-left:auto;white-space:nowrap}
 .form label{min-width:0;color:var(--muted);font-size:.9rem}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 label.check{display:flex;align-items:center;gap:8px;min-height:44px}
-.btn{min-height:44px;margin-top:14px;padding:10px 16px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:#000;font:inherit;font-weight:600;cursor:pointer}
+.tab-panel>.card{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.tab-panel>.card>*{margin:0}
+.form label.check{align-self:end}
+.span-all{grid-column:1/-1}
+.syslog-channels{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.syslog-channels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.btn{min-height:44px;padding:10px 16px;border:1px solid var(--border);border-radius:8px;background:var(--card2);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.btn.primary{background:var(--accent);color:#111;border-color:var(--accent)} .btn.danger{background:rgba(244,67,54,.15);color:var(--bad);border-color:var(--bad)} .btn.success{background:rgba(76,175,80,.15);color:var(--ok);border-color:var(--ok)}
+.btn-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center} .btn-row .btn{flex:1 1 auto;min-width:120px} @media(min-width:640px){.btn-row .btn{flex:0 1 auto;min-width:0}}
+.btn-row.actions{border-top:1px solid var(--border);padding-top:14px}
+.danger-zone{border-color:var(--bad)}
 .page-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:12px 0 16px;padding:4px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius)}
 @media(min-width:640px){.page-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .page-tab{min-width:0;min-height:44px;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-weight:600;line-height:1.25;cursor:pointer}
@@ -426,34 +447,33 @@ label.check{display:flex;align-items:center;gap:8px;min-height:44px}
     <span class="pill">Wi-Fi <b id="wifi-mode">STA</b></span>
     <span class="error" id="banner-error"></span>
   </div>
-  <h1>Dashboard</h1>
+  <h1>Inverter</h1>
   <p class="muted" id="metrics-note"></p>
 
-  <div class="grid metrics" id="metrics">
-    <div class="card metric"><div class="label">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
-    <div class="card metric metric-pv"><div class="label">Solar</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-pv-w">—</span> W · <span id="m-pv-a">—</span> A</div></div>
-    <div class="card metric metric-out"><div class="label">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz · <span id="m-out-w">—</span> W · load <span id="m-load-pct">—</span>%</div></div>
-    <div class="card metric metric-out"><div class="label">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub">Load <span id="m-cons-pct">—</span>% · <span id="m-cons-a">—</span> A</div></div>
-    <div class="card metric metric-batt"><div class="label">Battery</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">SOC <span id="m-soc">—</span>% · <span id="m-batt-type">—</span></div>
-      <svg class="batt-gauge" viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="42"></circle><circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle><text class="txt" x="55" y="55" text-anchor="middle" dominant-baseline="middle" id="batt-gauge-text">—</text></svg></div>
-    <div class="card metric metric-grid"><div class="label">Grid</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-grid-f">—</span> Hz · AC charge <span id="m-ac-w">—</span> W</div></div>
-    <div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
-    <div class="card metric"><div class="label">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub">Charge: <span id="m-charge-config">—</span></div></div>
+  <div class="grid metrics" id="inv-metrics">
+    <div class="card metric"><div class="label">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub"><span id="m-status-code">—</span></div><dl class="rows"><div><dt>AC output</dt><dd><span id="m-ac-output">—</span></dd></div></dl></div>
+    <div class="card metric metric-pv"><div class="label">Solar</div><div class="value"><span id="m-pv-w">—</span> <span class="unit">W</span></div><div class="sub"><span id="m-pv-v">—</span> V · <span id="m-pv-a">—</span> A</div><dl class="rows"><div><dt>Today</dt><dd><span id="m-pv-today">—</span> kWh</dd></div></dl></div>
+    <div class="card metric metric-out"><div class="label">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub">Load <b id="m-cons-pct">—</b>% · <span id="m-cons-a">—</span> A</div><dl class="rows"><div><dt>Today</dt><dd><span id="m-load-today">—</span> kWh</dd></div></dl></div>
+    <div class="card metric metric-grid"><div class="label">Grid</div><div class="value"><span id="m-grid-w">—</span> <span class="unit">W</span></div><div class="sub"><span id="m-grid-v">—</span> V · <span id="m-grid-f">—</span> Hz</div><dl class="rows"><div><dt>Today</dt><dd><span id="m-grid-today">—</span> kWh</dd></div><div><dt>AC charge</dt><dd><span id="m-ac-w">—</span> W</dd></div></dl></div>
+    <div class="card metric metric-pv"><div class="label">Self-sufficiency</div><div class="value"><span id="m-self">—</span> <span class="unit">%</span></div><div class="sub">Solar today / consumption today</div></div>
+    <div class="card metric metric-out"><div class="label">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz</div></div>
+    <div class="card metric metric-temp"><div class="label">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub">Inverter</div><dl class="rows"><div><dt>DC-DC</dt><dd><span id="m-temp-dcdc">—</span> °C</dd></div><div><dt>Buck</dt><dd><span id="m-temp-buck">—</span> °C</dd></div></dl></div>
+    <div class="card metric"><div class="label">Output priority</div><div class="value text"><span id="m-output-config">—</span></div><dl class="rows"><div><dt>Charge</dt><dd><span id="m-charge-config">—</span></dd></div></dl></div>
   </div>
 </section>
 
 <section class="container" id="dash-bms">
-  <h2>JK-BMS <a class="small" href="#bms">Open JK-BMS</a></h2>
+  <h2>BMS <a class="small" href="#bms">Open BMS</a></h2>
   <p class="muted" id="dash-bms-note">Waiting for BMS data.</p>
-  <div class="grid metrics">
-    <div class="card metric metric-batt"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
-    <div class="card metric metric-batt"><div class="label">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub">Remaining <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> cells</div></div>
+  <div class="grid metrics" id="bms-metrics">
+    <div class="card metric metric-batt"><div class="label">State of charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="soc-bar" aria-hidden="true"><i id="dash-bms-soc-bar"></i></div><dl class="rows"><div><dt>Remaining</dt><dd><span id="dash-bms-remain">—</span> Ah</dd></div></dl></div>
+    <div class="card metric metric-batt"><div class="label">Battery power</div><div class="value"><span id="dash-bms-w">—</span> <span class="unit">W</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span></div></div>
     <div class="card metric metric-batt"><div class="label">BMS ETA</div><div class="value eta-text"><span id="dash-bms-eta-dir"></span> <span id="dash-bms-eta">—</span></div></div>
-    <div class="card metric metric-batt"><div class="label">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
-    <div class="card metric metric-batt"><div class="label">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
-    <div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · min <span id="dash-bms-min">—</span> · max <span id="dash-bms-max">—</span></div></div>
-    <div class="card metric metric-temp"><div class="label">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · charge <span id="dash-bms-charge">—</span> · discharge <span id="dash-bms-discharge">—</span></div></div>
-    <div class="card metric"><div class="label">BMS errors</div><div class="value"><span id="dash-bms-errors">—</span></div><div class="sub">Updated <span id="dash-bms-age">—</span></div></div>
+    <div class="card metric metric-batt"><div class="label">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A</div></div>
+    <div class="card metric metric-batt"><div class="label">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">average · <span id="dash-bms-cells">—</span> cells</div><dl class="rows"><div><dt>Difference</dt><dd><span id="dash-bms-delta">—</span> mV</dd></div><div><dt>min</dt><dd><span id="dash-bms-min">—</span></dd></div><div><dt>max</dt><dd><span id="dash-bms-max">—</span></dd></div></dl></div>
+    <div class="card metric metric-temp"><div class="label">MOSFET</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><dl class="rows"><div><dt>Charge</dt><dd><span id="dash-bms-charge">—</span></dd></div><div><dt>Discharge</dt><dd><span id="dash-bms-discharge">—</span></dd></div></dl></div>
+    <div class="card metric"><div class="label">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span></div></div>
+    <div class="card metric"><div class="label">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub"><span id="dash-bms-mac">—</span></div><dl class="rows"><div><dt>Updated</dt><dd><span id="dash-bms-age">—</span></dd></div></dl></div>
     <div class="card metric metric-batt balance-line">
       <span class="label">Balancer</span><span id="balance-status" class="status-badge">—</span>
       <strong id="balance-amps"></strong><span id="balance-cells"></span>
@@ -476,89 +496,170 @@ label.check{display:flex;align-items:center;gap:8px;min-height:44px}
     <button type="button" class="page-tab" role="tab" id="tab-bms" data-panel="bms" aria-controls="panel-bms" aria-selected="false" tabindex="-1">BMS</button>
     <button type="button" class="page-tab" role="tab" id="tab-general" data-panel="general" aria-controls="panel-general" aria-selected="false" tabindex="-1">General Settings</button>
   </div>
-  <div class="stack" role="tabpanel" id="panel-favorites" aria-labelledby="tab-favorites">
-    <div class="card" id="fav-help"><h2>No favorites yet</h2><p class="muted">Select the star next to a control on the Inverter or BMS tab to keep it here. The control also stays on its own tab.</p></div>
-    <div class="card" id="fav-inverter-card"><h2>Inverter</h2><div class="form" id="fav-inverter"></div><button type="button" class="btn">Save changed settings</button></div>
-    <div class="card" id="fav-bms-card"><h2>BMS</h2><div class="form" id="fav-bms"></div><button type="button" class="btn">Save configuration</button></div>
+  <div class="stack tab-panel" role="tabpanel" id="panel-favorites" aria-labelledby="tab-favorites">
+    <div class="card" id="fav-help">
+      <h2>No favorites yet</h2>
+      <p class="muted">Select the star next to a control on the Inverter or BMS tab to keep it here. The control also stays on its own tab.</p>
+    </div>
+    <div class="card" id="fav-inverter-card">
+      <h2>Inverter</h2>
+      <p class="muted">Change a value, then save. Only changed settings are written.</p>
+      <div class="form" id="fav-inverter"></div>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save changed settings</button></div>
+    </div>
+    <div class="card" id="fav-bms-card">
+      <h2>BMS</h2>
+      <p class="muted">Saving writes these settings to the connected JK-BMS.</p>
+      <div class="form" id="fav-bms"></div>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save configuration</button></div>
+    </div>
   </div>
-  <div class="stack" role="tabpanel" id="panel-inverter" aria-labelledby="tab-inverter" hidden>
+  <div class="stack tab-panel" role="tabpanel" id="panel-inverter" aria-labelledby="tab-inverter" hidden>
     <div class="card">
       <h2>Inverter polling</h2>
+      <p class="muted">Stopping polling freezes dashboard values. Start polling to resume live reads.</p>
       <div class="form">
-          <div class="field" data-group="inverter" data-key="poll"><label>Read interval<select><option>5 s</option><option>10 s</option><option>30 s</option></select></label></div>
+        <div class="field" data-group="inverter" data-key="poll"><label>Read interval<select><option>5 s</option><option>10 s</option><option>30 s</option></select></label></div>
       </div>
+      <div class="btn-row actions"><button type="button" class="btn primary">Read now</button><button type="button" class="btn success">Start polling</button><button type="button" class="btn">Stop polling</button></div>
+      <p class="small muted"><strong>Polling is on</strong> · Inverter is answering</p>
     </div>
     <div class="card">
       <h2>Inverter settings</h2>
+      <p class="muted">Change a value, then save. Only changed settings are written.</p>
       <div class="form">
-          <div class="field" data-group="inverter" data-key="i1"><label>Output source priority<select><option>Solar battery utility (SBU)</option><option>Solar first</option><option>Utility first</option><option>Solar utility battery (SUB)</option></select></label></div>
-          <div class="field" data-group="inverter" data-key="i35"><label>C.V. charging voltage (V)<input type="number" min="50" max="64" step="0.1" value="56.4"></label></div>
-          <div class="field" data-group="inverter" data-key="i37"><label>Back to utility source (V)<input type="number" min="40" max="64" step="0.1" value="48.0"></label></div>
+        <div class="field" data-group="inverter" data-key="i1"><label>Output source priority<select><option>Solar battery utility (SBU)</option><option>Solar first</option><option>Utility first</option><option>Solar utility battery (SUB)</option></select></label></div>
+        <div class="field" data-group="inverter" data-key="i35"><label>C.V. charging voltage (V)<input type="number" min="50" max="64" step="0.1" value="56.4"></label></div>
+        <div class="field" data-group="inverter" data-key="i37"><label>Back to utility source (V)<input type="number" min="40" max="64" step="0.1" value="48.0"></label></div>
       </div>
-      <button type="button" class="btn">Save changed settings</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save changed settings</button></div>
+      <p class="small muted">Settings written.</p>
     </div>
   </div>
-  <div class="stack" role="tabpanel" id="panel-bms" aria-labelledby="tab-bms" hidden>
+  <div class="stack tab-panel" role="tabpanel" id="panel-bms" aria-labelledby="tab-bms" hidden>
     <div class="card">
       <h2>JK-BMS</h2>
-      <p class="muted">Scan, connect, summary, cell table and error log.</p>
-      <button type="button" class="btn">Scan</button>
+      <p class="muted">Scan nearby Bluetooth batteries, then connect the JK-BMS you want to monitor.</p>
+      <div class="btn-row"><button type="button" class="btn">Scan</button><button type="button" class="btn">Stop scan</button><span>Scan: idle</span></div>
+      <div class="table-wrap"><table><thead><tr><th>MAC</th><th>Name</th><th>Signal</th><th>JK service</th></tr></thead><tbody><tr><td>C8:47:80:11:78:FE</td><td>JK_PB2A16S15P</td><td>-61 dBm</td><td>Yes</td></tr></tbody></table></div>
+      <div class="form">
+        <label>MAC address<input value="C8:47:80:11:78:FE"></label>
+      </div>
+      <div class="btn-row actions"><button type="button" class="btn primary">Connect by MAC</button><button type="button" class="btn danger">Disconnect</button><button type="button" class="btn">Request settings</button><button type="button" class="btn">Request device info</button><button type="button" class="btn">Refresh</button></div>
+      <p class="small muted">Disconnect stops JK-BMS monitoring and keeps it off after a reboot. Connect again to turn it back on.</p>
     </div>
     <div class="card">
-      <h2>BMS configuration</h2>
+      <h2>Battery status</h2>
+      <p class="muted">Live values from the connected JK-BMS.</p>
+      <p>Connected · SOC 60% · 52.30 V · -8.11 A</p>
+    </div>
+    <div class="card">
+      <h2>Error log</h2>
+      <p class="muted">Last 5 inverter and BMS errors kept on the device.</p>
+      <p class="muted">No errors recorded.</p>
+    </div>
+    <div class="card">
+      <h2>Configuration</h2>
+      <p class="muted">Settings are grouped by function and written to the connected JK-BMS. Controls that this BMS does not support stay hidden.</p>
       <div class="form">
-          <div class="field" data-group="bms" data-key="bcharge"><label class="check"><input type="checkbox" checked> <span>Charging</span></label></div>
-          <div class="field" data-group="bms" data-key="bovp"><label>Overvoltage protection (V)<input type="number" min="1.2" max="4.5" step="0.001" value="3.6"></label></div>
+        <div class="field" data-group="bms" data-key="bcharge"><label class="check"><input type="checkbox" checked> <span>Charging</span></label></div>
+        <div class="field" data-group="bms" data-key="bovp"><label>Overvoltage protection (V)<input type="number" min="1.2" max="4.5" step="0.001" value="3.6"></label></div>
       </div>
-      <button type="button" class="btn">Save configuration</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save configuration</button></div>
+      <p class="small muted">Configuration loaded from the BMS.</p>
+    </div>
+    <div class="card">
+      <h2>Cells</h2>
+      <p class="muted">Voltage and resistance of each cell.</p>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>Voltage</th><th>Resistance</th></tr></thead><tbody><tr><td>1</td><td>3.268 V</td><td>0.065 Ω</td></tr></tbody></table></div>
     </div>
   </div>
-  <div class="stack" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden>
+  <div class="stack tab-panel" role="tabpanel" id="panel-general" aria-labelledby="tab-general" hidden>
     <div class="card">
       <h2>Device identifier</h2>
+      <p class="muted">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
       <div class="form">
-          <label>Device identifier<input value="Γιώργης"></label>
+        <label>Device identifier<input value="Γιώργης"></label>
       </div>
-      <button type="button" class="btn">Save identifier</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save identifier</button></div>
+      <p class="small muted">Identifier saved.</p>
     </div>
     <div class="card">
       <h2>Device PIN</h2>
+      <p class="muted">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
+      <p>Status: <strong>Set</strong></p>
       <div class="form">
-          <label>Current PIN<input type="password"></label><label>New PIN<input type="password"></label><label>Confirm PIN<input type="password"></label>
+        <label>Current PIN<input type="password"></label>
+        <label>New PIN<input type="password"></label>
+        <label>Confirm PIN<input type="password"></label>
       </div>
-      <button type="button" class="btn">Change PIN</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Change PIN</button></div>
+      <p class="small muted">PIN changed.</p>
     </div>
     <div class="card">
       <h2>Diagnostics</h2>
-      <label class="check"><input type="checkbox" id="ui-diagnostics"> <span>Enable diagnostics</span></label>
-      <p class="muted small">Shows the Diagnostics page, with registers, raw capture, and logs, in the menu of every browser that uses this device.</p>
+      <p class="muted">Shows the Diagnostics page, with registers, raw capture, and logs, in the menu of every browser that uses this device.</p>
+      <div class="form">
+        <label class="check"><input type="checkbox" id="ui-diagnostics"> <span>Enable diagnostics</span></label>
+      </div>
     </div>
     <div class="card">
       <h2>MQTT</h2>
+      <p class="muted">Publishes inverter and JK-BMS data to an MQTT broker. Saving does not reboot the device.</p>
+      <p>MQTT: <b>Connected</b></p>
       <div class="form">
-          <label>Broker address<input value="broker.local"></label><label>Port<input type="number" value="1883"></label>
+        <label>Broker address<input value="broker.local"></label>
+        <label>Port<input type="number" value="1883"></label>
+        <label>Username<input></label>
+        <label>Password<input type="password"></label>
+        <label>Growatt topic prefix<input value="growatt"></label>
+        <label>JK-BMS topic prefix<input value="jk-bms"></label>
+        <label class="check"><input type="checkbox" > <span>Use TLS</span></label>
       </div>
-      <button type="button" class="btn">Save settings</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save settings</button><button type="button" class="btn">Connect</button><button type="button" class="btn">Disconnect</button></div>
+      <p class="small muted">Connected to the broker.</p>
     </div>
     <div class="card">
       <h2>Syslog</h2>
+      <p class="muted">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
       <div class="form">
-          <label>Host<input value="syslog.local"></label><label>Port<input type="number" value="5514"></label>
+        <label>Host<input value="syslog.local"></label>
+        <label>Port<input type="number" value="5514"></label>
+        <label>Tag<input value="ESPGrowatt"></label>
+        <label class="check span-all"><input type="checkbox" checked> <span>Enabled</span></label>
+        <div class="syslog-channels span-all"><label class="check"><input type="checkbox" checked> <span>Debug logging (software)</span></label><label>Debug level<select><option>1 Info</option><option>0 Debug</option><option>2 Warn</option><option>3 Error</option></select></label><label class="check"><input type="checkbox" checked> <span>Inverter &amp; BMS logs</span></label><label>Inverter &amp; BMS level<select><option>1 Info</option><option>2 Warn</option><option>3 Error</option></select></label></div>
       </div>
-      <button type="button" class="btn">Save settings</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save settings</button></div>
+      <p class="small muted">Enabled: syslog.local:5514 · ESPGrowatt · Debug: Info · Inverter &amp; BMS: Info · sent 297 / dropped 0</p>
     </div>
     <div class="card">
       <h2>Wi-Fi</h2>
+      <p class="muted">Saving reboots the device. If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1.</p>
+      <p>Current: <strong>Home Wi-Fi: Home · 192.168.8.231</strong></p>
+      <div class="btn-row"><button type="button" class="btn">Scan networks</button><span>Scan: idle</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Network</th><th>Signal</th><th>Channel</th><th>Security</th></tr></thead><tbody><tr><td>Home</td><td>-58 dBm</td><td>6</td><td>WPA2</td></tr></tbody></table></div>
       <div class="form">
-          <label>Home Wi-Fi name<input value="Home"></label><label>Home Wi-Fi password<input type="password"></label>
+        <label>Home Wi-Fi name<input value="Home"></label>
+        <label>Home Wi-Fi password<input type="password"></label>
+        <label>Access-point channel<input type="number" value="1"></label>
+        <label>Access-point client limit<input type="number" value="4"></label>
+        <label class="check"><input type="checkbox" checked> <span>Join home Wi-Fi</span></label>
       </div>
-      <button type="button" class="btn">Save and reboot</button>
+      <div class="btn-row actions"><button type="button" class="btn primary">Save and reboot</button></div>
+      <p class="small muted">Home Wi-Fi: Connected 192.168.8.231</p>
     </div>
-    <div class="card">
+    <div class="card danger-zone">
+      <h2>Firmware update</h2>
+      <p class="muted">Choose a .bin file, then confirm the upload. The device restarts when the upload finishes.</p>
+      <div class="form">
+        <label class="span-all">Firmware file<input type="file" accept=".bin"></label>
+      </div>
+      <div class="btn-row actions"><button type="button" class="btn primary">Upload firmware</button></div>
+    </div>
+    <div class="card danger-zone">
       <h2>Device maintenance</h2>
-      <p class="muted small">These actions restart the ESP.</p>
-      <button type="button" class="btn">Restart ESP</button>
-      <button type="button" class="btn">Upload firmware</button>
+      <p class="muted">Restarts the ESP. Saved settings are kept.</p>
+      <div class="btn-row actions"><button type="button" class="btn danger">Restart ESP</button></div>
     </div>
   </div>
 </section>
@@ -579,7 +680,7 @@ label.check{display:flex;align-items:center;gap:8px;min-height:44px}
 <footer class="container">
   <p class="footer-row">
     <span>ESPGrowatt inverter monitor. Recovery network: ESPGrowatt-Test at 192.168.4.1 · Mockup, not live firmware.</span>
-    <span class="footer-version">Version <span class="fw-version">1.3.5</span></span>
+    <span class="footer-version">Version <span class="fw-version">1.3.6</span></span>
   </p>
 </footer>
 
@@ -594,7 +695,7 @@ const SOC_CIRC = 2 * Math.PI * 38;
 
 const BMS_GIORGIS = {
   online:true, name:'JK_PB2A16S15P', mac:'C8:47:80:11:78:FE', soc:60, cell_count:16,
-  battery_voltage:52.30, battery_current:-8.11, battery_power:-424.3, remaining_capacity_ah:168.1,
+  battery_voltage:52.30, battery_current:-8.11, battery_power:-424.3, remaining_capacity_ah:168.1, nominal_capacity_ah:280,
   avg_cell_voltage:3.268, delta_cell_voltage:0.012, mos_temp:18.5, errors:0,
   charge_mosfet:true, discharge_mosfet:true, last_update_ms:484,
   balancing_active:true, balance_current_a:-0.527, estimated_high_cell:5, estimated_low_cell:2,
@@ -604,7 +705,7 @@ const BMS_GIORGIS = {
 };
 const BMS_MAMA = {
   online:true, name:'JK_PB2A16S15P', mac:'C8:47:80:11:B6:50', soc:0, cell_count:16,
-  battery_voltage:49.76, battery_current:3.66, battery_power:182.1, remaining_capacity_ah:0.3,
+  battery_voltage:49.76, battery_current:3.66, battery_power:182.1, remaining_capacity_ah:0.3, nominal_capacity_ah:100,
   avg_cell_voltage:3.110, delta_cell_voltage:0.229, mos_temp:18.4, errors:0,
   charge_mosfet:true, discharge_mosfet:true, last_update_ms:82,
   balancing_active:false, balance_current_a:0, estimated_high_cell:null, estimated_low_cell:null,
@@ -617,7 +718,7 @@ function scene(base){ return Object.assign({
   mode:'live', polls:120, failures:0, last:'6 s ago', wifi:'STA',
   pvA:0, outF:50.00, gridF:50.00, consA:0, battType:2, outCfg:0, chgCfg:0,
   temp:24.0, tempDc:21.0, tempBuck:18.0, fault:0, warn:0, acIn:0, battW:0,
-  error:''
+  error:'', acOut:true, pvToday:6.4, loadToday:8.9, gridToday:3.1
 }, base); }
 
 const SCENES = {
@@ -775,7 +876,7 @@ function stepState(dir){
 }
 
 function setEmptyMetrics(){
-  ['m-status-code','m-pv-v','m-pv-w','m-pv-a','m-out-v','m-out-f','m-out-w','m-load-pct','m-cons-w','m-cons-pct','m-cons-a','m-batt-v','m-soc','m-batt-type','m-grid-v','m-grid-f','m-ac-w','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'].forEach(id => setText(id, '—'));
+  ['m-status-code','m-ac-output','m-pv-w','m-pv-v','m-pv-a','m-pv-today','m-cons-w','m-cons-pct','m-cons-a','m-load-today','m-grid-w','m-grid-v','m-grid-f','m-grid-today','m-ac-w','m-self','m-out-v','m-out-f','m-temp','m-temp-dcdc','m-temp-buck','m-output-config','m-charge-config'].forEach(id => setText(id, '—'));
 }
 
 function renderBanner(s){
@@ -798,13 +899,11 @@ function renderBanner(s){
 
 function renderMetrics(s){
   const empty = s.mode === 'offline';
-  document.querySelectorAll('#metrics .metric').forEach(c => c.classList.toggle('is-empty', empty));
+  document.querySelectorAll('#inv-metrics .metric').forEach(c => c.classList.toggle('is-empty', empty));
   if (empty) {
     setText('m-status', 'No inverter data');
     $('m-status').className = 'status-badge warn';
     setEmptyMetrics();
-    setText('batt-gauge-text', '—');
-    $('batt-gauge').style.strokeDashoffset = 263.9;
     setText('metrics-note', 'Values appear after the first successful inverter read.');
     return;
   }
@@ -812,30 +911,29 @@ function renderMetrics(s){
   setText('m-status', statusText(s.status));
   $('m-status').className = 'status-badge ' + (fault ? 'bad' : (s.mode === 'stale' ? 'warn' : 'ok'));
   setText('m-status-code', fault ? ('Fault code ' + s.fault) : (s.warn ? 'Warning present' : (s.status === 4 ? 'Firmware update' : 'Running')));
-  setText('m-pv-v', fmt(s.pvV, 1));
+  setText('m-ac-output', s.acOut ? 'on' : 'off');
   setText('m-pv-w', fmt(s.pvW, 0));
+  setText('m-pv-v', fmt(s.pvV, 1));
   setText('m-pv-a', fmt(s.pvA, 1));
-  setText('m-out-v', fmt(s.outV, 1));
-  setText('m-out-f', fmt(s.outF, 2));
-  setText('m-out-w', fmt(s.loadW, 0));
-  setText('m-load-pct', fmt(s.loadPct, 1));
+  setText('m-pv-today', fmt(s.pvToday, 1));
   setText('m-cons-w', fmt(s.loadW, 0));
   setText('m-cons-pct', fmt(s.loadPct, 1));
+  $('m-cons-pct').className = s.loadPct > 80 ? 'bad' : '';
   setText('m-cons-a', fmt(s.consA, 1));
-  setText('m-batt-v', fmt(s.battV, 2));
-  setText('m-soc', s.soc);
-  setText('m-batt-type', BATT_TYPE[s.battType] ?? 'Unknown');
+  setText('m-load-today', fmt(s.loadToday, 1));
+  setText('m-grid-w', fmt(s.acIn, 0));
   setText('m-grid-v', fmt(s.gridV, 1));
   setText('m-grid-f', fmt(s.gridF, 2));
+  setText('m-grid-today', fmt(s.gridToday, 1));
   setText('m-ac-w', fmt(s.acChg, 0));
+  setText('m-self', s.loadToday > 0 ? fmt(Math.min(100, s.pvToday / s.loadToday * 100), 0) : '—');
+  setText('m-out-v', fmt(s.outV, 1));
+  setText('m-out-f', fmt(s.outF, 2));
   setText('m-temp', fmt(s.temp, 1));
   setText('m-temp-dcdc', fmt(s.tempDc, 1));
   setText('m-temp-buck', fmt(s.tempBuck, 1));
   setText('m-output-config', OUTPUT_CFG[s.outCfg] ?? 'Unknown');
   setText('m-charge-config', CHARGE_CFG[s.chgCfg] ?? 'Unknown');
-  const soc = s.soc || 0;
-  $('batt-gauge').style.strokeDashoffset = 263.9 * (1 - soc / 100);
-  setText('batt-gauge-text', soc + '%');
   setText('metrics-note', s.mode === 'stale' ? 'These values are from the last successful read and may be out of date.' : '');
 }
 
@@ -992,6 +1090,8 @@ function renderBms(s){
   $('dash-bms-status').className = 'status-badge ' + (j.online ? 'ok' : 'bad');
   setText('dash-bms-mac', j.mac ? ((j.name ? j.name + ' · ' : '') + j.mac) : 'No BMS selected');
   const grid = $('dash-bms-cell-grid');
+  document.querySelectorAll('#bms-metrics .metric').forEach(c => c.classList.toggle('is-empty', !j.online));
+  const bar = $('dash-bms-soc-bar');
   const active = j.online && j.balancing_active;
   setText('balance-status', j.online ? (active ? 'Active' : 'Idle') : '—');
   $('balance-status').className = 'status-badge' + (active ? ' ok' : '');
@@ -1001,10 +1101,11 @@ function renderBms(s){
   const balanceMark = n => active && (n === high || n === low)
     ? '<abbr class="balance-mark" title="Estimated balancing cell based on voltage">Est. balance</abbr>' : '';
   if (!j.online) {
-    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-amps','dash-bms-flow','dash-bms-flow-w','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-age'].forEach(id => setText(id, '—'));
+    bar.style.width = '0';
+    ['dash-bms-soc','dash-bms-remain','dash-bms-cells','dash-bms-eta','dash-bms-v','dash-bms-a','dash-bms-w','dash-bms-flow','dash-bms-avg','dash-bms-delta','dash-bms-min','dash-bms-max','dash-bms-mos','dash-bms-charge','dash-bms-discharge','dash-bms-errors','dash-bms-errors-hex','dash-bms-age'].forEach(id => setText(id, '—'));
     if ($('dash-bms-eta-dir')) { $('dash-bms-eta-dir').textContent = ''; $('dash-bms-eta-dir').hidden = true; }
     $('dash-bms-flow').className = 'status-badge';
-    setText('dash-bms-note', 'The JK-BMS is not sending live data.');
+    setText('dash-bms-note', 'The BMS is not sending live data.');
     grid.innerHTML = '<span class="muted">No cell voltages yet.</span>';
     return;
   }
@@ -1012,13 +1113,13 @@ function renderBms(s){
   let minI = 0, maxI = 0;
   cells.forEach((v, i) => { if (v < cells[minI]) minI = i; if (v > cells[maxI]) maxI = i; });
   setText('dash-bms-soc', j.soc);
-  setText('dash-bms-remain', Number(j.remaining_capacity_ah).toFixed(1));
+  bar.style.width = j.soc + '%';
+  bar.className = j.soc <= 10 ? 'bad' : (j.soc <= 20 ? 'warn' : '');
+  setText('dash-bms-remain', Number(j.remaining_capacity_ah).toFixed(1) + ' / ' + j.nominal_capacity_ah);
   setText('dash-bms-cells', j.cell_count);
   setText('dash-bms-v', Number(j.battery_voltage).toFixed(2));
   setText('dash-bms-a', Number(j.battery_current).toFixed(2));
-  setText('dash-bms-w', Number(j.battery_power).toFixed(0));
-  setText('dash-bms-amps', Number(j.battery_current).toFixed(2));
-  setText('dash-bms-flow-w', Number(j.battery_power).toFixed(0));
+  setText('dash-bms-w', Math.abs(Number(j.battery_power)).toFixed(0));
   const amps = Number(j.battery_current);
   if (amps > 0.2) { setText('dash-bms-flow', 'Charging'); $('dash-bms-flow').className = 'status-badge ok'; }
   else if (amps < -0.2) { setText('dash-bms-flow', 'Discharging'); $('dash-bms-flow').className = 'status-badge warn'; }
@@ -1037,13 +1138,14 @@ function renderBms(s){
   if (etaDir) { etaDir.textContent = etaLabel; etaDir.hidden = !etaLabel; }
   setText('dash-bms-eta', etaValue);
   setText('dash-bms-avg', Number(j.avg_cell_voltage).toFixed(3));
-  setText('dash-bms-delta', Number(j.delta_cell_voltage).toFixed(3));
-  setText('dash-bms-min', (minI+1) + ' · ' + cells[minI].toFixed(3) + ' V');
-  setText('dash-bms-max', (maxI+1) + ' · ' + cells[maxI].toFixed(3) + ' V');
+  setText('dash-bms-delta', (Number(j.delta_cell_voltage) * 1000).toFixed(0));
+  setText('dash-bms-min', '#' + (minI+1) + ' · ' + cells[minI].toFixed(3) + ' V');
+  setText('dash-bms-max', '#' + (maxI+1) + ' · ' + cells[maxI].toFixed(3) + ' V');
   setText('dash-bms-mos', Number(j.mos_temp).toFixed(1));
   setText('dash-bms-charge', j.charge_mosfet ? 'on' : 'off');
   setText('dash-bms-discharge', j.discharge_mosfet ? 'on' : 'off');
-  setText('dash-bms-errors', '0x' + Number(j.errors).toString(16).padStart(8,'0'));
+  setText('dash-bms-errors', j.errors ? 'Error' : 'None');
+  setText('dash-bms-errors-hex', '0x' + Number(j.errors).toString(16).padStart(8,'0'));
   setText('dash-bms-age', j.last_update_ms < 1000 ? 'just now' : (Math.round(j.last_update_ms/1000) + ' s ago'));
   setText('dash-bms-note', '');
   grid.innerHTML = cells.map((v,i) => '<div class="bms-cell' + (i===minI?' min':'') + (i===maxI?' max':'') + '"><span class="n">Cell ' + (i+1) + (i===minI?' min':'') + (i===maxI?' max':'') + '</span><span class="v">' + Number(v).toFixed(3) + ' V</span>' + balanceMark(i+1) + '</div>').join('');

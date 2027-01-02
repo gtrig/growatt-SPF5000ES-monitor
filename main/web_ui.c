@@ -67,7 +67,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="flow-node hub n-inv" id="node-inv"><div class="orb" id="orb-inv"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 12h3l1.5-3 2 6L16 12h0"></path></svg><span class="bypass-pill" id="bypass-pill" data-i18n="flow.bypass">BYPASS</span></div></div>
 <div class="flow-node inv-info"><div class="name" data-i18n="flow.inverter">Inverter</div><div class="watts" id="n-inv">—</div><div class="sub" id="n-inv-hint">—</div></div>
 <div class="flow-node n-load" id="node-load"><div class="orb" id="orb-load"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20H4z"></path><path d="M10 20v-6h4v6"></path></svg></div><div class="name" data-i18n="flow.load">Load</div><div class="watts" id="n-load-w">—</div><div class="sub" id="n-load-hint" data-i18n="flow.idle">Idle</div></div>
-<div class="flow-node n-batt" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name" data-i18n="flow.battery">Battery</div><div class="watts" id="n-batt-w">—</div><div class="sub" id="n-batt-hint">JK-BMS</div><div class="sub eta" id="n-batt-eta">—</div></div>
+<div class="flow-node n-batt" id="node-batt"><div class="orb" id="orb-batt"><svg class="soc" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="38"></circle><circle class="fill" id="soc-ring" cx="42" cy="42" r="38" stroke-dasharray="238.8" stroke-dashoffset="238.8"></circle></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="10" rx="2"></rect><path d="M19 11h2v4h-2M7 13h6"></path></svg></div><div class="name" data-i18n="flow.battery">Battery</div><div class="watts" id="n-batt-w">—</div><div class="sub" id="n-batt-hint">BMS</div><div class="sub eta" id="n-batt-eta">—</div></div>
 </div></div></div>
 <div class="flow-legend"><span class="on"><i></i><span data-i18n="flow.legend_dots">Moving dots = power flowing on that path</span></span><span><i></i><span data-i18n="flow.legend_dim">Dim line = idle path</span></span><span data-i18n="flow.legend_bypass">Blue load path = grid bypass</span></div>
 <p class="flow-story" id="flow-story" data-i18n="flow.story_wait">Power flow appears after the first successful inverter read.</p>
@@ -87,31 +87,30 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 <span class="pill"><span data-i18n="banner.wifi">Wi-Fi</span> <b id="wifi-mode">—</b></span>
 <span class="error" id="banner-error"></span>
 </div>
-<h1 data-i18n="dash.title">Dashboard</h1>
+<h1 data-i18n="flow.inverter">Inverter</h1>
 <p class="muted" id="metrics-note"></p>
-<div class="grid metrics">
-<div class="card metric"><div class="label" data-i18n="metric.status">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub" id="m-status-code">—</div></div>
-<div class="card metric metric-pv"><div class="label" data-i18n="metric.solar">Solar</div><div class="value"><span id="m-pv-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-pv-w">—</span> W · <span id="m-pv-a">—</span> A</div></div>
-<div class="card metric metric-out"><div class="label" data-i18n="metric.output">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz · <span id="m-out-w">—</span> W · <span data-i18n="metric.load">load</span> <span id="m-load-pct">—</span>%</div></div>
-<div class="card metric metric-out"><div class="label" data-i18n="metric.consumption">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub"><span data-i18n="metric.load">Load</span> <span id="m-cons-pct">—</span>% · <span id="m-cons-a">—</span> A</div></div>
-<div class="card metric metric-batt"><div class="label" data-i18n="metric.battery">Battery</div><div class="value"><span id="m-batt-v">—</span> <span class="unit">V</span></div><div class="sub">JK-BMS · SOC <span id="m-soc">—</span>% · <span id="m-batt-flow">—</span></div>
-<svg class="batt-gauge" viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="42"></circle><circle class="fill" id="batt-gauge" cx="55" cy="55" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"></circle><text class="txt" x="55" y="55" text-anchor="middle" id="batt-gauge-text">—</text></svg></div>
-<div class="card metric metric-grid"><div class="label" data-i18n="metric.grid">Grid</div><div class="value"><span id="m-grid-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-grid-f">—</span> Hz · <span data-i18n="metric.ac_charge">AC charge</span> <span id="m-ac-w">—</span> W</div></div>
-<div class="card metric metric-temp"><div class="label" data-i18n="metric.temps">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub"><span data-i18n="flow.inverter">Inverter</span> · DC-DC <span id="m-temp-dcdc">—</span> °C · Buck <span id="m-temp-buck">—</span> °C</div></div>
-<div class="card metric"><div class="label" data-i18n="metric.priority">Output priority</div><div class="value"><span id="m-output-config">—</span></div><div class="sub"><span data-i18n="metric.charge">Charge</span>: <span id="m-charge-config">—</span></div></div>
+<div class="grid metrics" id="inv-metrics">
+<div class="card metric"><div class="label" data-i18n="metric.status">Inverter status</div><div class="value"><span class="status-badge" id="m-status">—</span></div><div class="sub"><span id="m-status-code">—</span></div><dl class="rows"><div><dt><span data-i18n="metric.ac_output">AC output</span></dt><dd><span id="m-ac-output">—</span></dd></div></dl></div>
+<div class="card metric metric-pv"><div class="label" data-i18n="metric.solar">Solar</div><div class="value"><span id="m-pv-w">—</span> <span class="unit">W</span></div><div class="sub"><span id="m-pv-v">—</span> V · <span id="m-pv-a">—</span> A</div><dl class="rows"><div><dt><span data-i18n="metric.today">Today</span></dt><dd><span id="m-pv-today">—</span> kWh</dd></div></dl></div>
+<div class="card metric metric-out"><div class="label" data-i18n="metric.consumption">Consumption</div><div class="value"><span id="m-cons-w">—</span> <span class="unit">W</span></div><div class="sub"><span data-i18n="metric.load">Load</span> <b id="m-cons-pct">—</b>% · <span id="m-cons-a">—</span> A</div><dl class="rows"><div><dt><span data-i18n="metric.today">Today</span></dt><dd><span id="m-load-today">—</span> kWh</dd></div></dl></div>
+<div class="card metric metric-grid"><div class="label" data-i18n="metric.grid">Grid</div><div class="value"><span id="m-grid-w">—</span> <span class="unit">W</span></div><div class="sub"><span id="m-grid-v">—</span> V · <span id="m-grid-f">—</span> Hz</div><dl class="rows"><div><dt><span data-i18n="metric.today">Today</span></dt><dd><span id="m-grid-today">—</span> kWh</dd></div><div><dt><span data-i18n="metric.ac_charge">AC charge</span></dt><dd><span id="m-ac-w">—</span> W</dd></div></dl></div>
+<div class="card metric metric-pv"><div class="label" data-i18n="metric.self">Self-sufficiency</div><div class="value"><span id="m-self">—</span> <span class="unit">%</span></div><div class="sub"><span data-i18n="metric.self_hint">Solar today / consumption today</span></div></div>
+<div class="card metric metric-out"><div class="label" data-i18n="metric.output">Output</div><div class="value"><span id="m-out-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="m-out-f">—</span> Hz</div></div>
+<div class="card metric metric-temp"><div class="label" data-i18n="metric.temps">Temperatures</div><div class="value"><span id="m-temp">—</span> <span class="unit">°C</span></div><div class="sub"><span data-i18n="flow.inverter">Inverter</span></div><dl class="rows"><div><dt><span data-i18n="metric.dcdc">DC-DC</span></dt><dd><span id="m-temp-dcdc">—</span> °C</dd></div><div><dt><span data-i18n="metric.buck">Buck</span></dt><dd><span id="m-temp-buck">—</span> °C</dd></div></dl></div>
+<div class="card metric"><div class="label" data-i18n="metric.priority">Output priority</div><div class="value text"><span id="m-output-config">—</span></div><dl class="rows"><div><dt><span data-i18n="metric.charge">Charge</span></dt><dd><span id="m-charge-config">—</span></dd></div></dl></div>
 </div></section>
 <section class="container" id="dash-bms">
-<h2><span data-i18n="bms.heading">JK-BMS</span> <a class="small" href="/settings#bms" data-i18n="bms.open">Open JK-BMS</a></h2>
+<h2><span data-i18n="bms.heading">BMS</span> <a class="small" href="/settings#bms" data-i18n="bms.open">Open BMS</a></h2>
 <p class="muted" id="dash-bms-note" data-i18n="bms.waiting">Waiting for BMS data.</p>
-<div class="grid metrics">
-<div class="card metric metric-batt"><div class="label" data-i18n="bms.status">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub" id="dash-bms-mac">—</div></div>
-<div class="card metric metric-batt"><div class="label" data-i18n="bms.charge">BMS charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="sub"><span data-i18n="bms.remaining">Remaining</span> <span id="dash-bms-remain">—</span> Ah · <span id="dash-bms-cells">—</span> <span data-i18n="bms.cells_n">cells</span></div></div>
+<div class="grid metrics" id="bms-metrics">
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.charge">State of charge</div><div class="value"><span id="dash-bms-soc">—</span> <span class="unit">%</span></div><div class="soc-bar" aria-hidden="true"><i id="dash-bms-soc-bar"></i></div><dl class="rows"><div><dt><span data-i18n="bms.remaining">Remaining</span></dt><dd><span id="dash-bms-remain">—</span> Ah</dd></div></dl></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.power">Battery power</div><div class="value"><span id="dash-bms-w">—</span> <span class="unit">W</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span></div></div>
 <div class="card metric metric-batt"><div class="label" data-i18n="bms.eta">BMS ETA</div><div class="value eta-text"><span id="dash-bms-eta-dir"></span> <span id="dash-bms-eta">—</span></div></div>
-<div class="card metric metric-batt"><div class="label" data-i18n="bms.pack">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A · <span id="dash-bms-w">—</span> W</div></div>
-<div class="card metric metric-batt"><div class="label" data-i18n="bms.current">BMS current</div><div class="value"><span id="dash-bms-amps">—</span> <span class="unit">A</span></div><div class="sub"><span class="status-badge" id="dash-bms-flow">—</span> · <span id="dash-bms-flow-w">—</span> W</div></div>
-<div class="card metric metric-batt"><div class="label" data-i18n="bms.cells">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub">Δ <span id="dash-bms-delta">—</span> V · <span data-i18n="bms.min">min</span> <span id="dash-bms-min">—</span> · <span data-i18n="bms.max">max</span> <span id="dash-bms-max">—</span></div></div>
-<div class="card metric metric-temp"><div class="label" data-i18n="bms.temp">BMS temperature</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><div class="sub">MOSFET · <span data-i18n="metric.charge">charge</span> <span id="dash-bms-charge">—</span> · <span data-i18n="jk.discharging">discharge</span> <span id="dash-bms-discharge">—</span></div></div>
-<div class="card metric"><div class="label" data-i18n="bms.errors">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span> · <span data-i18n="bms.updated">Updated</span> <span id="dash-bms-age">—</span></div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.pack">Pack</div><div class="value"><span id="dash-bms-v">—</span> <span class="unit">V</span></div><div class="sub"><span id="dash-bms-a">—</span> A</div></div>
+<div class="card metric metric-batt"><div class="label" data-i18n="bms.cells">Cells</div><div class="value"><span id="dash-bms-avg">—</span> <span class="unit">V</span></div><div class="sub"><span data-i18n="bms.avg">average</span> · <span id="dash-bms-cells">—</span> <span data-i18n="bms.cells_n">cells</span></div><dl class="rows"><div><dt><span data-i18n="bms.diff">Difference</span></dt><dd><span id="dash-bms-delta">—</span> mV</dd></div><div><dt><span data-i18n="bms.min">min</span></dt><dd><span id="dash-bms-min">—</span></dd></div><div><dt><span data-i18n="bms.max">max</span></dt><dd><span id="dash-bms-max">—</span></dd></div></dl></div>
+<div class="card metric metric-temp"><div class="label" data-i18n="bms.mosfet">MOSFET</div><div class="value"><span id="dash-bms-mos">—</span> <span class="unit">°C</span></div><dl class="rows"><div><dt><span data-i18n="metric.charge">Charge</span></dt><dd><span id="dash-bms-charge">—</span></dd></div><div><dt><span data-i18n="bms.discharge">Discharge</span></dt><dd><span id="dash-bms-discharge">—</span></dd></div></dl></div>
+<div class="card metric"><div class="label" data-i18n="bms.errors">BMS errors</div><div class="value error-text"><span id="dash-bms-errors">—</span></div><div class="sub"><span id="dash-bms-errors-hex">—</span></div></div>
+<div class="card metric"><div class="label" data-i18n="bms.status">BMS status</div><div class="value"><span class="status-badge" id="dash-bms-status">—</span></div><div class="sub"><span id="dash-bms-mac">—</span></div><dl class="rows"><div><dt><span data-i18n="bms.updated">Updated</span></dt><dd><span id="dash-bms-age">—</span></dd></div></dl></div>
 <div class="card metric metric-batt balance-line">
 <span class="label" data-i18n="jk.balancer">Balancer</span>
 <span id="balance-status" class="status-badge">—</span>
@@ -120,7 +119,7 @@ static const char PAGE_DASHBOARD_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <div class="card" style="margin-top:16px">
 <h2 data-i18n="error.log">Error log</h2>
-<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and JK-BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
+<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
 <ul class="error-log" id="error-log"><li class="muted" data-i18n="error.none">No errors recorded.</li></ul>
 </div>
 <div class="card" style="margin-top:16px">
@@ -182,31 +181,34 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card" id="fav-inverter-card" hidden>
 <h2 data-i18n="tab.inverter">Inverter</h2>
 <div class="settings-group fav-poll" id="fav-poll"></div>
-<form class="fav-form" id="fav-inverter"><div class="settings-group"></div></form>
+<form class="settings-form" id="fav-inverter"><div class="settings-group"></div></form>
 </div>
 <div class="card" id="fav-bms-card" hidden>
 <h2 data-i18n="tab.bms">BMS</h2>
+<p class="muted" data-i18n="fav.bms_hint">Saving writes these settings to the connected JK-BMS.</p>
 <p class="small muted" id="fav-unsupported" hidden></p>
-<form class="fav-form" id="fav-bms"><div class="settings-group"></div></form>
+<form class="settings-form" id="fav-bms"><div class="settings-group"></div></form>
 </div>
 </div>
 <div class="tab-panel stack" role="tabpanel" id="panel-inverter" aria-labelledby="tab-inverter" hidden>
 <div class="card">
 <h2 data-i18n="ctrl.polling">Inverter polling</h2>
-<p><strong id="ctrl-poll-state" data-i18n="ctrl.checking">Checking…</strong> · <span id="ctrl-modbus-state">—</span></p>
-<div class="poll-actions">
-<button class="btn primary" id="btn-poll-now" data-i18n="ctrl.read_now">Read now</button>
-<button class="btn success" id="btn-start" data-i18n="ctrl.start">Start polling</button>
-<button class="btn" id="btn-stop" data-i18n="ctrl.stop">Stop polling</button>
-<label class="poll-interval"><span data-i18n="ctrl.interval">Read interval</span><select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label>
+<p class="muted" data-i18n="ctrl.poll_hint">Stopping polling freezes dashboard values. Start polling to resume live reads.</p>
+<div class="settings-group">
+<label><span data-i18n="ctrl.interval">Read interval</span><select id="poll-interval"><option value="2000">2 s</option><option value="5000" selected>5 s</option><option value="10000">10 s</option></select></label>
 </div>
-<p class="small muted" data-i18n="ctrl.poll_hint">Stopping polling freezes dashboard values. Start polling to resume live reads.</p>
+<div class="btn-row actions">
+<button type="button" class="btn primary" id="btn-poll-now" data-i18n="ctrl.read_now">Read now</button>
+<button type="button" class="btn success" id="btn-start" data-i18n="ctrl.start">Start polling</button>
+<button type="button" class="btn" id="btn-stop" data-i18n="ctrl.stop">Stop polling</button>
+</div>
+<p class="small muted"><strong id="ctrl-poll-state" data-i18n="ctrl.checking">Checking…</strong> · <span id="ctrl-modbus-state">—</span></p>
 </div>
 <div class="card">
 <h2 data-i18n="ctrl.settings">Inverter settings</h2>
-<p class="small muted settings-note" id="settings-note" data-i18n="ctrl.settings_wait">Values load after the inverter answers a holding-register read.</p>
+<p class="muted" id="settings-note" data-i18n="ctrl.settings_wait">Values load after the inverter answers a holding-register read.</p>
 <form class="settings-form" id="settings-form">
-<div class="settings-group span-all">
+<div class="settings-group">
 <h3 data-i18n="ctrl.group.output">Output</h3>
 <label><span data-i18n="ctrl.ac_output">AC output</span><select id="set-output-enable"><option value="0" data-i18n="ctrl.enabled">Enabled</option><option value="256" data-i18n="ctrl.disabled">Disabled</option></select></label>
 <label><span data-i18n="ctrl.out_priority">Output source priority</span><select id="set-output-config"><option value="0" data-i18n="ctrl.sbu">Solar battery utility (SBU)</option><option value="1" data-i18n="ctrl.solar_first">Solar first</option><option value="2" data-i18n="ctrl.utility_first">Utility first</option><option value="3" data-i18n="ctrl.sub">Solar utility battery (SUB)</option></select></label>
@@ -217,7 +219,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <label><span data-i18n="ctrl.power_save">Power saving mode</span><select id="set-power-save"><option value="0" data-i18n="ctrl.save_off">Saving mode disable</option><option value="1" data-i18n="ctrl.save_on">Saving mode enable</option></select></label>
 <label><span data-i18n="ctrl.overload_bypass">Overload bypass</span><select id="set-bypass"><option value="0" data-i18n="ctrl.bypass_off">Bypass disable</option><option value="1" data-i18n="ctrl.bypass_on">Bypass enable</option></select></label>
 </div>
-<div class="settings-group span-all">
+<div class="settings-group">
 <h3 data-i18n="ctrl.group.charging">Charging</h3>
 <label><span data-i18n="ctrl.chg_priority">Charger source priority</span><select id="set-charge-config"><option value="0" data-i18n="ctrl.solar_first">Solar first</option><option value="1" data-i18n="ctrl.solar_utility">Solar and utility</option><option value="2" data-i18n="ctrl.only_solar">Only solar</option></select></label>
 <label><span data-i18n="ctrl.max_charge">Maximum charging current (A)</span><input id="set-max-charge" type="number" min="0" max="180" step="1"></label>
@@ -227,7 +229,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <label><span data-i18n="ctrl.cv">C.V. charging voltage (V)</span><input id="set-bulk" type="number" min="50" max="64" step="0.1"></label>
 <label><span data-i18n="ctrl.float">Floating charging voltage (V)</span><input id="set-float" type="number" min="50" max="56" step="0.1"></label>
 </div>
-<div class="settings-group span-all">
+<div class="settings-group">
 <h3 data-i18n="ctrl.group.battery">Battery</h3>
 <label><span data-i18n="ctrl.batt_type">Battery type</span><select id="set-battery-type"><option value="0">AGM</option><option value="1" data-i18n="ctrl.flooded">Flooded</option><option value="2" data-i18n="ctrl.user">User-Defined</option><option value="3" data-i18n="ctrl.lithium">Lithium</option><option value="4" data-i18n="ctrl.user2">User-Defined 2</option></select></label>
 <label><span data-i18n="ctrl.series">Number of series batteries</span><input id="set-batt-count" type="number" min="1" max="16" step="1"></label>
@@ -241,7 +243,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <label><span data-i18n="ctrl.eq_timeout">Battery equalized timeout (min)</span><input id="set-eq-timeout" type="number" min="5" max="900" step="1"></label>
 <label><span data-i18n="ctrl.eq_interval">Equalization interval (days)</span><input id="set-eq-interval" type="number" min="1" max="90" step="1"></label>
 </div>
-<div class="settings-group span-all">
+<div class="settings-group">
 <h3 data-i18n="ctrl.group.inverter">Inverter</h3>
 <label><span data-i18n="ctrl.ac_input">AC input voltage range</span><select id="set-ac-input"><option value="0" data-i18n="ctrl.appliance">Appliance</option><option value="1">UPS</option><option value="2" data-i18n="ctrl.generator">Generator</option></select></label>
 <label><span data-i18n="ctrl.pv_mode">PV input mode</span><select id="set-pv-mode"><option value="0" data-i18n="ctrl.independent">Independent</option><option value="1" data-i18n="ctrl.parallel">Parallel</option></select></label>
@@ -260,9 +262,9 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <label><span data-i18n="ctrl.second">Second</span><input id="set-second" type="number" min="0" max="59" step="1"></label>
 <label><span data-i18n="ctrl.weekday">Weekday</span><input id="set-weekday" type="number" min="0" max="6" step="1"></label>
 </div>
-<div class="btn-row span-all" id="settings-save-row"><button type="submit" class="btn primary" id="btn-settings-save" data-i18n="ctrl.save">Save changed settings</button></div>
+<div class="btn-row actions" id="settings-save-row"><button type="submit" class="btn primary" id="btn-settings-save" data-i18n="ctrl.save">Save changed settings</button></div>
 </form>
-<p id="settings-status" class="muted"></p>
+<p class="small muted" id="settings-status"></p>
 </div>
 </div>
 <div class="tab-panel stack" role="tabpanel" id="panel-bms" aria-labelledby="tab-bms" hidden>
@@ -270,24 +272,32 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <h2 data-i18n="jk.title">JK-BMS</h2>
 <p class="muted" data-i18n="jk.hint">Scan nearby Bluetooth batteries, then connect the JK-BMS you want to monitor.</p>
 <div class="btn-row">
-<button class="btn primary" id="btn-jk-scan" data-i18n="jk.scan">Scan</button>
-<button class="btn" id="btn-jk-scan-stop" data-i18n="jk.stop">Stop scan</button>
+<button type="button" class="btn" id="btn-jk-scan" data-i18n="jk.scan">Scan</button>
+<button type="button" class="btn" id="btn-jk-scan-stop" data-i18n="jk.stop">Stop scan</button>
 <span class="pill" id="jk-scan-status" data-i18n="set.scan_idle">Scan: idle</span>
 </div>
-<div class="table-wrap" style="margin-top:12px">
+<div class="table-wrap">
 <table><thead><tr><th data-i18n="jk.mac">MAC</th><th data-i18n="jk.name">Name</th><th data-i18n="set.signal">Signal</th><th data-i18n="jk.service">JK service</th><th></th></tr></thead>
 <tbody id="jk-scan-devices"><tr><td colspan="5" data-i18n="jk.no_ble">No BLE devices found yet. Start a scan to look for a JK-BMS.</td></tr></tbody></table>
 </div>
-<form class="jk-form" id="jk-form" style="margin-top:12px">
+<form class="settings-form" id="jk-form">
+<div class="settings-group">
 <label><span data-i18n="jk.mac_addr">MAC address</span> <input id="jk-mac" placeholder="AA:BB:CC:DD:EE:FF"></label>
+</div>
+<div class="btn-row actions">
 <button type="submit" class="btn primary" data-i18n="jk.connect_mac">Connect by MAC</button>
 <button type="button" class="btn danger" id="btn-jk-disconnect" data-i18n="jk.disconnect">Disconnect</button>
 <button type="button" class="btn" id="btn-jk-settings" data-i18n="jk.req_settings">Request settings</button>
 <button type="button" class="btn" id="btn-jk-info" data-i18n="jk.req_info">Request device info</button>
 <button type="button" class="btn" id="btn-jk-refresh" data-i18n="jk.refresh">Refresh</button>
+</div>
 </form>
 <p class="small muted" id="jk-action" data-i18n="jk.disconnect_hint">Disconnect stops JK-BMS monitoring and keeps it off after a reboot. Connect again to turn it back on.</p>
-<dl class="kv" style="margin-top:16px">
+</div>
+<div class="card">
+<h2 data-i18n="jk.summary">Battery status</h2>
+<p class="muted" data-i18n="jk.summary_hint">Live values from the connected JK-BMS.</p>
+<dl class="kv">
 <dt data-i18n="jk.status">Status</dt><dd id="jk-summary-status">—</dd>
 <dt data-i18n="jk.mac">MAC</dt><dd id="jk-summary-mac">—</dd>
 <dt data-i18n="jk.cells">Cells</dt><dd id="jk-summary-cells">—</dd>
@@ -304,15 +314,19 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <dt data-i18n="jk.mos">MOS temperature</dt><dd id="jk-summary-mos">—</dd>
 <dt data-i18n="jk.errors">Errors</dt><dd id="jk-summary-errors">—</dd>
 </dl>
+</div>
+<div class="card">
 <h2 data-i18n="error.log">Error log</h2>
-<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and JK-BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
+<p class="muted"><span data-i18n="error.kept">Last 5 inverter and BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
 <ul class="error-log" id="error-log"><li class="muted" data-i18n="error.none">No errors recorded.</li></ul>
+</div>
+<div class="card">
 <h2 data-i18n="jk.config">Configuration</h2>
 <p class="muted" data-i18n="jk.config_hint">Settings are grouped by function and written to the connected JK-BMS. Controls that this BMS does not support stay hidden.</p>
-<form class="stack" id="jk-config-form">
+<form class="settings-form" id="jk-config-form">
 <section class="jk-config-group" data-jk-group="controls">
 <h3 data-i18n="nav.controls">Controls</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label class="check"><input type="checkbox" id="jk-cfg-charge"> <span data-i18n="jk.charging">Charging</span></label>
 <label class="check"><input type="checkbox" id="jk-cfg-discharge"> <span data-i18n="jk.discharging">Discharging</span></label>
 <label class="check"><input type="checkbox" id="jk-cfg-balancer"> <span data-i18n="jk.balancer">Balancer</span></label>
@@ -334,7 +348,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="ctrl.group.battery">Battery</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.cell_count">Cell count</span> <input type="number" id="jk-cfg-cells" min="2" max="32" step="1"></label>
 <label><span data-i18n="jk.capacity">Capacity (Ah)</span> <input type="number" id="jk-cfg-capacity" min="1" max="2000" step="0.1"></label>
 <label><span data-i18n="jk.poff">Power-off voltage (V)</span> <input type="number" id="jk-cfg-poff" min="1.2" max="4.5" step="0.001"></label>
@@ -344,7 +358,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.uv">Cell voltage protection</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.uvp">Undervoltage protection (V)</span> <input type="number" id="jk-cfg-uvp" min="1.2" max="4.5" step="0.001"></label>
 <label><span data-i18n="jk.uvpr">Undervoltage recovery (V)</span> <input type="number" id="jk-cfg-uvpr" min="1.2" max="4.5" step="0.001"></label>
 <label><span data-i18n="jk.ovp">Overvoltage protection (V)</span> <input type="number" id="jk-cfg-ovp" min="1.2" max="4.5" step="0.001"></label>
@@ -353,7 +367,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.requests">Charge requests</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.soc100">SOC 100% voltage (V)</span> <input type="number" id="jk-cfg-soc100" min="1.2" max="4.5" step="0.001"></label>
 <label><span data-i18n="jk.soc0">SOC 0% voltage (V)</span> <input type="number" id="jk-cfg-soc0" min="1.2" max="4.5" step="0.001"></label>
 <label><span data-i18n="jk.rcv">Request charge voltage (V)</span> <input type="number" id="jk-cfg-rcv" min="1.2" max="4.5" step="0.001"></label>
@@ -364,7 +378,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.limits">Current limits</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.max_chg">Max charge current (A)</span> <input type="number" id="jk-cfg-chg-a" min="1" max="600" step="0.1"></label>
 <label><span data-i18n="jk.max_dis">Max discharge current (A)</span> <input type="number" id="jk-cfg-dis-a" min="1" max="1200" step="0.1"></label>
 <label><span data-i18n="jk.max_bal">Max balance current (A)</span> <input type="number" id="jk-cfg-bal-a" min="0.1" max="15" step="0.1"></label>
@@ -372,14 +386,14 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.balancing">Balancing</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.bal_trig">Balance trigger (V)</span> <input type="number" id="jk-cfg-bal-trig" min="0.001" max="1" step="0.001"></label>
 <label><span data-i18n="jk.bal_start">Balance start voltage (V)</span> <input type="number" id="jk-cfg-bal-start" min="1.2" max="4.5" step="0.001"></label>
 </div>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.temp_prot">Temperature protection</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.cotp">Charge overtemperature (°C)</span> <input type="number" id="jk-cfg-cotp" min="30" max="80" step="0.1"></label>
 <label><span data-i18n="jk.cotpr">Charge overtemperature recovery (°C)</span> <input type="number" id="jk-cfg-cotpr" min="30" max="80" step="0.1"></label>
 <label><span data-i18n="jk.dotp">Discharge overtemperature (°C)</span> <input type="number" id="jk-cfg-dotp" min="30" max="80" step="0.1"></label>
@@ -394,7 +408,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.current_prot">Current protection</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label><span data-i18n="jk.cocp_d">Charge overcurrent delay (s)</span> <input type="number" id="jk-cfg-cocp-delay" min="2" max="600" step="1"></label>
 <label><span data-i18n="jk.cocp_r">Charge overcurrent recovery (s)</span> <input type="number" id="jk-cfg-cocp-rec" min="2" max="600" step="1"></label>
 <label><span data-i18n="jk.docp_d">Discharge overcurrent delay (s)</span> <input type="number" id="jk-cfg-docp-delay" min="2" max="600" step="1"></label>
@@ -405,7 +419,7 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group">
 <h3 data-i18n="jk.heat_sleep">Heating and sleep</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label data-jk-cmd="0x37"><span data-i18n="jk.heat_start">Heating start (°C)</span> <input type="number" id="jk-cfg-heat-start" min="-40" max="100" step="1"></label>
 <label data-jk-cmd="0x38"><span data-i18n="jk.heat_stop">Heating stop (°C)</span> <input type="number" id="jk-cfg-heat-stop" min="-40" max="100" step="1"></label>
 <label><span data-i18n="jk.sleep_v">Smart sleep voltage (V)</span> <input type="number" id="jk-cfg-sleep-v" min="0.003" max="4.5" step="0.001"></label>
@@ -414,16 +428,19 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 </section>
 <section class="jk-config-group" data-jk-cmd="0x6B">
 <h3 data-i18n="jk.emerg">Emergency</h3>
-<div class="settings-form">
+<div class="settings-group">
 <label data-jk-cmd="0xB5"><span data-i18n="jk.emerg_min">Emergency duration (min)</span> <input type="number" id="jk-cfg-emerg-min" min="1" max="255" step="1"></label>
 </div>
 </section>
-<div class="btn-row span-all" id="jk-config-save-row">
+<div class="btn-row actions" id="jk-config-save-row">
 <button type="submit" class="btn primary" id="btn-jk-config-save" data-i18n="jk.save_cfg">Save configuration</button>
 </div>
 </form>
 <p class="small muted" id="jk-config-status" data-i18n="jk.cfg_wait">Configuration appears after the BMS settings and device info are read.</p>
+</div>
+<div class="card">
 <h2 data-i18n="jk.cells_h">Cells</h2>
+<p class="muted" data-i18n="jk.cells_hint">Voltage and resistance of each cell.</p>
 <div class="table-wrap"><table><thead><tr><th>#</th><th data-i18n="jk.voltage">Voltage</th><th data-i18n="jk.resistance">Resistance</th><th data-i18n="jk.maxmin">Max/Min</th><th data-i18n="jk.chg_dis">Charge / discharge</th><th>UVP / OVP</th></tr></thead>
 <tbody id="jk-cells"><tr><td colspan="6" data-i18n="jk.no_data">No BMS data yet. Scan and connect a JK-BMS to see cell voltages.</td></tr></tbody></table></div>
 <p class="small muted"><span data-i18n="jk.settings_label">Settings</span>: <span id="jk-settings">—</span></p>
@@ -433,97 +450,129 @@ static const char PAGE_SETTINGS_HTML[] = R"HTML(<!DOCTYPE html>
 <div class="card">
 <h2 data-i18n="set.device_id">Device identifier</h2>
 <p class="muted" data-i18n="set.device_id_hint">Shown in the header so this unit can be told apart from the others. Saving the identifier does not reboot.</p>
-<form class="device-form" id="device-id-form">
+<form class="settings-form" id="device-id-form">
+<div class="settings-group">
 <label><span data-i18n="set.device_id">Device identifier</span> <input id="device-id-input" maxlength="31" autocomplete="off" placeholder="House" data-i18n-placeholder="set.device_id_ph"></label>
+</div>
+<div class="btn-row actions">
 <button type="submit" class="btn primary" data-i18n="set.save_id">Save identifier</button>
+</div>
 </form>
-<p id="device-id-status" class="muted"></p>
+<p class="small muted" id="device-id-status"></p>
 </div>
 <div class="card">
 <h2 data-i18n="set.pin">Device PIN</h2>
 <p class="muted" data-i18n="set.pin_hint">Writes, OTA, reboot, MQTT commands, and TCP debug require this PIN. Saving the PIN does not reboot.</p>
 <p><span data-i18n="set.status">Status</span>: <strong id="pin-status">—</strong></p>
-<form class="device-form" id="pin-form">
+<form class="settings-form" id="pin-form">
+<div class="settings-group">
 <label id="pin-current-wrap" hidden><span data-i18n="set.current_pin">Current PIN</span> <input id="pin-current" type="password" maxlength="31" autocomplete="current-password"></label>
 <label><span data-i18n="set.new_pin">New PIN</span> <input id="pin-new" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
 <label><span data-i18n="set.confirm_pin">Confirm PIN</span> <input id="pin-confirm" type="password" minlength="4" maxlength="31" autocomplete="new-password"></label>
+</div>
+<div class="btn-row actions">
 <button type="submit" class="btn primary" id="pin-save" data-i18n="set.set_pin">Set PIN</button>
+</div>
 </form>
-<p id="pin-save-status" class="muted"></p>
+<p class="small muted" id="pin-save-status"></p>
 </div>
 <div class="card">
 <h2 data-i18n="set.diag">Diagnostics</h2>
+<p class="muted" data-i18n="set.diag_hint">Shows the Diagnostics page, with registers, raw capture, and logs, in the menu of every browser that uses this device.</p>
+<div class="settings-group">
 <label class="check"><input type="checkbox" id="ui-diagnostics"> <span data-i18n="set.diag_enable">Enable diagnostics</span></label>
-<p class="small muted" data-i18n="set.diag_hint">Shows the Diagnostics page, with registers, raw capture, and logs, in the menu of every browser that uses this device.</p>
+</div>
 </div>
 <div class="card">
 <h2 data-i18n="set.mqtt">MQTT</h2>
+<p class="muted" data-i18n="set.mqtt_hint">Publishes inverter and JK-BMS data to an MQTT broker. Saving does not reboot the device.</p>
 <p id="mqtt-card-status">MQTT: <b>—</b></p>
-<div class="btn-row">
-<button class="btn primary" id="btn-mqtt-save" data-i18n="set.save_settings">Save settings</button>
-<button class="btn" id="btn-mqtt-connect" data-i18n="set.connect">Connect</button>
-<button class="btn" id="btn-mqtt-disconnect" disabled data-i18n="set.disconnect">Disconnect</button>
-</div>
-<form class="mqtt-form" id="mqtt-form" style="margin-top:16px">
+<form class="settings-form" id="mqtt-form">
+<div class="settings-group">
 <label><span data-i18n="set.broker">Broker address</span> <input id="mqtt-host" autocomplete="off"></label>
 <label><span data-i18n="set.port">Port</span> <input id="mqtt-port" type="number" value="1883"></label>
 <label><span data-i18n="set.user">Username</span> <input id="mqtt-user" autocomplete="username"></label>
 <label><span data-i18n="set.password">Password</span> <input id="mqtt-pass" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
 <label><span data-i18n="set.growatt_topic">Growatt topic prefix</span> <input id="mqtt-topic" value="growatt"></label>
 <label><span data-i18n="set.jk_topic">JK-BMS topic prefix</span> <input id="mqtt-jk-topic" value="jk-bms"></label>
-<label class="check span-all"><span data-i18n="set.tls">Use TLS</span> <input type="checkbox" id="mqtt-tls"></label>
+<label class="check span-all"><input type="checkbox" id="mqtt-tls"> <span data-i18n="set.tls">Use TLS</span></label>
+</div>
+<div class="btn-row actions">
+<button type="button" class="btn primary" id="btn-mqtt-save" data-i18n="set.save_settings">Save settings</button>
+<button type="button" class="btn" id="btn-mqtt-connect" data-i18n="set.connect">Connect</button>
+<button type="button" class="btn" id="btn-mqtt-disconnect" disabled data-i18n="set.disconnect">Disconnect</button>
+</div>
 </form>
 <p class="small muted" id="mqtt-log"><span data-i18n="set.status">Status</span>: <span id="mqtt-status">—</span></p>
 </div>
 <div class="card">
 <h2 data-i18n="set.syslog">Syslog</h2>
 <p class="muted" data-i18n="set.syslog_hint">UDP syslog to a local collector. Saving does not reboot the device, unlike Wi-Fi.</p>
-<div class="btn-row">
-<button class="btn primary" type="button" id="btn-syslog-save" data-i18n="set.save_settings">Save settings</button>
-</div>
-<form class="syslog-form" id="syslog-form" style="margin-top:16px">
+<form class="settings-form" id="syslog-form">
+<div class="settings-group">
 <label><span data-i18n="set.host">Host</span> <input id="syslog-host" autocomplete="off"></label>
 <label><span data-i18n="set.port">Port</span> <input id="syslog-port" type="number" value="5514"></label>
 <label><span data-i18n="set.tag">Tag</span> <input id="syslog-tag" autocomplete="off"></label>
-<label><span data-i18n="set.level">Level</span> <select id="syslog-level"><option value="0" data-i18n="set.level0">0 Debug</option><option value="1" selected data-i18n="set.level1">1 Info</option><option value="2" data-i18n="set.level2">2 Warn</option><option value="3" data-i18n="set.level3">3 Error</option></select></label>
-<label class="check span-all"><span data-i18n="set.enabled">Enabled</span> <input type="checkbox" id="syslog-enabled"></label>
+<label class="check span-all"><input type="checkbox" id="syslog-enabled"> <span data-i18n="set.enabled">Enabled</span></label>
+<div class="syslog-channels span-all">
+<label class="check"><input type="checkbox" id="syslog-debug-enabled"> <span data-i18n="set.syslog_debug_enabled">Debug logging (software)</span></label>
+<label><span data-i18n="set.syslog_debug_level">Debug level</span> <select id="syslog-level"><option value="0" data-i18n="set.level0">0 Debug</option><option value="1" selected data-i18n="set.level1">1 Info</option><option value="2" data-i18n="set.level2">2 Warn</option><option value="3" data-i18n="set.level3">3 Error</option></select></label>
+<label class="check"><input type="checkbox" id="syslog-device-enabled"> <span data-i18n="set.syslog_device_enabled">Inverter &amp; BMS logs</span></label>
+<label><span data-i18n="set.syslog_device_level">Inverter &amp; BMS level</span> <select id="syslog-device-level"><option value="1" selected data-i18n="set.level1">1 Info</option><option value="2" data-i18n="set.level2">2 Warn</option><option value="3" data-i18n="set.level3">3 Error</option></select></label>
+</div>
+</div>
+<div class="btn-row actions">
+<button type="button" class="btn primary" id="btn-syslog-save" data-i18n="set.save_settings">Save settings</button>
+</div>
 </form>
 <p class="small muted" id="syslog-status"></p>
 </div>
 <div class="card">
 <h2 data-i18n="set.wifi">Wi-Fi</h2>
+<p class="muted" data-i18n="set.wifi_note">Saving reboots the device. If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1.</p>
 <p><span data-i18n="set.current">Current</span>: <strong id="wifi-current">—</strong></p>
-<p class="small muted"><span data-i18n="set.home_wifi">Home Wi-Fi</span> <span id="wifi-sta">—</span></p>
-<p class="note" data-i18n="set.wifi_note">Saving reboots the device. If the home network join fails, reconnect to ESPGrowatt-Test and open http://192.168.4.1.</p>
-<div class="btn-row" style="margin-top:12px">
-<button class="btn primary" id="btn-wifi-scan" type="button" data-i18n="set.scan">Scan networks</button>
+<div class="btn-row">
+<button type="button" class="btn" id="btn-wifi-scan" data-i18n="set.scan">Scan networks</button>
 <span class="pill" id="wifi-scan-status" data-i18n="set.scan_idle">Scan: idle</span>
 </div>
 <p class="small muted" data-i18n="set.scan_hint">Scanning can briefly interrupt this page. Choose a network to fill the form, then enter its password.</p>
-<div class="table-wrap" style="margin-top:12px">
+<div class="table-wrap">
 <table><thead><tr><th data-i18n="set.network">Network</th><th data-i18n="set.signal">Signal</th><th data-i18n="set.channel">Channel</th><th data-i18n="set.security">Security</th><th></th></tr></thead>
 <tbody id="wifi-scan-results"><tr><td colspan="5" data-i18n="set.no_scan">No scan results yet. Start a scan to list nearby networks.</td></tr></tbody></table>
 </div>
-<form class="wifi-form" id="wifi-form" style="margin-top:12px">
+<form class="settings-form" id="wifi-form">
+<div class="settings-group">
 <label><span data-i18n="set.ssid">Home Wi-Fi name</span> <input id="wifi-ssid" autocomplete="off"></label>
 <label><span data-i18n="set.wifi_pass">Home Wi-Fi password</span> <input id="wifi-password" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-i18n-placeholder="set.keep_pass"></label>
 <label><span data-i18n="set.ap_channel">Access-point channel</span> <input id="wifi-channel" type="number" value="1" min="1" max="13"></label>
 <label><span data-i18n="set.ap_limit">Access-point client limit</span> <input id="wifi-max-sta" type="number" value="4" min="1" max="16"></label>
-<label class="check span-all"><span data-i18n="set.join">Join home Wi-Fi</span> <input type="checkbox" id="wifi-enabled"></label>
-<button type="submit" class="btn primary span-all" data-i18n="set.save_reboot">Save and reboot</button>
+<label class="check span-all"><input type="checkbox" id="wifi-enabled"> <span data-i18n="set.join">Join home Wi-Fi</span></label>
+</div>
+<div class="btn-row actions">
+<button type="submit" class="btn primary" data-i18n="set.save_reboot">Save and reboot</button>
+</div>
 </form>
-<p id="wifi-save-status" class="muted"></p>
+<p class="small muted"><span data-i18n="set.home_wifi">Home Wi-Fi</span>: <span id="wifi-sta">—</span> <strong id="wifi-save-status"></strong></p>
+</div>
+<div class="card danger-zone">
+<h2 data-i18n="ctrl.ota">Firmware update</h2>
+<p class="muted" data-i18n="ctrl.ota_hint">Choose a .bin file, then confirm the upload. The device restarts when the upload finishes.</p>
+<form class="settings-form" id="ota-form">
+<div class="settings-group">
+<label class="span-all"><span data-i18n="ctrl.ota_file">Firmware file</span> <input type="file" id="ota-file" accept=".bin"></label>
+</div>
+<div class="btn-row actions">
+<button type="submit" class="btn primary" data-i18n="ctrl.upload">Upload firmware</button>
+</div>
+</form>
+<p class="small muted" id="ota-status"></p>
 </div>
 <div class="card danger-zone">
 <h2 data-i18n="ctrl.maint">Device maintenance</h2>
-<p class="small muted" data-i18n="ctrl.restart_hint">These actions restart the ESP.</p>
-<div class="btn-row"><button class="btn danger" id="btn-reset" data-i18n="ctrl.restart">Restart ESP</button></div>
-<h3 data-i18n="ctrl.ota">Firmware update</h3>
-<form id="ota-form" class="btn-row">
-<input type="file" id="ota-file" accept=".bin" style="flex:1;min-width:240px">
-<button type="submit" class="btn" data-i18n="ctrl.upload">Upload firmware</button>
-</form>
-<p id="ota-status" class="muted" data-i18n="ctrl.ota_hint">Choose a .bin file, then confirm the upload.</p>
+<p class="muted" data-i18n="ctrl.restart_hint">Restarts the ESP. Saved settings are kept.</p>
+<div class="btn-row actions">
+<button type="button" class="btn danger" id="btn-reset" data-i18n="ctrl.restart">Restart ESP</button>
+</div>
 </div>
 </div>
 </section>
@@ -594,7 +643,7 @@ static const char PAGE_DIAG_HTML[] = R"HTML(<!DOCTYPE html>
 </div>
 <div class="card">
 <h2 data-i18n="error.log">Error log</h2>
-<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and JK-BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
+<p class="muted small"><span data-i18n="error.kept">Last 5 inverter and BMS errors kept on the device. Device time</span> <span id="device-time">—</span>.</p>
 <ul class="error-log" id="error-log"><li class="muted" data-i18n="error.none">No errors recorded.</li></ul>
 </div>
 <div class="card">
@@ -2232,7 +2281,8 @@ static esp_err_t wifi_config_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* POST /syslog_config?host=&port=&tag=&enabled=&level= (PIN-protected,
+/* POST /syslog_config?host=&port=&tag=&enabled=&level=&debug_enabled=
+ * &device_enabled=&device_level= (PIN-protected,
  * like POST /wifi_config / POST /mqtt_config). Updates g_state, persists
  * via settings_save_syslog(), and refreshes the syslog worker. No reboot. */
 static esp_err_t syslog_config_handler(httpd_req_t *req)
@@ -2248,6 +2298,10 @@ static esp_err_t syslog_config_handler(httpd_req_t *req)
     if (httpd_get_query_int(req, "enabled", &enabled)) { }
     int level = -1;
     if (httpd_get_query_str(req, "level", level_str, sizeof(level_str))) level = (int)strtol(level_str, NULL, 10);
+    int debug_enabled = -1, device_enabled = -1, device_level = -1;
+    httpd_get_query_int(req, "debug_enabled", &debug_enabled);
+    httpd_get_query_int(req, "device_enabled", &device_enabled);
+    httpd_get_query_int(req, "device_level", &device_level);
     int port = -1;
     if (have_port) port = (int)strtol(port_str, NULL, 10);
     if (have_port && (port < 1 || port > 65535)) {
@@ -2267,6 +2321,9 @@ static esp_err_t syslog_config_handler(httpd_req_t *req)
     }
     if (enabled >= 0) g_state->syslog_enabled = (enabled != 0);
     if (level >= 0 && level <= 3) g_state->syslog_level = level;
+    if (debug_enabled >= 0) g_state->syslog_debug_enabled = (debug_enabled != 0);
+    if (device_enabled >= 0) g_state->syslog_device_enabled = (device_enabled != 0);
+    if (device_level >= 1 && device_level <= 3) g_state->syslog_device_level = device_level;
     app_state_give_lock();
     settings_save_syslog();
     syslog_client_update_config();
@@ -2286,9 +2343,10 @@ static esp_err_t syslog_status_handler(httpd_req_t *req)
     json_escape(host_json, sizeof(host_json), cfg.host);
     json_escape(tag_json, sizeof(tag_json), cfg.tag);
     json_escape(hostname_json, sizeof(hostname_json), stats.hostname);
-    char buf[768];
+    char buf[896];
     snprintf(buf, sizeof(buf),
         "{\"enabled\":%s,\"compile_enabled\":%s,\"host\":\"%s\",\"port\":%d,\"tag\":\"%s\",\"level\":%d,"
+        "\"debug_enabled\":%s,\"device_enabled\":%s,\"device_level\":%d,"
         "\"hostname\":\"%s\","
         "\"sent\":%lu,\"dropped\":%lu,\"queued\":%lu,"
         "\"resolve_failed\":%lu,\"send_failed\":%lu,\"queue_drops\":%lu,"
@@ -2298,6 +2356,8 @@ static esp_err_t syslog_status_handler(httpd_req_t *req)
         cfg.enabled ? "true" : "false",
         SYSLOG_ENABLED ? "true" : "false",
         host_json, cfg.port, tag_json, cfg.level,
+        cfg.debug_enabled ? "true" : "false",
+        cfg.device_enabled ? "true" : "false", cfg.device_level,
         hostname_json,
         (uint32_t)stats.sent, (uint32_t)stats.dropped, (uint32_t)stats.queued,
         (uint32_t)stats.resolve_failed, (uint32_t)stats.send_failed, (uint32_t)stats.queue_drops,
